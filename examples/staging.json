@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "metadata": {
+    "name": "bounded-staging",
+    "system": "synthetic",
+    "evidence": "Hand-derived example, no fitted device parameters",
+    "assumptions": [
+      "One slot per job, held until compute acknowledges consumption",
+      "Preparation delays can overlap, transfers share one link, compute is serial",
+      "All jobs arrive at time zero. Durations are in ns and sizes in bytes"
+    ]
+  },
+  "resources": {
+    "ring": {"kind": "pool", "unit": "slot", "capacity": 2},
+    "link": {"kind": "flow", "unit": "B/ns", "capacity": 1},
+    "cores": {"kind": "pool", "unit": "engine", "capacity": 1}
+  },
+  "costs": {"main": ["prepare", "transfer", "compute"]},
+  "components": {
+    "queue": {
+      "type": "admission@1", "scope": "main",
+      "params": {"window": 2, "policy": "fifo"}
+    },
+    "stage": {
+      "type": "staging@1", "scope": "main",
+      "bind": {"slots": "ring", "link": "link"},
+      "params": {"visibility_ns": 0}
+    },
+    "gpu": {
+      "type": "compute@1", "scope": "main",
+      "bind": {"slots": "ring", "engines": "cores"}
+    }
+  },
+  "links": [
+    ["queue.dispatch", "stage.dispatch"],
+    ["stage.handoff", "gpu.handoff"],
+    ["gpu.consumed", "stage.consumed"],
+    ["stage.credit", "queue.credit"]
+  ],
+  "inputs": [
+    {"at_ns": 0, "to": "queue.arrive", "payload": ["A", 1000000, 4000000, 8000000]},
+    {"at_ns": 0, "to": "queue.arrive", "payload": ["B", 0, 2000000, 2000000]},
+    {"at_ns": 0, "to": "queue.arrive", "payload": ["C", 2000000, 2000000, 1000000]},
+    {"at_ns": 0, "to": "queue.arrive", "payload": ["D", 0, 1000000, 4000000]}
+  ]
+}

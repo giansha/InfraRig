@@ -1,0 +1,42 @@
+"""Replay a built-in graph without an agent. Output one exact JSON report."""
+
+import argparse
+import json
+from fractions import Fraction
+from pathlib import Path
+
+from .assembly import Model
+from .pipeline import BUILTINS, replay, with_policy
+from .schedulers import HeapScheduler, SimPyScheduler
+
+
+def _exact(value):
+    if isinstance(value, Fraction):
+        return value.numerator if value.denominator == 1 else str(value)
+    raise TypeError(f"cannot serialize {type(value).__name__}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("model", type=Path)
+    parser.add_argument("--backend", choices=("heap", "simpy"), default="heap")
+    parser.add_argument("--policy", choices=BUILTINS, help="replace all queue policies")
+    parser.add_argument(
+        "--save-model", type=Path, help="write the effective manifest after success"
+    )
+    args = parser.parse_args()
+    try:
+        model = Model.load(args.model)
+        if args.policy:
+            model = with_policy(model, args.policy)
+        scheduler = HeapScheduler if args.backend == "heap" else SimPyScheduler
+        report = replay(model, scheduler=scheduler)
+        if args.save_model:
+            model.save(args.save_model)
+    except (OSError, ValueError, RuntimeError, ImportError) as error:
+        parser.error(str(error))
+    print(json.dumps(report, default=_exact, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

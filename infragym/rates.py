@@ -1,0 +1,202 @@
+"""Fluid work sharing with exact, activity-rate weighted max-min fairness."""
+
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass, replace
+from fractions import Fraction
+from types import MappingProxyType
+from typing import Protocol
+
+
+def _quantity(value: int | Fraction) -> Fraction:
+    if isinstance(value, bool) or not isinstance(value, (int, Fraction)) or value < 0:
+        raise ValueError(f"expected a non-negative int or Fraction, got {value!r}")
+    return Fraction(value)
+
+
+@dataclass(frozen=True, slots=True)
+class Flow:
+    remaining: Fraction | int
+    demands: tuple[tuple[str, Fraction | int], ...]
+    weight: Fraction | int = 1
+
+    def __post_init__(self):
+        work, weight = _quantity(self.remaining), _quantity(self.weight)
+        demands = tuple((r, _quantity(cost)) for r, cost in self.demands)
+        if not weight or not any(cost for _, cost in demands):
+            raise ValueError("flow needs a positive weight and at least one positive demand")
+        if len(dict(demands)) != len(demands):
+            raise ValueError("duplicate resource in demands")
+        object.__setattr__(self, "remaining", work)
+        object.__setattr__(self, "weight", weight)
+        object.__setattr__(self, "demands", tuple((r, c) for r, c in demands if c))
+
+
+@dataclass(frozen=True, slots=True)
+class RateProblem:
+    capacities: Mapping[str, Fraction]
+    flows: Mapping[str, Flow]
+
+
+class RateSolver(Protocol):
+    def solve(self, problem: RateProblem) -> Mapping[str, Fraction]: ...
+
+
+class GlobalFractionRateSolver:
+    """Increase v_i / weight_i equally until a resource saturates.
+
+    Weights are in comparable work units. Multiplying a flow's work by k
+    requires dividing its coefficients by k AND multiplying its weight by k.
+    """
+
+    component_local = True
+
+    def solve(self, problem: RateProblem) -> dict[str, Fraction]:
+        free = dict(problem.capacities)
+        active = dict(problem.flows)
+        rates = dict.fromkeys(active, Fraction(0))
+        while active:
+            slopes: dict[str, Fraction] = {}
+            for flow in active.values():
+                for resource, cost in flow.demands:
+                    slopes[resource] = slopes.get(resource, 0) + cost * flow.weight
+            step = min(free[r] / slope for r, slope in slopes.items())
+            for r, slope in slopes.items():
+                free[r] -= step * slope
+            for name, flow in list(active.items()):
+                rates[name] += step * flow.weight
+                if any(free[r] == 0 for r, _ in flow.demands):
+                    del active[name]
+        return rates
+
+
+def _checked(problem: RateProblem, rates: Mapping[str, Fraction]) -> dict[str, Fraction]:
+    if not isinstance(rates, Mapping) or rates.keys() != problem.flows.keys():
+        raise ValueError("rate solver must return exactly one rate for each activity")
+    checked = {key: _quantity(rate) for key, rate in rates.items()}
+    slack = dict(problem.capacities)
+    for name, flow in problem.flows.items():
+        for r, cost in flow.demands:
+            slack[r] -= cost * checked[name]
+            if slack[r] < 0:
+                raise ValueError(f"rate solver exceeded capacity of {r!r}")
+    return checked
+
+
+class FlowNetwork:
+    """Advance once, edit the graph, solve before leaving this physical time.
+
+    Activities have globally unique names. The scheduler keeps one timer per
+    flowing activity and checks valid() before advancing the logical clock.
+    """
+
+    def __init__(
+        self,
+        capacities: Mapping[str, int | Fraction],
+        *,
+        local: bool = True,
+        solver: RateSolver | None = None,
+    ):
+        self.solver = GlobalFractionRateSolver() if solver is None else solver
+        self.local = local and getattr(self.solver, "component_local", False)
+        self._capacities = {r: _quantity(c) for r, c in capacities.items()}
+        self._members: dict[str, set[str]] = {r: set() for r in capacities}
+        self._dirty: set[str] = set()
+        self._flows: dict[str, Flow] = {}
+        self._epochs: dict[str, int] = {}
+        self.now = Fraction(0)
+        self.rates: dict[str, Fraction] = {}
+        self.remaining: dict[str, Fraction] = {}
+
+    def advance(self, t: int | Fraction) -> tuple[str, ...]:
+        elapsed = _quantity(t) - self.now
+        if elapsed == 0:
+            return ()
+        if elapsed < 0 or self._dirty:
+            raise ValueError("time must advance after solving pending changes")
+        updated = {i: w - self.rates[i] * elapsed for i, w in self.remaining.items()}
+        if any(w < 0 for w in updated.values()):
+            raise ValueError("advance would skip a flow completion")
+        self.now += elapsed
+        self.remaining = updated
+        done = tuple(sorted(i for i, w in updated.items() if w == 0))
+        for name in done:
+            self.remove(name)
+        return done
+
+    def add(self, activity_id: str, flow: Flow) -> None:
+        if activity_id in self._epochs or flow.remaining == 0:
+            raise ValueError("expected a new activity with positive work")
+        if any(r not in self._capacities for r, _ in flow.demands):
+            raise ValueError("flow uses an unknown resource")
+        self._flows[activity_id] = flow
+        self._epochs[activity_id] = 0
+        self.remaining[activity_id] = flow.remaining
+        self.rates[activity_id] = Fraction(0)
+        for r, _ in flow.demands:
+            self._members[r].add(activity_id)
+            self._dirty.add(r)
+
+    def remove(self, activity_id: str) -> None:
+        if activity_id not in self._flows:
+            raise ValueError(f"unknown activity {activity_id!r}")
+        for r, _ in self._flows.pop(activity_id).demands:
+            self._members[r].remove(activity_id)
+            self._dirty.add(r)
+        del self.remaining[activity_id], self.rates[activity_id]
+
+    def set_capacity(self, resource_id: str, capacity: int | Fraction) -> None:
+        if resource_id not in self._capacities:
+            raise ValueError(f"unknown resource {resource_id!r}")
+        value = _quantity(capacity)
+        if self._capacities[resource_id] != value:
+            self._capacities[resource_id] = value
+            self._dirty.add(resource_id)
+
+    def _components(self) -> Iterator[tuple[set[str], set[str]]]:
+        if not self.local:
+            yield set(self._capacities), set(self._flows)
+            return
+        # Mark every incident resource on both insertion and removal. After a
+        # bridge disappears each resulting piece still has a marked endpoint.
+        visited: set[str] = set()
+        for root in sorted(self._dirty):
+            if root in visited:
+                continue
+            resources, names, frontier = set(), set(), [root]
+            while frontier:
+                r = frontier.pop()
+                if r in resources:
+                    continue
+                resources.add(r)
+                for i in self._members[r] - names:
+                    names.add(i)
+                    frontier.extend(s for s, _ in self._flows[i].demands)
+            visited.update(resources)
+            yield resources, names
+
+    def solve(self) -> tuple[tuple[Fraction, str, int], ...]:
+        if not self._dirty:
+            return ()
+        changes = {}
+        for resources, names in self._components():
+            if not names:
+                continue
+            problem = RateProblem(
+                MappingProxyType({r: self._capacities[r] for r in sorted(resources)}),
+                MappingProxyType(
+                    {i: replace(self._flows[i], remaining=self.remaining[i]) for i in sorted(names)}
+                ),
+            )
+            changes.update(_checked(problem, self.solver.solve(problem)))
+        self._dirty.clear()
+        timers = []
+        for name, rate in changes.items():
+            self.rates[name] = rate
+            self._epochs[name] += 1
+            if rate > 0:
+                end = self.now + self.remaining[name] / rate
+                timers.append((end, name, self._epochs[name]))
+        return tuple(sorted(timers))
+
+    def valid(self, activity_id: str, epoch: int) -> bool:
+        return self.rates.get(activity_id, 0) > 0 and self._epochs[activity_id] == epoch
