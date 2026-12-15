@@ -31,3 +31,5 @@ class ComponentType:
     outputs: Mapping[str, Port]
     requires: Mapping[str, tuple[str, str]] = field(default_factory=dict)
     costs: tuple[str, ...] = ()
+    # Optional private drain check and report for standalone library replay.
+    finish: Callable[[object, dict], dict] | None = None
