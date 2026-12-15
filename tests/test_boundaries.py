@@ -27,6 +27,8 @@ def test_runtime_is_self_contained():
                 assert name.split(".")[0] not in forbidden, (path, name)
                 if path.parts[0] == "core" and name.startswith("infragym"):
                     assert name.startswith("infragym.core"), (path, name)
+                if path.parts[0] in {"assembly", "components", "pipeline", "analysis"}:
+                    assert not name.startswith("infragym.library"), (path, name)
 
 
 def test_public_api_and_component_packages():
@@ -34,11 +36,14 @@ def test_public_api_and_component_packages():
     from infragym.assembly import Model
     from infragym.components import SlotCache, StreamQueue
     from infragym.core.kernel import Simulation
+    from infragym.library import components as library
+    from infragym.library import describe
     from infragym.pipeline import components
 
     assert Simulation is g.Simulation and Model is g.Model
     assert StreamQueue().idle and not SlotCache().entries
     assert "staging@1" in components() and summarize([])["overlap_ns"] == 0
+    assert components().keys() <= library().keys() == describe().keys()
 
 
 @pytest.mark.parametrize("experiment", ["strata", "qwen"])
