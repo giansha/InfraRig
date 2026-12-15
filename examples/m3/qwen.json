@@ -1,0 +1,393 @@
+{
+  "schema": 1,
+  "system": "SGLang / Qwen4-35B-A3B / RTX 5090 D",
+  "evidence": {
+    "source_root": "ai-systems-cookbook",
+    "lines": "1-based inclusive LF ranges; client is group.client, server is group.mode.",
+    "join": "Serial script order and token counts; no shared request ID. Health, concurrency and instrumented observed trials excluded.",
+    "revision": "Candidate bundle tips and launch scripts identify intended trees. No per-request runtime git attestation. The reference checkout 7e9a51f7 only explains counter conventions.",
+    "timing": "Monotonic client clock from before urlopen until first nonempty content (ttft_ms) or stream close and sampler join (elapsed_ms), rounded to ms. No separate host-read or per-chunk duration was measured.",
+    "tokens": "chunk_tokens are server #new-token per batch. cached_tokens includes host_tokens from the client-side /metrics delta. Missing host counters are marked and treated as zero only for uncached requests.",
+    "split": "Retrospective split by request. Calibration is cold PV 90K and 216K only. Transfers belong to a separate indexer run. Its baseline uses the earlier Exact-V tree; optimized changes the indexer."
+  },
+  "sources": {
+    "counters": {
+      "path": "work/qwen4/fp4-hicache/serving-check.py",
+      "sha256": "d8dbd96df4ce4ebb8b3fa295e4cc611946e2e8c097abfaa5f18f2bc312badfaa",
+      "lines": [
+        [
+          58,
+          64
+        ]
+      ]
+    },
+    "pv_notes": {
+      "path": "work/qwen4/fp4-pv-prefill/qsa-deployment-section.md",
+      "sha256": "8ad5f3803746a3ed39c4ec0c774bfd5d9cb97ef79f1daa10b55b7f98ddac743b",
+      "lines": [
+        [
+          5,
+          16
+        ]
+      ]
+    },
+    "policy_reference": {
+      "path": "work/qwen4/sglang/python/sglang/srt/managers/schedule_policy.py",
+      "sha256": "7ac53a5b9450bf721273116bcc41250e210edfcdbe0f722bbd4d2e45e0a17db2",
+      "lines": [
+        [
+          1462,
+          1468
+        ],
+        [
+          2314,
+          2316
+        ]
+      ]
+    },
+    "metrics_reference": {
+      "path": "work/qwen4/sglang/python/sglang/srt/managers/scheduler_components/metrics_reporter.py",
+      "sha256": "47cfd7eef1ac2fca12c2166e31fb38f6b5bd12650125c227bf072b5acd620d3c",
+      "lines": [
+        [
+          740,
+          748
+        ],
+        [
+          761,
+          771
+        ],
+        [
+          790,
+          798
+        ]
+      ]
+    },
+    "pv.script": {
+      "path": "work/qwen4/fp4-pv-prefill/serving-compare.py",
+      "sha256": "3e6d78d1c9260429bf1dd36ad3d2775d0c72a172747fc6abe1d77e2f22b7abdc",
+      "lines": [
+        [
+          24,
+          80
+        ],
+        [
+          132,
+          157
+        ]
+      ]
+    },
+    "pv.bundle": {
+      "path": "work/qwen4/fp4-pv-prefill/candidate.bundle",
+      "sha256": "7b9a335dd03cfba4608a6e62723916ebba72725ee2635507796ebce18868e004",
+      "lines": [
+        [
+          1,
+          3
+        ]
+      ]
+    },
+    "pv.client": {
+      "path": "work/qwen4/fp4-pv-prefill/serving-compare.log",
+      "sha256": "9429710ddd5d5d08e8eae197a396269229aca6fd770bcb0bdc94be31cfb84fb4",
+      "lines": [
+        [
+          3,
+          7
+        ],
+        [
+          9,
+          13
+        ]
+      ]
+    },
+    "pv.exact_v": {
+      "path": "work/qwen4/fp4-pv-prefill/serving-exact_v.log",
+      "sha256": "43b6116cd8c2d6d6b266c97d278d1e989a001bbfcf6e96879247133602baf61f",
+      "lines": [
+        [
+          8,
+          8
+        ],
+        [
+          13,
+          13
+        ],
+        [
+          96,
+          96
+        ],
+        [
+          132,
+          237
+        ],
+        [
+          241,
+          285
+        ],
+        [
+          289,
+          537
+        ],
+        [
+          541,
+          541
+        ]
+      ]
+    },
+    "pv.fp4_pv": {
+      "path": "work/qwen4/fp4-pv-prefill/serving-fp4_pv.log",
+      "sha256": "2a0dc5e4017807a2b5efd2b823860253cda7a4fba60294e8e8fba4175b121f94",
+      "lines": [
+        [
+          8,
+          8
+        ],
+        [
+          13,
+          13
+        ],
+        [
+          96,
+          96
+        ],
+        [
+          133,
+          238
+        ],
+        [
+          242,
+          286
+        ],
+        [
+          290,
+          538
+        ],
+        [
+          543,
+          543
+        ]
+      ]
+    },
+    "indexer.script": {
+      "path": "work/qwen4/prefill-indexer/serve-benchmark.py",
+      "sha256": "e92555a1a0320d978996befc922fe45aed9f78920c991d5d1bafec36381c2e14",
+      "lines": [
+        [
+          13,
+          20
+        ],
+        [
+          100,
+          117
+        ],
+        [
+          135,
+          170
+        ]
+      ]
+    },
+    "indexer.bundle": {
+      "path": "work/qwen4/prefill-indexer/candidate.bundle",
+      "sha256": "17998b69c763e6a337eb92fdc189eecc16b00a86a6e021885be679f126edf573",
+      "lines": [
+        [
+          1,
+          3
+        ]
+      ]
+    },
+    "indexer.client": {
+      "path": "work/qwen4/prefill-indexer/serve-benchmark.log",
+      "sha256": "c26d0b42f186e8821c4b294620ed8f2cabd744fd522596833f501f59e4a7dbe1",
+      "lines": [
+        [
+          4,
+          11
+        ],
+        [
+          13,
+          20
+        ]
+      ]
+    },
+    "indexer.baseline": {
+      "path": "work/qwen4/prefill-indexer/serving-baseline.log",
+      "sha256": "f3aa858f563ad58e29f98ec4e09a2c288d5b4f4fbb576193843511b079d68fb8",
+      "lines": [
+        [
+          8,
+          8
+        ],
+        [
+          13,
+          13
+        ],
+        [
+          96,
+          96
+        ],
+        [
+          132,
+          149
+        ],
+        [
+          153,
+          197
+        ],
+        [
+          201,
+          306
+        ],
+        [
+          310,
+          558
+        ],
+        [
+          563,
+          563
+        ],
+        [
+          567,
+          672
+        ],
+        [
+          676,
+          924
+        ]
+      ]
+    },
+    "indexer.optimized": {
+      "path": "work/qwen4/prefill-indexer/serving-optimized.log",
+      "sha256": "04164a21d6431721acf9bc09928b2558c5eadb5427d4dbc05d4316aecd8264c0",
+      "lines": [
+        [
+          8,
+          8
+        ],
+        [
+          13,
+          13
+        ],
+        [
+          96,
+          96
+        ],
+        [
+          150,
+          167
+        ],
+        [
+          171,
+          215
+        ],
+        [
+          219,
+          324
+        ],
+        [
+          328,
+          576
+        ],
+        [
+          581,
+          581
+        ],
+        [
+          585,
+          690
+        ],
+        [
+          694,
+          942
+        ]
+      ]
+    }
+  },
+  "groups": {
+    "pv": {
+      "exact_v": {
+        "candidate_commit": "8f304aa56a51ce6bedacc4461ce5a2f2082794c3",
+        "pv": "exact_v",
+        "settings_line": 3,
+        "settings": {
+          "context_length": 524288,
+          "kv_cache_dtype": "fp4_e4m3_block16",
+          "enable_hierarchical_cache": true,
+          "hicache_size": 10,
+          "max_running_requests": 2,
+          "speculative_algorithm": "DFLASH",
+          "speculative_draft_attention_backend": "fa4"
+        }
+      },
+      "fp4_pv": {
+        "candidate_commit": "8f304aa56a51ce6bedacc4461ce5a2f2082794c3",
+        "pv": "fp4_pv",
+        "settings_line": 9,
+        "settings": {
+          "context_length": 524288,
+          "kv_cache_dtype": "fp4_e4m3_block16",
+          "enable_hierarchical_cache": true,
+          "hicache_size": 10,
+          "max_running_requests": 2,
+          "speculative_algorithm": "DFLASH",
+          "speculative_draft_attention_backend": "fa4"
+        }
+      }
+    },
+    "indexer": {
+      "baseline": {
+        "candidate_commit": "8f304aa56a51ce6bedacc4461ce5a2f2082794c3",
+        "pv": "exact_v",
+        "settings_line": 4,
+        "settings": {
+          "context_length": 524288,
+          "kv_cache_dtype": "fp4_e4m3_block16",
+          "enable_hierarchical_cache": true,
+          "hicache_size": 10,
+          "max_running_requests": 2,
+          "speculative_algorithm": "DFLASH",
+          "speculative_draft_attention_backend": "fa4"
+        }
+      },
+      "optimized": {
+        "candidate_commit": "ecc0cdb83d428ff90346272441ef097b0ead99da",
+        "pv": "exact_v",
+        "settings_line": 13,
+        "settings": {
+          "context_length": 524288,
+          "kv_cache_dtype": "fp4_e4m3_block16",
+          "enable_hierarchical_cache": true,
+          "hicache_size": 10,
+          "max_running_requests": 2,
+          "speculative_algorithm": "DFLASH",
+          "speculative_draft_attention_backend": "fa4"
+        }
+      }
+    }
+  },
+  "requests": [
+    {"group": "pv", "mode": "exact_v", "case": "216K", "split": "calibration", "settings_line": 3, "client_line": 4, "ttft_ms": 11924, "elapsed_ms": 12016, "prompt_tokens": 216327, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [132, 237], "cached_tokens": 0, "new_tokens": 216327, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 1287], "cuda_graph": false},
+    {"group": "pv", "mode": "exact_v", "case": "90K", "split": "calibration", "settings_line": 3, "client_line": 5, "ttft_ms": 4488, "elapsed_ms": 4575, "prompt_tokens": 90519, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [241, 285], "cached_tokens": 0, "new_tokens": 90519, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 407], "cuda_graph": false},
+    {"group": "pv", "mode": "exact_v", "case": "near512K", "split": "holdout", "settings_line": 3, "client_line": 6, "ttft_ms": 29165, "elapsed_ms": 29308, "prompt_tokens": 509359, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [289, 537], "cached_tokens": 0, "new_tokens": 509359, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 1455], "cuda_graph": false},
+    {"group": "pv", "mode": "exact_v", "case": "90K-restored", "split": "diagnostic", "settings_line": 3, "client_line": 7, "ttft_ms": 166, "elapsed_ms": 246, "prompt_tokens": 90519, "completion_tokens": 27, "host_tokens": 90496, "host_counter_reported": true, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [541, 541], "cached_tokens": 90496, "new_tokens": 23, "chunk_tokens": [23], "cuda_graph": false},
+    {"group": "pv", "mode": "fp4_pv", "case": "216K", "split": "calibration", "settings_line": 9, "client_line": 10, "ttft_ms": 13024, "elapsed_ms": 13128, "prompt_tokens": 216327, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [133, 238], "cached_tokens": 0, "new_tokens": 216327, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 1287], "cuda_graph": false},
+    {"group": "pv", "mode": "fp4_pv", "case": "90K", "split": "calibration", "settings_line": 9, "client_line": 11, "ttft_ms": 4968, "elapsed_ms": 5079, "prompt_tokens": 90519, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [242, 286], "cached_tokens": 0, "new_tokens": 90519, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 407], "cuda_graph": false},
+    {"group": "pv", "mode": "fp4_pv", "case": "near512K", "split": "holdout", "settings_line": 9, "client_line": 12, "ttft_ms": 32608, "elapsed_ms": 33009, "prompt_tokens": 509359, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [290, 538], "cached_tokens": 0, "new_tokens": 509359, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 1455], "cuda_graph": false},
+    {"group": "pv", "mode": "fp4_pv", "case": "90K-restored", "split": "diagnostic", "settings_line": 9, "client_line": 13, "ttft_ms": 145, "elapsed_ms": 234, "prompt_tokens": 90519, "completion_tokens": 27, "host_tokens": 90496, "host_counter_reported": true, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [543, 543], "cached_tokens": 90496, "new_tokens": 23, "chunk_tokens": [23], "cuda_graph": false},
+    {"group": "indexer", "mode": "baseline", "case": "prime", "split": "transfer_holdout", "settings_line": 4, "client_line": 5, "ttft_ms": 2502, "elapsed_ms": 2594, "prompt_tokens": 35531, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [132, 149], "cached_tokens": 0, "new_tokens": 35531, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 715], "cuda_graph": false},
+    {"group": "indexer", "mode": "baseline", "case": "90K", "split": "transfer_holdout", "settings_line": 4, "client_line": 6, "ttft_ms": 4577, "elapsed_ms": 4681, "prompt_tokens": 90520, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [153, 197], "cached_tokens": 0, "new_tokens": 90520, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 408], "cuda_graph": false},
+    {"group": "indexer", "mode": "baseline", "case": "216K-1", "split": "transfer_holdout", "settings_line": 4, "client_line": 7, "ttft_ms": 11153, "elapsed_ms": 11252, "prompt_tokens": 216333, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [201, 306], "cached_tokens": 0, "new_tokens": 216333, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 1293], "cuda_graph": false},
+    {"group": "indexer", "mode": "baseline", "case": "509K-1", "split": "transfer_holdout", "settings_line": 4, "client_line": 8, "ttft_ms": 29144, "elapsed_ms": 29254, "prompt_tokens": 509360, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [310, 558], "cached_tokens": 0, "new_tokens": 509360, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 1456], "cuda_graph": false},
+    {"group": "indexer", "mode": "baseline", "case": "90K-restored", "split": "transfer_holdout", "settings_line": 4, "client_line": 9, "ttft_ms": 151, "elapsed_ms": 262, "prompt_tokens": 90520, "completion_tokens": 27, "host_tokens": 90496, "host_counter_reported": true, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [563, 563], "cached_tokens": 90496, "new_tokens": 24, "chunk_tokens": [24], "cuda_graph": false},
+    {"group": "indexer", "mode": "baseline", "case": "216K-2", "split": "transfer_holdout", "settings_line": 4, "client_line": 10, "ttft_ms": 11199, "elapsed_ms": 11323, "prompt_tokens": 216333, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": true, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [567, 672], "cached_tokens": 0, "new_tokens": 216333, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 1293], "cuda_graph": false},
+    {"group": "indexer", "mode": "baseline", "case": "509K-2", "split": "transfer_holdout", "settings_line": 4, "client_line": 11, "ttft_ms": 29164, "elapsed_ms": 29553, "prompt_tokens": 509360, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": true, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [676, 924], "cached_tokens": 0, "new_tokens": 509360, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 1456], "cuda_graph": false},
+    {"group": "indexer", "mode": "optimized", "case": "prime", "split": "transfer_holdout", "settings_line": 13, "client_line": 14, "ttft_ms": 2199, "elapsed_ms": 2439, "prompt_tokens": 35531, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [150, 167], "cached_tokens": 0, "new_tokens": 35531, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 715], "cuda_graph": false},
+    {"group": "indexer", "mode": "optimized", "case": "90K", "split": "transfer_holdout", "settings_line": 13, "client_line": 15, "ttft_ms": 4511, "elapsed_ms": 4605, "prompt_tokens": 90520, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [171, 215], "cached_tokens": 0, "new_tokens": 90520, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 408], "cuda_graph": false},
+    {"group": "indexer", "mode": "optimized", "case": "216K-1", "split": "transfer_holdout", "settings_line": 13, "client_line": 16, "ttft_ms": 10775, "elapsed_ms": 11014, "prompt_tokens": 216333, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [219, 324], "cached_tokens": 0, "new_tokens": 216333, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 1293], "cuda_graph": false},
+    {"group": "indexer", "mode": "optimized", "case": "509K-1", "split": "transfer_holdout", "settings_line": 13, "client_line": 17, "ttft_ms": 27291, "elapsed_ms": 27701, "prompt_tokens": 509360, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": false, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [328, 576], "cached_tokens": 0, "new_tokens": 509360, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 1456], "cuda_graph": false},
+    {"group": "indexer", "mode": "optimized", "case": "90K-restored", "split": "transfer_holdout", "settings_line": 13, "client_line": 18, "ttft_ms": 138, "elapsed_ms": 237, "prompt_tokens": 90520, "completion_tokens": 27, "host_tokens": 90496, "host_counter_reported": true, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [581, 581], "cached_tokens": 90496, "new_tokens": 24, "chunk_tokens": [24], "cuda_graph": false},
+    {"group": "indexer", "mode": "optimized", "case": "216K-2", "split": "transfer_holdout", "settings_line": 13, "client_line": 19, "ttft_ms": 10858, "elapsed_ms": 10954, "prompt_tokens": 216333, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": true, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [585, 690], "cached_tokens": 0, "new_tokens": 216333, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 1293], "cuda_graph": false},
+    {"group": "indexer", "mode": "optimized", "case": "509K-2", "split": "transfer_holdout", "settings_line": 13, "client_line": 20, "ttft_ms": 27363, "elapsed_ms": 27491, "prompt_tokens": 509360, "completion_tokens": 27, "host_tokens": 0, "host_counter_reported": true, "host_read_ms": null, "page_size": 64, "chunk_size": 2048, "server_lines": [694, 942], "cached_tokens": 0, "new_tokens": 509360, "chunk_tokens": [2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048, 1456], "cuda_graph": false}
+  ]
+}
