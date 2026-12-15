@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "source": "experiments/strata/data/observations.json",
+  "window": "Nonempty prefetch_submit. Two copies, three subsequent tc_tiled_kernel launches in the same host MoE layer.",
+  "sum_segments_ns": "Per ordinal sum over windows of [gap from scope end or previous kernel end, device active duration].",
+  "overlap_ns": "Classify by kernel runtime entry before submit, after submit within the same layer, or at/after layer end.",
+  "runs": {
+    "v1": {
+      "role": "fit",
+      "sqlite_sha256": "a1b7e5b317f36eda519ee93d721cea1b8d43b3e9976bf96f3d5fd043feec3100",
+      "windows": 1498,
+      "dma_before_submit_end": 200,
+      "overlap_ns": {
+        "before": 2727139,
+        "same_layer_tail": 41910938,
+        "later": 3717394
+      },
+      "sum_segments_ns": [
+        [
+          40770319,
+          12870516
+        ],
+        [
+          11456229,
+          19802255
+        ],
+        [
+          11494330,
+          18559963
+        ]
+      ]
+    },
+    "v2": {
+      "role": "holdout",
+      "sqlite_sha256": "39deac37bd7d9b1b1ebdc709bde5db3cb6a7cab3e064f5f5e7ee6cb1ce7cfae0",
+      "windows": 1496,
+      "dma_before_submit_end": 179,
+      "overlap_ns": {
+        "before": 6496,
+        "same_layer_tail": 41872713,
+        "later": 3796073
+      },
+      "sum_segments_ns": [
+        [
+          28857031,
+          11893034
+        ],
+        [
+          11952947,
+          18485302
+        ],
+        [
+          11433464,
+          17418661
+        ]
+      ]
+    }
+  }
+}
