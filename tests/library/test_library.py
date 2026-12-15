@@ -80,6 +80,7 @@ def test_tail_waits_for_earlier_compute_and_supports_exact_ns():
 
 def test_registry_can_explain_missing_evidence_without_generating_code():
     import json
+
     from infragym.library import describe, refine
 
     cards = json.loads(json.dumps(describe()))
@@ -154,6 +155,11 @@ def test_serial_pairs_advance_on_credit_and_preserve_fractional_times():
     result = paired().build(components()).run()
     assert result.now == Fraction(23, 2)
     assert result.states["source"] == 4
+    finish = components()["pair_sequence@1"].finish
+    params = paired().document["components"]["source"]["params"]
+    assert finish(4, params) == {"completed_jobs": 4}
+    with pytest.raises(RuntimeError):
+        finish(3, params)
     assert summarize(result.spans)["segments"]["in-2"]["compute"] == (
         (Fraction(5, 2), Fraction(13, 2)),
     )

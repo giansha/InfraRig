@@ -5,7 +5,8 @@ from fractions import Fraction
 from infragym.analysis import summarize
 from infragym.assembly import Model
 from infragym.components import AdmissionState
-from infragym.core.events import Message
+from infragym.core.events import Message, Result
+from infragym.core.kernel import Simulation
 from infragym.core.schedulers import HeapScheduler
 
 from .registry import components
@@ -27,6 +28,12 @@ def with_policy(model: Model, policy: str) -> Model:
 def replay(model: Model, *, scheduler=HeapScheduler, policies=None) -> dict:
     """Run the bundled graph vocabulary and check that every admission was returned."""
     sim = model.build(components(policies=policies), scheduler=scheduler)
+    report, _ = run_staging(model, sim)
+    return report
+
+
+def run_staging(model: Model, sim: Simulation) -> tuple[dict, Result]:
+    """Preserve the staging report and expose its trace for optional scoped analysis."""
     doc = model.document
     arrivals = {}
     for item in doc["inputs"]:
@@ -56,7 +63,7 @@ def replay(model: Model, *, scheduler=HeapScheduler, policies=None) -> dict:
         if isinstance(event, Message) and event.port == "dispatch"
     ]
     latency = {name: end - arrivals[name] for name, end in completed.items()}
-    return {
+    report = {
         "sha256": model.sha256,
         "metadata": doc["metadata"],
         "dispatch": dispatch,
@@ -67,3 +74,4 @@ def replay(model: Model, *, scheduler=HeapScheduler, policies=None) -> dict:
         "simulation_end_ns": result.now,
         **summarize(result.spans),
     }
+    return report, result

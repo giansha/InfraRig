@@ -7,7 +7,8 @@ from pathlib import Path
 
 from infragym.assembly import Model
 from infragym.core.schedulers import HeapScheduler, SimPyScheduler
-from infragym.pipeline import BUILTINS, replay, with_policy
+from infragym.library.runner import replay
+from infragym.pipeline import BUILTINS, with_policy
 
 
 def _exact(value):
@@ -29,6 +30,10 @@ def main():
         model = Model.load(args.model)
         if args.policy:
             model = with_policy(model, args.policy)
+            if not any(
+                spec.get("type") == "admission@1" for spec in model.document["components"].values()
+            ):
+                raise ValueError("--policy requires an admission@1 component")
         scheduler = HeapScheduler if args.backend == "heap" else SimPyScheduler
         report = replay(model, scheduler=scheduler)
         if args.save_model:

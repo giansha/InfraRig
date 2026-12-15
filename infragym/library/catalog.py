@@ -1,7 +1,7 @@
 """Finite, explicit model choices. No code, import paths or formulas come from JSON."""
 
 import re
-from dataclasses import dataclass
+from dataclasses import replace
 from fractions import Fraction
 
 from infragym.assembly import ComponentType, Model, Port
@@ -9,14 +9,8 @@ from infragym.components.overlap import overlap_window, validate_window
 from infragym.components.sequence import pair_sequence
 from infragym.pipeline import components as pipeline_components
 
-
-@dataclass(frozen=True)
-class _Card:
-    block: ComponentType
-    family: str
-    provides: tuple[str, ...]
-    assumptions: str
-    needs: tuple[str, ...] = ()
+from .definitions import Card
+from .inference import inference_cards
 
 
 def _duration(n):
@@ -80,6 +74,18 @@ def _sequence(ctx):
     return pair_sequence(tuple(jobs))
 
 
+def _sequence_report(cursor, params):
+    if cursor != 2 * len(params["pairs"]):
+        raise RuntimeError("sequence did not drain")
+    return {"completed_jobs": cursor}
+
+
+def _admission_report(state, params):
+    if state and (state.active or state.pending):
+        raise RuntimeError("admission did not drain")
+    return {"completed_ns": dict(state.completed) if state else {}}
+
+
 def _cards():
     base = pipeline_components()
     limit = "One outstanding job, private compute stream, transfer after host preparation. "
@@ -95,39 +101,45 @@ def _cards():
             "second_done": credit,
         },
         outputs={"first": job, "second": job},
+        finish=_sequence_report,
     )
     # Declaration order within each family is coarse to fine.
     return {
-        "pair_sequence@1": _Card(
+        **inference_cards(),
+        "pair_sequence@1": Card(
             sequence,
             "sequence",
             ("ordered_pairs",),
             "Serial pairs of [id, prepare_ns, bytes, compute_ns].",
             ("pairs",),
         ),
-        "admission@1": _Card(
-            base["admission@1"], "admission", ("credit",), "Finite window.", ("window",)
+        "admission@1": Card(
+            replace(base["admission@1"], finish=_admission_report),
+            "admission",
+            ("credit",),
+            "Finite window.",
+            ("window",),
         ),
-        "staging@1": _Card(
+        "staging@1": Card(
             base["staging@1"],
             "staging",
             ("shared_link", "visibility"),
             "Bounded slots with consumption acknowledgement.",
         ),
-        "compute@1": _Card(
+        "compute@1": Card(
             base["compute@1"], "compute", ("engine_leases",), "Fixed cost after visibility."
         ),
-        "fork_join@1": _Card(
+        "fork_join@1": Card(
             _window(), "overlap", common, limit + "All compute eligible immediately."
         ),
-        "submit_tail@1": _Card(
+        "submit_tail@1": Card(
             _window("tail_ns"),
             "overlap",
             post,
             limit + "On transfer, move one compute suffix after preparation.",
             ("tail_ns",),
         ),
-        "submit_burst@1": _Card(
+        "submit_burst@1": Card(
             _window("segments_ns"),
             "overlap",
             (*post, "launch_gaps"),
@@ -161,6 +173,11 @@ def describe():
             costs=card.block.costs,
             inputs=ports(card.block.inputs),
             outputs=ports(card.block.outputs),
+            expansion=(
+                {k: v for k, v in vars(card.expansion).items() if k != "build"}
+                if card.expansion
+                else None
+            ),
         )
         for name, card in _cards().items()
     }
@@ -170,7 +187,7 @@ def refine(model: Model, actor: str, required, evidence, *, extra=None) -> Model
     """Smallest same-family upgrade satisfying a set of required observations.
 
     Extra trusted types may supply surrounding actors, never override built-ins.
-    Only the chosen actor's type and local parameters may change.
+    A declared subsystem expansion can also split a block into local actors.
     """
     cards = _cards()
     registry = components()
@@ -187,6 +204,14 @@ def refine(model: Model, actor: str, required, evidence, *, extra=None) -> Model
     wanted = set(required).union(current.provides)
     if wanted <= set(current.provides):
         return model
+    expansion = current.expansion
+    if expansion and wanted.difference(current.provides) == {expansion.provides}:
+        from infragym.assembly import expand
+
+        missing = set(expansion.needs).difference(evidence)
+        if missing:
+            raise ValueError(f"missing evidence for {actor}: {sorted(missing)}")
+        return expand(model, actor, registry=registry, **expansion.build(spec, evidence))
     options = []
     for name, card in cards.items():
         if current.family != card.family or not wanted.issubset(card.provides):

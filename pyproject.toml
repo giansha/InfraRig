@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "infragym"
-version = "0.1.0.dev5"
+version = "0.1.0.dev6"
 description = "Reference event and resource semantics for inference system models"
 requires-python = ">=3.11"
 
