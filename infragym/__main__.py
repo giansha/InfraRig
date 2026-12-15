@@ -5,9 +5,9 @@ import json
 from fractions import Fraction
 from pathlib import Path
 
-from .assembly import Model
-from .pipeline import BUILTINS, replay, with_policy
-from .schedulers import HeapScheduler, SimPyScheduler
+from infragym.assembly import Model
+from infragym.core.schedulers import HeapScheduler, SimPyScheduler
+from infragym.pipeline import BUILTINS, replay, with_policy
 
 
 def _exact(value):

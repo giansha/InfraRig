@@ -2,7 +2,7 @@
 
 InfraGYM 面向推理系统的离散事件建模和调优研究。工程师或 Agent 可以用 Python 描述组件行为，内核统一处理共享资源、并发工作、取消和可见性。
 
-**当前交付为 v0.1 的 M2 组件装配与重放。** 开发包 `0.1.0.dev3` 已补充多源汇入、快照与控制权限、分段轨迹，以及单槽原地覆写的失效保护。通用装配已通过复验。真实推理领域组件将随 M3 两条单卡研究线开发，详见[研究与开发路线](ROADMAP.md)。
+**v0.1 开发包 `0.1.0.dev4`，M3 进行中。** 仿真库支持多源汇入、延迟观测、分段统计与单槽覆写保护。Strata 和 SGLang 两项研究在独立的 [experiments](experiments) 目录运行。开发者可先看[工程组织与扩展约定](docs/DEVELOPMENT.md)和[研究与开发路线](ROADMAP.md)。
 
 ## 运行第一个组件模型
 
@@ -60,24 +60,24 @@ assert sim.progress[2 * MS]["A"] == (60 * MB, 10)
 
 | 入口 | 用法与边界 |
 |---|---|
-| [Simulation](infragym/kernel.py) | 每次实验新建实例。`component` 注册回调、初态和可见的 `pools / flows / sources`，`controls` 授予速率变更权。`connect` 连接端口。`send / control / observe` 在运行前登记外部输入、控制与快照 |
-| [组件事件](infragym/events.py) | 回调返回新私有状态和有序意图元组。时间、容量供给和工作量用整数或 `Fraction`。消息载荷可用标量、`ObjectRef` 和它们组成的元组 |
-| [容量与租约](infragym/capacity.py) | 用全局唯一的 `(请求名, 尝试号)` 申请资源。收到 `Granted` 才能使用租约。释放使用权和退还对象分别调用 `Release`、`Retire` |
-| [视图和可见性](infragym/visibility.py) | `view` 只在回调内有效。`view.read` 未声明来源时抛错，有权限但缺少报告时返回 `None`。`query` 只查询，`Await` 登记等待。端口传递对象引用不会自动授予访问权 |
-| [速率求解](infragym/rates.py) | 用 `solver=` 替换策略。只有显式声明 `component_local=True` 的策略可按连通分量求解。参考策略按活动速率与权重之比公平分配 |
-| [调度器](infragym/schedulers.py) | 传入无参构造器。默认 `HeapScheduler`。两种队列共用内核、仲裁和速率求解逻辑 |
+| [Simulation](infragym/core/kernel.py) | 每次实验新建实例。`component` 注册回调、初态和可见的 `pools / flows / sources`，`controls` 授予速率变更权。`connect` 连接端口。`send / control / observe` 在运行前登记外部输入、控制与快照 |
+| [组件事件](infragym/core/events.py) | 回调返回新私有状态和有序意图元组。时间、容量供给和工作量用整数或 `Fraction`。消息载荷可用标量、`ObjectRef` 和它们组成的元组 |
+| [容量与租约](infragym/core/capacity.py) | 用全局唯一的 `(请求名, 尝试号)` 申请资源。收到 `Granted` 才能使用租约。释放使用权和退还对象分别调用 `Release`、`Retire` |
+| [视图和可见性](infragym/core/visibility.py) | `view` 只在回调内有效。`view.read` 未声明来源时抛错，有权限但缺少报告时返回 `None`。`query` 只查询，`Await` 登记等待。端口传递对象引用不会自动授予访问权 |
+| [速率求解](infragym/core/rates.py) | 用 `solver=` 替换策略。只有显式声明 `component_local=True` 的策略可按连通分量求解。参考策略按活动速率与权重之比公平分配 |
+| [调度器](infragym/core/schedulers.py) | 传入无参构造器。默认 `HeapScheduler`。两种队列共用内核、仲裁和速率求解逻辑 |
 | 运行产物 | `result` 保留终态、回执与输入顺序、资源归属、完成区间、可见版本和终止原因。`trace=True` 另记 `sim.trace` 和 `sim.progress`。停滞时检查 `waiting` 和容量等待环 `wait_cycle`，零时循环时检查最近的交付序列 |
 
-[核心契约](ARCHITECTURE_V01.md)规定了语义次序。[反例测试](tests/test_minimal_counterexamples.py)给出更完整的组件写法。C2 展示部分预留，C3 展示在途退役，C8 展示写入、可见和等待的区别。[扩展用例](tests/test_kernel.py)还演示了跨端口交接对象后等待、借用、读取的完整过程。
+[核心契约](ARCHITECTURE_V01.md)规定了语义次序。[反例测试](tests/integration/test_minimal_counterexamples.py)给出更完整的组件写法。C2 展示部分预留，C3 展示在途退役，C8 展示写入、可见和等待的区别。[扩展用例](tests/core/test_kernel.py)还演示了跨端口交接对象后等待、借用、读取的完整过程。
 
 ## M1 验收记录
 
 2026-12-14，在 Windows、CPython 3.12.4、pytest 9.0.3、SimPy 4.1.2 环境运行完整套件，**100 项通过，无跳过**。数量含参数化变体与单元测试。验收以以下可观察行为为准。
 
-- [C1–C9](tests/test_minimal_counterexamples.py)中的每个场景先用全局求解、逐微步重算、关闭详细轨迹的标准库堆生成基准，再与局部重算、同刻合并求解的两种调度器及其开关轨迹结果做结构化相等比较。手算断言独立检查胜者、代次、速率、时刻、可见性和决策。额外的 C9 用三个固定种子混合申请、取消、流量争用和延迟快照。
-- [容量测试](tests/test_capacity.py)与[内核测试](tests/test_kernel.py)覆盖授权撤销、在途租约、重复完成、单槽覆盖后旧版失效、同批发布与释放、停滞和零时循环。合并求解的对照模型在同刻分两轮启动两个活动，求解由两次降为一次，完成时刻均为 10 ns。
-- [速率测试](tests/test_rates.py)包括 175 步固定种子的动态差分，比较每步速率、剩余量和有效定时器。局部与全局共用有理数注水算法。该差分主要检验分量划分和失效处理，公平公式另由手算案例检验。
-- [调度器测试](tests/test_schedulers.py)覆盖队首重排、分数时间与拒绝回到过去。SimPy 适配器在独立环境中将 `(rank, seq)` 映射到优先级。公开的 `peek()` 只有物理时刻，因此完整键的读取依赖 4.1.2 的内部队列格式。升级时重跑本套测试。
+- [C1–C9](tests/integration/test_minimal_counterexamples.py)中的每个场景先用全局求解、逐微步重算、关闭详细轨迹的标准库堆生成基准，再与局部重算、同刻合并求解的两种调度器及其开关轨迹结果做结构化相等比较。手算断言独立检查胜者、代次、速率、时刻、可见性和决策。额外的 C9 用三个固定种子混合申请、取消、流量争用和延迟快照。
+- [容量测试](tests/core/test_capacity.py)与[内核测试](tests/core/test_kernel.py)覆盖授权撤销、在途租约、重复完成、单槽覆盖后旧版失效、同批发布与释放、停滞和零时循环。合并求解的对照模型在同刻分两轮启动两个活动，求解由两次降为一次，完成时刻均为 10 ns。
+- [速率测试](tests/core/test_rates.py)包括 175 步固定种子的动态差分，比较每步速率、剩余量和有效定时器。局部与全局共用有理数注水算法。该差分主要检验分量划分和失效处理，公平公式另由手算案例检验。
+- [调度器测试](tests/core/test_schedulers.py)覆盖队首重排、分数时间与拒绝回到过去。SimPy 适配器在独立环境中将 `(rank, seq)` 映射到优先级。公开的 `peek()` 只有物理时刻，因此完整键的读取依赖 4.1.2 的内部队列格式。升级时重跑本套测试。
 
 ### 一轮候选比较
 

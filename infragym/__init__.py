@@ -1,7 +1,7 @@
 """InfraGYM reference simulation API."""
 
-from .assembly import Binding, ComponentType, Model, Port
-from .capacity import (
+from infragym.assembly import Binding, ComponentType, Model, Port
+from infragym.core.capacity import (
     Acquire,
     Allocate,
     Borrow,
@@ -16,7 +16,7 @@ from .capacity import (
     Release,
     Retire,
 )
-from .events import (
+from infragym.core.events import (
     Await,
     DataReady,
     Emit,
@@ -36,10 +36,10 @@ from .events import (
     Stop,
     Stopped,
 )
-from .kernel import Simulation
-from .rates import Flow, GlobalFractionRateSolver, RateProblem, RateSolver
-from .schedulers import HeapScheduler, Scheduler, SimPyScheduler
-from .visibility import View
+from infragym.core.kernel import Simulation
+from infragym.core.rates import Flow, GlobalFractionRateSolver, RateProblem, RateSolver
+from infragym.core.schedulers import HeapScheduler, Scheduler, SimPyScheduler
+from infragym.core.visibility import View
 
 __all__ = [
     "Acquire",

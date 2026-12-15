@@ -39,15 +39,15 @@ flowchart LR
 
 | 类型 | 组件的承诺 | 实现 |
 |---|---|---|
-| `admission@1` | 同一微步的输入先汇集，再从等待队列选择任务。发出任务即占用名额，收到对应 `credit` 才归还 | [admission.py](infragym/admission.py) |
-| `staging@1` | 取得槽位后开始准备，随后在共享链路传输。发起传输时告知消费者对象身份，传输完成后释放写租约，收到消费确认后退役该分配 | [stages.py](infragym/stages.py) |
-| `compute@1` | 收到引用后等待指定版本可见，联合申请读租约和计算引擎。计算完成时释放两项访问，回收引擎并确认消费 | [stages.py](infragym/stages.py) |
+| `admission@1` | 同一微步的输入先汇集，再从等待队列选择任务。发出任务即占用名额，收到对应 `credit` 才归还 | [admission.py](infragym/components/admission.py) |
+| `staging@1` | 取得槽位后开始准备，随后在共享链路传输。发起传输时告知消费者对象身份，传输完成后释放写租约，收到消费确认后退役该分配 | [stages.py](infragym/components/stages.py) |
+| `compute@1` | 收到引用后等待指定版本可见，联合申请读租约和计算引擎。计算完成时释放两项访问，回收引擎并确认消费 | [stages.py](infragym/components/stages.py) |
 
 **名额、槽位和计算引擎分别计数。** 名额属于调度器，槽位从准备开始一直保护到消费结束。多笔已准入任务可等待同一资源。策略只控制准入顺序，资源授权仍遵循[第 4 节仲裁规则](ARCHITECTURE_V01.md#4-申请回执与容量租约)。例如同刻准入数超过空槽数时，先准入的任务未必先拿到槽。本例的 `handoff` 可早于数据可见，`visibility_ns` 从成功传输完成起计。
 
 ## 模型文件
 
-[装配器](infragym/assembly.py)只认识组件类型、资源、端口、成本归属和外部输入。[内置组件注册表](infragym/pipeline.py)定义具体任务与反馈协议。
+[装配器](infragym/assembly/model.py)只认识组件类型、资源、端口、成本归属和外部输入。[内置组件注册表](infragym/pipeline/registry.py)定义具体任务与反馈协议。
 
 | JSON 字段 | 解释 |
 |---|---|
@@ -154,13 +154,13 @@ assert report["dispatch"] == ["D", "B", "C", "A"]
 | FIFO | A、B、C、D | 13.25 ms | 9 ms | 5 ms |
 | 最短计算优先 | C、B、D、A | 9 ms | 9 ms | 6 ms |
 
-[区间分析](infragym/analysis.py)按左闭右开区间计算，`sum_ns` 累加每笔活动时长，`busy_ns` 对同类活动取并集，`overlap_ns` 计算传输与计算两个并集的交集。FIFO 中传输累计 11 ms、去重后 9 ms。多个资源并存时，忙碌时间表示至少一个同类活动正在执行。
+[区间分析](infragym/analysis/intervals.py)按左闭右开区间计算，`sum_ns` 累加每笔活动时长，`busy_ns` 对同类活动取并集，`overlap_ns` 计算传输与计算两个并集的交集。FIFO 中传输累计 11 ms、去重后 9 ms。多个资源并存时，忙碌时间表示至少一个同类活动正在执行。
 
 ## 验收与后续
 
-- [装配反例](tests/test_assembly.py)覆盖模式、单位、方向、资源身份、成本冲突、扇出和静态声明与实际载荷不符。
-- [反馈与重放](tests/test_pipeline.py)覆盖同一物理出口和独立出口、策略替换、分数时间、延迟可见性、独立进程重放，以及多组负载和资源配置下的差分。
-- [粒度对照](tests/test_granularity.py)同时验证单任务一致性、并发决策反转与重复计费拒绝。[阶段测试](tests/test_stages.py)检查引用发出、数据就绪与回收发生的顺序。
-- `dev2` 首轮通过 196 项测试。`dev3` 在 Windows、CPython 3.12.4、SimPy 4.1.2 下，源码和隔离安装的 wheel 均通过 246 项测试，包含 M1 回归和[原地覆写反例](tests/test_overwrite.py)。仅装 pytest 的环境通过 223 项，跳过依赖 SimPy 的 23 项。项目目录外验证了 `infragym` 与 `python -m infragym` 两个入口，以及保存的策略变体跨后端重放。
+- [装配反例](tests/assembly/test_assembly.py)覆盖模式、单位、方向、资源身份、成本冲突、扇出和静态声明与实际载荷不符。
+- [反馈与重放](tests/integration/test_pipeline.py)覆盖同一物理出口和独立出口、策略替换、分数时间、延迟可见性、独立进程重放，以及多组负载和资源配置下的差分。
+- [粒度对照](tests/integration/test_granularity.py)同时验证单任务一致性、并发决策反转与重复计费拒绝。[阶段测试](tests/components/test_stages.py)检查引用发出、数据就绪与回收发生的顺序。
+- `dev2` 首轮通过 196 项测试。`dev3` 在 Windows、CPython 3.12.4、SimPy 4.1.2 下，源码和隔离安装的 wheel 均通过 246 项测试，包含 M1 回归和[原地覆写反例](tests/core/test_overwrite.py)。仅装 pytest 的环境通过 223 项，跳过依赖 SimPy 的 23 项。项目目录外验证了 `infragym` 与 `python -m infragym` 两个入口，以及保存的策略变体跨后端重放。
 
 **适用边界。** M2 提供固定到达时间的输入回放与由消费完成驱动的窗口反馈。准备和计算时长是外部给定值，准备可以相互重叠。当前示例没有模拟特定 CUDA 流、真实显存驻留、分层缓存或用户收到响应后再生成下一轮请求。模型有效性仍需在 M3 分别用 Strata 专家暂存与 SGLang HiCache 回读的独立数据检验。

@@ -15,7 +15,7 @@ InfraGYM 的长期目标是让 Agent 面对陌生的推理系统时，能从源�
 | [交叉审阅](ABSTRACTION_REVIEW.md) 与 [轨迹探针](review/trace_probe.py) | 查阅证据修正、反例及 Python 调度成本。已完成一次 Strata 轨迹回放和双流共享实验 |
 | [v0.1 核心语义与接口契约](ARCHITECTURE_V01.md) | 以第 7 节 C1–C9 为第一批验收依据，第 8 节说明后端选择与真实案例的接入边界 |
 
-已有 [Python 参考内核](infragym/kernel.py)、[九组自动化用例](tests/test_minimal_counterexamples.py)、[装配器](infragym/assembly.py)和[首批可复用组件](infragym/pipeline.py)。合成模型验证了共享资源、事件语义与可替换性。进一步的推理领域组件和两套真实系统模型仍待开发，模型对新条件的预测能力要用独立实验检验。
+已有 [Python 参考内核](infragym/core/kernel.py)、[九组自动化用例](tests/integration/test_minimal_counterexamples.py)、[装配器](infragym/assembly/model.py)和[首批可复用组件](infragym/pipeline/registry.py)。合成模型验证了共享资源、事件语义与可替换性。进一步的推理领域组件和两套真实系统模型仍待开发，模型对新条件的预测能力要用独立实验检验。
 
 ## 研究阶段
 
@@ -47,7 +47,7 @@ InfraGYM 的长期目标是让 Agent 面对陌生的推理系统时，能从源�
 
 ### M1 · 核心语义可执行
 
-从 [C1–C9](ARCHITECTURE_V01.md#7-九组最小验收用例) 开始写代码。[可执行用例](tests/test_minimal_counterexamples.py)以相同输入和可观察结果检查不同实现。每完成一组行为，就用反例检验对应代码。
+从 [C1–C9](ARCHITECTURE_V01.md#7-九组最小验收用例) 开始写代码。[可执行用例](tests/integration/test_minimal_counterexamples.py)以相同输入和可观察结果检查不同实现。每完成一组行为，就用反例检验对应代码。
 
 | 用例 | 实现重点 | 验收时观察什么 |
 |---|---|---|

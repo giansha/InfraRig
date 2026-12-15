@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "infragym"
-version = "0.1.0.dev3"
+version = "0.1.0.dev4"
 description = "Reference event and resource semantics for inference system models"
 requires-python = ">=3.11"
 
@@ -15,8 +15,9 @@ infragym = "infragym.__main__:main"
 simpy = ["simpy==4.1.2"]
 test = ["pytest>=8,<10", "simpy==4.1.2"]
 
-[tool.setuptools]
-packages = ["infragym"]
+[tool.setuptools.packages.find]
+include = ["infragym", "infragym.*"]
+namespaces = false
 
 [tool.uv]
 cache-keys = [{file = "pyproject.toml"}, {file = "infragym/**/*.py"}]
