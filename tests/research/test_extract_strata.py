@@ -13,6 +13,8 @@ def trace():
         CREATE TABLE NVTX_EVENTS(start, end, globalTid, text);
         CREATE TABLE CUPTI_ACTIVITY_KIND_RUNTIME(start, end, globalTid, correlationId, nameId);
         CREATE TABLE CUPTI_ACTIVITY_KIND_MEMCPY(start, end, globalPid, correlationId, bytes, copyKind);
+        CREATE TABLE CUPTI_ACTIVITY_KIND_KERNEL(start, end, globalPid);
+        INSERT INTO CUPTI_ACTIVITY_KIND_KERNEL VALUES(32,33,0),(1000,2000,0),(3120,3121,0),(33,34,9);
         CREATE TABLE StringIds(id, value);
         INSERT INTO StringIds VALUES(1,'cudaMemcpyAsync_v3020');
         INSERT INTO NVTX_EVENTS VALUES(0,4000,3,'decode pos=40 id=1234567');
@@ -74,6 +76,8 @@ def test_submit_scope_assigns_layer_and_excludes_unrelated_traffic():
         "no_cuda_ns": 780,
     }
     assert (step["kernel_ns"], step["h2d_ns"], step["overlap_ns"]) == (1002, 10, 2)
+    assert step["expert_overlap_ns"] == 1
+    assert step["overlap_by_scope_ns"] == {"prefetch": 1, "demand": 0}
     assert "1234567" not in json.dumps(step) and "input_id" not in step
 
 

@@ -4,6 +4,8 @@ InfraGYM 面向推理系统的离散事件建模和调优研究。工程师或 A
 
 **v0.1 开发包 `0.1.0.dev4`，M3 进行中。** 仿真库支持多源汇入、延迟观测、分段统计与单槽覆写保护。Strata 和 SGLang 两项研究在独立的 [experiments](experiments) 目录运行。开发者可先看[工程组织与扩展约定](docs/DEVELOPMENT.md)和[研究与开发路线](ROADMAP.md)。
 
+运行 `python -m experiments` 可离线复核两条单卡研究线。见 [M3 首轮实验结果](docs/M3_BASELINES.md)，其中单列了校准范围、留出误差和模型未能解释的现象。
+
 ## 运行第一个组件模型
 
 在根目录运行以下命令，使用同一份[合成负载](examples/staging.json)比较两种准入策略，再将共享资源子图替换为逐任务独占估计。

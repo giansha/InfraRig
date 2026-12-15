@@ -69,3 +69,21 @@ def test_cross_backend_qwen():
     from experiments.qwen.study import study
 
     assert study(sample()) == study(sample(), scheduler=SimPyScheduler)
+
+
+@pytest.mark.parametrize("defect", ["duplicate", "anchor", "leak"])
+def test_invalid_data_partition_is_never_scored(defect):
+    from experiments.qwen.study import study
+
+    evidence = sample()
+    rows = evidence["requests"]
+    if defect == "duplicate":
+        rows.append(rows[-1])
+    elif defect == "anchor":
+        next(r for r in rows if r["split"] == "diagnostic")["split"] = "holdout"
+    else:
+        a = next(r for r in rows if r["split"] == "calibration")
+        b = next(r for r in rows if r["split"] == "holdout")
+        a["split"], b["split"] = b["split"], a["split"]
+    with pytest.raises(ValueError):
+        study(evidence)

@@ -5,11 +5,29 @@ from infragym import HeapScheduler
 from .model import Curve, simulate
 
 MS = 1_000_000
+PV_SPLITS = {
+    "90K": "calibration",
+    "216K": "calibration",
+    "near512K": "holdout",
+    "90K-restored": "diagnostic",
+}
 
 
-def study(evidence, *, scheduler=HeapScheduler):
-    """Hold out long cold requests. Probe transfer separately on the indexer build."""
-    rows = evidence["requests"]
+def _fit(rows):
+    seen = set()
+    for row in rows:
+        key = row["mode"], row["case"]
+        if key in seen:
+            raise ValueError(f"duplicate experiment record {key}")
+        seen.add(key)
+        if row["group"] == "pv" and row["mode"] in ("exact_v", "fp4_pv"):
+            expected = PV_SPLITS.get(row["case"])
+        elif row["group"] == "indexer" and row["mode"] in ("baseline", "optimized"):
+            expected = "transfer_holdout"
+        else:
+            raise ValueError(f"unknown experiment group for {key}")
+        if expected is None or row["split"] != expected:
+            raise ValueError(f"invalid partition for {key}")
     curves = {}
     for mode in ("exact_v", "fp4_pv"):
         short, long = sorted(
@@ -23,6 +41,13 @@ def study(evidence, *, scheduler=HeapScheduler):
             long["ttft_ms"] * MS,
         )
     (anchor,) = (r for r in rows if r["mode"] == "exact_v" and r["case"] == "90K-restored")
+    return curves, anchor["ttft_ms"] * MS
+
+
+def study(evidence, *, scheduler=HeapScheduler):
+    """Hold out long cold requests. Probe transfer separately on the indexer build."""
+    rows = evidence["requests"]
+    curves, restored_baseline = _fit(rows)
     results = {}
     for item in rows:
         mode, case = item["mode"], item["case"]
@@ -33,7 +58,7 @@ def study(evidence, *, scheduler=HeapScheduler):
             item["prompt_tokens"],
             item["chunk_size"],
             item["page_size"],
-            restored_ns=anchor["ttft_ms"] * MS if restored else None,
+            restored_ns=restored_baseline if restored else None,
             scheduler=scheduler,
         )
         observed = item["ttft_ms"] * MS

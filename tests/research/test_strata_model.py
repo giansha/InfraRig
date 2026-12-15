@@ -21,6 +21,7 @@ def fixture():
                         "forward_ns": 21,
                         "kernel_ns": 5,
                         "overlap_ns": 2,
+                        "expert_overlap_ns": 2,
                         "demand": {"host_ns": 6, "api_ns": 1, "gpu_ns": 4, "count": 2, "bytes": 8},
                         "prefetch": {
                             "host_ns": 3,
@@ -33,7 +34,7 @@ def fixture():
                     }
                 ],
             },
-            "v2": {"tokens": [{"forward_ns": 18, "overlap_ns": 3}]},
+            "v2": {"tokens": [{"forward_ns": 18, "overlap_ns": 3, "expert_overlap_ns": 3}]},
         },
     }
 
@@ -60,7 +61,7 @@ def test_holdout_outcomes_cannot_change_strata_predictions():
     evidence = fixture()
     before = study(evidence)
     changed = deepcopy(evidence)
-    changed["runs"]["v2"]["tokens"][0].update(forward_ns=101, overlap_ns=50)
+    changed["runs"]["v2"]["tokens"][0].update(forward_ns=101, overlap_ns=50, expert_overlap_ns=50)
     after = study(changed)
     for case in ("unchanged", "no_fault_wait"):
         assert before[case]["forward_ns"] == after[case]["forward_ns"]
@@ -91,3 +92,15 @@ def test_backend_agreement_for_strata():
     from experiments.strata.study import study
 
     assert study(fixture()) == study(fixture(), scheduler=SimPyScheduler)
+
+
+def test_score_only_expert_overlap_even_when_unrelated_copies_overlap():
+    from experiments.strata.study import study
+
+    sample = fixture()
+    sample["runs"]["v1"]["tokens"][0].update(expert_overlap_ns=1)
+    sample["runs"]["v2"]["tokens"][0].update(expert_overlap_ns=2)
+    report = study(sample)
+    assert report["calibration_overlap_ns"] == 1
+    assert report["observed_overlap_ns"] == 2
+    assert report["no_fault_wait"]["overlap_error_ns"] == 1

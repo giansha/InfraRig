@@ -78,14 +78,14 @@ def study(evidence, *, scheduler=HeapScheduler):
     # No v2 fields, including layer counts or host timing, enter either simulator.
     holdout = runs["v2"]["tokens"]
     target = _mean_ns(holdout, "forward_ns")
-    actual_overlap = _mean_ns(holdout, "overlap_ns")
+    actual_overlap = _mean_ns(holdout, "expert_overlap_ns")
     for prediction in models.values():
         prediction["error_ns"] = prediction["forward_ns"] - target
         prediction["relative_error"] = abs(prediction["error_ns"]) / target
         prediction["overlap_error_ns"] = prediction["overlap_ns"] - actual_overlap
     return {
         "calibration_forward_ns": observed,
-        "calibration_overlap_ns": _mean_ns(fit["tokens"], "overlap_ns"),
+        "calibration_overlap_ns": _mean_ns(fit["tokens"], "expert_overlap_ns"),
         "residual_ns": residual,
         "observed_forward_ns": target,
         "observed_overlap_ns": actual_overlap,

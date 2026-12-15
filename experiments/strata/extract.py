@@ -14,6 +14,9 @@ from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile
 
+from infragym import Span
+from infragym.analysis import summarize
+
 PROFILE = "work/nemotron-profile-analysis"
 REPORT = "docs/NEMOTRON_HOST_PREFETCH_PROFILE.md"
 DESTINATION = Path(__file__).resolve().parent / "data" / "observations.json"
@@ -110,6 +113,7 @@ def _measure(db, rows, steps):
     # Join within the process, attribute by host API entry, and keep the whole
     # GPU event even if it ran after the host submit range had ended.
     seen = set()
+    copies = [{phase: [] for phase in SCOPES.values()} for _ in rows]
     for a, b, cid, size, start, end, api in db.execute(
         """SELECT r.start,r.end,r.correlationId,m.bytes,m.start,m.end,s.value
            FROM CUPTI_ACTIVITY_KIND_MEMCPY m JOIN CUPTI_ACTIVITY_KIND_RUNTIME r
@@ -133,8 +137,30 @@ def _measure(db, rows, steps):
         ):
             raise ValueError("ambiguous or unexpected expert transfer")
         seen.add(cid)
+        copies[i][SCOPES[key]].append(Span(f"copy:{i}:transfer:{cid}", start, end, "COMPLETED"))
         steps[i]["layers"][index][int(key == "prefetch_submit")] += 1
         totals[i, key].update(count=1, bytes=size, gpu_ns=end - start, api_ns=b - a)
+    for i, (begin, finish, *_) in enumerate(markers):
+        kernels = db.execute(
+            "SELECT start,end FROM CUPTI_ACTIVITY_KIND_KERNEL "
+            "WHERE globalPid=? AND end>? AND start<?",
+            (tid & -16777216, begin, finish),
+        )
+        spans = [
+            Span(f"gpu:{i}:compute:{j}", max(a, begin), min(b, finish), "COMPLETED")
+            for j, (a, b) in enumerate(kernels)
+        ]
+        report = summarize(spans + copies[i]["prefetch"] + copies[i]["demand"])
+        if (
+            report["busy_ns"]["compute"] != steps[i]["kernel_ns"]
+            or report["overlap_ns"] > steps[i]["overlap_ns"]
+        ):
+            raise ValueError(f"kernel union or H2D overlap mismatch at step {i}")
+        steps[i]["expert_overlap_ns"] = int(report["overlap_ns"])
+        steps[i]["overlap_by_scope_ns"] = {
+            phase: int(summarize(spans + subset)["overlap_ns"]) if subset else 0
+            for phase, subset in copies[i].items()
+        }
     return totals
 
 
@@ -246,7 +272,9 @@ def extract(root: Path):
         },
         "sources": sources,
         "extraction": {
-            "tool": "review/extract_strata.py",
+            "tool": "experiments/strata/extract.py",
+            "expert_overlap_ns": "Intersection of same-process kernel union and only the expert H2D intervals joined to the two submit scopes. Clipped to the forward interval.",
+            "overlap_by_scope_ns": "Separate intersections by issuer. For the combined result always use expert_overlap_ns.",
             "forward_ns": "NVTX single-token forward, fixed matched inputs. Not serving throughput.",
             "layers": "MoE index 0..39. Each pair counts demand and next-layer prefetch H2D events, attributed by issuing runtime API start. Two copies per expert.",
             "scope": "demand_copy_submit / prefetch_submit host_ns includes api_ns (cudaMemcpyAsync). no_cuda_ns is the part without observed process GPU activity. gpu_ns sums H2D event durations joined by PID and correlationId.",
