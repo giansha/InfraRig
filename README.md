@@ -6,6 +6,8 @@ InfraGYM 面向推理系统的离散事件建模和调优研究。工程师或 A
 
 运行 `python -m experiments` 可离线复核两条单卡研究线。见 [M3 首轮实验结果](docs/M3_BASELINES.md)，其中单列了校准范围、留出误差和模型未能解释的现象。
 
+参与开发请从[贡献指南](CONTRIBUTING.md)开始。人和 Agent 遵循同一份[协作行为准则](CODE_OF_CONDUCT.md)。[AGENTS.md](AGENTS.md) 提供仓库内的任务入口。
+
 ## 运行第一个组件模型
 
 在根目录运行以下命令，使用同一份[合成负载](examples/staging.json)比较两种准入策略，再将共享资源子图替换为逐任务独占估计。
