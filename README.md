@@ -2,7 +2,9 @@
 
 InfraGYM 面向推理系统的离散事件建模和调优研究。工程师或 Agent 可以用 Python 描述组件行为，内核统一处理共享资源、并发工作、取消和可见性。
 
-**v0.1 开发包 `0.1.0.dev4`，M3 进行中。** 仿真库支持多源汇入、延迟观测、分段统计与单槽覆写保护。Strata 和 SGLang 两项研究在独立的 [experiments](experiments) 目录运行。开发者可先看[工程组织与扩展约定](docs/DEVELOPMENT.md)和[研究与开发路线](ROADMAP.md)。
+**v0.1 开发包 `0.1.0.dev5`，M3 进行中。** 仿真库支持多源汇入、延迟观测、分段统计与单槽覆写保护。Strata 和 SGLang 两项研究在独立的 [experiments](experiments) 目录运行。开发者可先看[工程组织与扩展约定](docs/DEVELOPMENT.md)和[研究与开发路线](ROADMAP.md)。
+
+运行 `python -m infragym.library` 查询[模型目录与组合模板](docs/MODEL_LIBRARY.md)。运行 `python -m experiments.strata.refine` 对照[Strata 预取窗口的三种粒度](docs/M3_STRATA_OVERLAP.md)，检查重叠时间、分项偏差和总耗时。该研究使用同一套公开组件，可导出 JSON 独立重放。
 
 运行 `python -m experiments` 可离线复核两条单卡研究线。见 [M3 首轮实验结果](docs/M3_BASELINES.md)，其中单列了校准范围、留出误差和模型未能解释的现象。
 
