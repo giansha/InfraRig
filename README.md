@@ -2,7 +2,16 @@
 
 InfraGYM 面向推理系统的离散事件建模和调优研究。工程师或 Agent 可以用 Python 描述组件行为，内核统一处理共享资源、并发工作、取消和可见性。
 
-**v0.1 开发包 `0.1.0.dev5`，M3 进行中。** 仿真库支持多源汇入、延迟观测、分段统计与单槽覆写保护。Strata 和 SGLang 两项研究在独立的 [experiments](experiments) 目录运行。开发者可先看[工程组织与扩展约定](docs/DEVELOPMENT.md)和[研究与开发路线](ROADMAP.md)。
+**v0.1 开发包 `0.1.0.dev6`，M3 进行中。** 先读[工作区指南](docs/WORKSPACE.md)。把[算子流](examples/operator_stream.py)或[多卡 MoE](examples/moe_ep.py)复制到自己的目录，从标准库导入组件，直接在自己的 Python 文件里写选路、连接和实验条件。`@subsystem` 可将局部接线封装为可复用的子图。
+
+```powershell
+python -m examples.operator_stream
+python -m examples.moe_ep
+python -m examples.moe_ep --case thread --save-model "$env:TEMP\my-ep.json"
+python -m infragym "$env:TEMP\my-ep.json"
+```
+
+多卡示例使用合成硬件和负载，只包含一个专家并行层。Strata 和 SGLang 的实测研究在独立的 [experiments](experiments) 目录运行。详见[工程组织与扩展约定](docs/DEVELOPMENT.md)和[研究与开发路线](ROADMAP.md)。
 
 运行 `python -m infragym.library` 查询[模型目录与组合模板](docs/MODEL_LIBRARY.md)。运行 `python -m experiments.strata.refine` 对照[Strata 预取窗口的三种粒度](docs/M3_STRATA_OVERLAP.md)，检查重叠时间、分项偏差和总耗时。该研究使用同一套公开组件，可导出 JSON 独立重放。
 

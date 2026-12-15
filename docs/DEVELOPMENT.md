@@ -11,15 +11,17 @@
 | [infragym/assembly](../infragym/assembly) | 类型与绑定契约、静态校验、从 JSON 构造运行实例 | `contracts.py` 定义数据契约，`validation.py` 产生装配计划，`model.py` 负责模型快照和实例化。校验通过后才调用组件工厂 |
 | [infragym/analysis](../infragym/analysis) | 只读区间归并和轨迹统计 | 不读取目标框架的原始文件，不改变调度 |
 | [infragym/pipeline](../infragym/pipeline) | 内置有界暂存模型的工厂注册、替换策略与重放 | `registry.py` 组装组件，`runner.py` 负责该模型的运行与报告。通用装配不依赖这个具体模型 |
-| [infragym/library](../infragym/library) | [模型目录、组合模板与局部替换](MODEL_LIBRARY.md) | 复用装配契约、已有组件和内置注册表。目录不存目标系统的测量值，下层模块不反向导入目录 |
+| [infragym/library](../infragym/library) | [模型目录、资源模板、工作区与局部替换](WORKSPACE.md) | 提供稳定的构图接口、可独立检验的行为和资源组。业务拓扑、连接选择、实验策略和目标系统的测量值留在用户文件。下层模块不反向导入目录 |
 | [experiments](../experiments) | 特定系统的离线研究、采样口径、代价假设、实测切片和留出验证 | 只通过库的公共接口调用仿真功能。原始大文件留在来源仓库 |
 | [examples](../examples) 和 [review](../review) | 可复制的最小示例、早期性能探针和对照工作量 | 不作为运行库的隐式依赖 |
 | [tests](../tests) | 各层单元测试、跨层验收、实测切片一致性 | `integration/` 验证公共行为，`research/` 只使用小型样本或合成数据。分层检查见 [test_boundaries.py](../tests/test_boundaries.py) |
 
 ## 新增一个系统
 
+个人工作区可在仓库外维护，单个 Python 文件即可。参考[工作区指南](WORKSPACE.md)。若要将带观测和评分的研究纳入本仓库，按下面的分工维护。
+
 1. 在 `experiments/<system>/` 下添加独立包。`extract.py` 只做只读采集、字段校验、单位换算和去敏，保留原始路径、摘要、配置和计时定义。输出 `data/observations.json`。
-2. 先用 `python -m infragym.library` 查目录。在 `graph.py` 中将工作量和成本绑定到现有模板。若需新行为，在 `model.py` 中使用 `infragym` 的事件接口和 `infragym.components` 的可复用状态。单个系统的参数、策略或缓存语义先留在对应实验内。
+2. 先用 `python -m infragym.library` 查组件，用 `--templates` 查资源模板。在 `graph.py` 中用 `Workspace` 和普通 Python 组装系统，重复子图可用 `@subsystem` 封装。若需新运行行为，在 `model.py` 中实现并通过 `Workspace(extra=...)` 显式传入。单个系统的参数、策略或缓存语义先留在对应实验内。
 3. 在 `study.py` 指定校准、诊断和留出记录，单独计算预测与误差。改变留出目标后预测必须不变。总耗时与分解轨迹都要校验。
 4. 用两个系统或独立反例核实共同行为后，再将相应逻辑提升为库组件。提出新内核语义时同时提供现有原语无法维持的不变量和最小反例。
 

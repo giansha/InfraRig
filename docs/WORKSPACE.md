@@ -1,0 +1,98 @@
+# 在自己的 Python 工作区搭模型
+
+**开发版 0.1.0.dev6。** 先从[算子流](../examples/operator_stream.py)或[四卡 MoE](../examples/moe_ep.py)复制一份 Python 文件。每份文件都只依赖已安装的 InfraGYM 和标准库，搬到空目录也能运行。文件较长时，把选路、硬件描述、负载等函数放进同目录的其他模块，由自己的入口导入。
+
+## 代码放在哪里
+
+| 要做的改动 | 放在哪里 | 例子 |
+|---|---|---|
+| 改本次研究的条件 | 自己的 Python 文件 | `build()` 选择卡数、专家放置、Top-K、负载、有效带宽、降级时间 |
+| 改系统结构或策略 | 工作区函数和 `@subsystem` | `path()` 选择路径，`exchange()` 连接屏障，`submitted_expert()` 只在选中的 rank 展开主机线程 |
+| 复用已经定义的行为 | 从 [blocks](../infragym/library/blocks.py) 导入 | 资源争用、FIFO、按 token 选专家、回执检查、带宽控制 |
+| 定义新行为 | 在工作区实现 `ComponentType` 并显式传给 `Workspace(extra=...)` | 自定义调度器、路由或缓存策略，和其他工作区隔离 |
+| 运行或交接 | 工作区保留 Python 源码，另存 JSON 作为确定的运行输入 | 仅含标准组件的图可交给安装相同版本的同事直接重放 |
+
+库提供组件、硬件资源组、运行语义与校验。完整服务拓扑属于建模者。硬件模板也可跳过，例如用 `w.flow` 声明两张卡共用的链路，再把同一个句柄传给不同组件。不要为每个实验向库中增加参数开关。
+
+## 最小完整工作区
+
+下例保存为 `my_model.py` 即可运行。`@subsystem` 把普通 Python 函数变成可反复实例化的局部子图。调用 `worker(...)` 只准备参数，`w.add(...)` 才以独立名称展开函数体。函数显式返回暴露给调用者的端口。没有全局模型或自动注册。
+
+```python
+from infragym.library import Workspace, subsystem
+from infragym.library.blocks import host_thread, operator_source, roofline_op
+
+
+@subsystem
+def worker(w, host, sm, memory):
+    source = w.add("input", operator_source())
+    thread = w.add("thread", host_thread(host, cycles=2), scope="cpu")
+    gpu = w.add("op", roofline_op(sm, memory), scope="gpu")
+    w.connect(source["send"], thread["work"])
+    w.connect(thread["submitted"], gpu["work"])
+    w.connect(gpu["done"], source["result"])
+    return source["arrive"]
+
+
+w = Workspace(stages=["submit", "compute"], overlap=["submit", "compute"])
+cpu = w.flow("cpu", "cycle/ns", 2)
+sm = w.flow("sm", "FLOP/ns", 2)
+memory = w.flow("memory", "B/ns", 10)
+for name in ("left", "right"):
+    arrival = w.add(name, worker(cpu, sm, memory))
+    w.send(0, arrival, [name, 6, 2])
+
+print(w.run()["simulation_end_ns"])
+w.compile().save("my_model.json")
+```
+
+两个线程合计 4 个周期，共享 2 cycle/ns 的主机资源。随后两笔计算合计 12 FLOP，共享 2 FLOP/ns 的设备，输出为 8 ns。要比较独立 GPU，只需在循环内为每个实例分别创建 SM、HBM 句柄并修改统计作用域。改变名称或作用域本身不会改变物理争用。
+
+- `w.add("name", block, scope=...)` 挂载一个实例。挂载两次会生成不同状态，传入同一个资源句柄才共享物理容量。嵌套名称在导出时展开成 `left/op` 等稳定路径。
+- `scope` 用于观测分组，`cost_scope` 用于成本核对。两个独立算子在同一设备上运行时可以共享观测范围，同时保留独立计费范围。
+- `w.connect(src, dst, delay_ns=...)` 创建边。`w.send(at_ns, port, payload)` 安排外部到达。装配时核对端口、单位、资源、成本和权限。工作区之间不能混用句柄。
+- `w.compile()` 生成 [Model](../infragym/assembly/model.py)。`w.run()` 使用工作区自己的注册表。用户 Python 在构图时执行，标准 JSON 重放不需要原先的组装函数。
+
+如果需要在运行中执行自定义 Python 行为，可用 `Block("my_policy@1", params=..., bind=...)` 配合 `Workspace(extra={"my_policy@1": my_type})`。详见[工作区扩展测试](../tests/library/test_workspace.py)。此时 JSON 只记录类型名、连接和配置，接收方还需要可信的实现及版本。通用 CLI 不会从 JSON 导入代码。内置组件的类型名不能由工作区覆盖。
+
+## 在四卡 MoE 中改自己的拓扑
+
+在项目根目录可直接执行。
+
+```powershell
+python -m infragym.library
+python -m infragym.library --templates
+python -m examples.operator_stream
+python -m examples.moe_ep
+python -m examples.moe_ep --case thread --save-model "$env:TEMP\my-ep.json"
+python -m infragym "$env:TEMP\my-ep.json"
+python -m infragym examples/moe_ep.json
+```
+
+在仓库外，安装 wheel 后可直接运行 `python moe_ep.py --case degraded --save-model model.json` 和 `infragym model.json`。第一条命令使用工作区源码，第二条只需要标准模型 JSON 和运行库。仓库的 [moe_ep.json](../examples/moe_ep.json) 是 `degraded` 情景的生成结果。改实验时编辑 Python，重新导出 JSON。
+
+[四卡工作区](../examples/moe_ep.py)自己决定下列行为。
+
+1. `build` 给两个节点各配两张卡，八个专家按 `(0,1,2,3,0,1,2,3)` 放置。四个源 rank 各提供 64 个 token，每 token 发给两个不同专家。
+2. `assemble` 挂载两个独立的 `gpu_node` 实例。节点共享一条跨机 fabric，各自有独立发、收端口和节点内互连。路由、Dispatch 汇合、各卡计算、计算汇合、Combine 汇合和最终回执都在文件中接线。
+3. `path` 决定同卡直接回执、同节点走共享互连、跨节点同时消耗发送端、fabric 和接收端带宽。Combine 反向绑定端口。按专家分配计字节，同一 token 的两个目标专家即使同卡也不合并远端传输。
+4. `exchange` 复用同一段用户代码实例化 Dispatch 和 Combine。当前示例显式枚举两个方向各 R² 个路径，每批采用全局屏障。零流量路径仍需确认。同一批内的通信和计算按阶段串行，不同批次可并行。
+5. `submitted_expert` 展示在工作区细化算子。只给选中的 rank 接入主机提交队列和独立算子流，保留原本的 `work`、`done` 端口。修改这个函数即可改变子图。当需要对已经导出的模型做程序化替换时，`refine` 也提供标准展开，`infragym.assembly.expand` 支持显式子图映射。展开后消息来源为实际子组件名称。
+
+### 如何读结果
+
+`TokenBatch` 可传按源 rank 顺序排列的每 token 专家分数。分数降序、并列时专家编号优先。未提供分数时使用跨批次连续轮转，可指定优先选择的不同热点专家。每张卡按本批激活专家一次读取权重，再按分配量计输入和输出。有效算力、HBM 带宽同时限制进度。线程使用周期数，所有网络与存储带宽使用 B/ns。
+
+| 合成场景 | 第一批各 rank 的专家分配数 | 第一批延迟 ns |
+|---|---|---:|
+| `balanced` | 128 / 128 / 128 / 128 | 31,897.26 |
+| `hot` | 0 / 0 / 512 / 0 | 62,423.04 |
+| `degraded` | 0 / 0 / 512 / 0 | 138,309.12 |
+| `thread` | 0 / 0 / 512 / 0 | 64,423.04 |
+| `burst` | 128 / 128 / 128 / 128 | 35,983.56 |
+
+热点场景中 2 号和 6 号专家都在 rank 2，每个专家接收 256 次分配。降级场景在 2,000 ns 将节点 1 的接收带宽从 50 降到 10 B/ns。线程场景为 rank 2 添加 8,000 周期提交，主机速率为 4 cycle/ns。突发场景在 500 ns 另加两批。
+
+CLI 的 `actor_reports.router.batches` 展示每批耗时、逐专家分配、源到专家和源到 rank 的矩阵。`global` 衡量整张图上的时间并发。`by_scope` 按工作区指定的归属分别统计。示例将同一笔通信归到专家侧一次，不能用这个统计量代替两端 NIC 的利用率。旧版单范围暂存示例保留原有输出。旧版 Strata JSON 的 CLI 结果为整轮原始仿真量，评分仍由实验端对每步加固定残差。
+
+**证据范围。** 数值来自合成的一层专家并行计算，尚未模拟完整生成服务、连续组批、KV 生命周期、真实路由算子耗时、分包协议或交换机队列。控制带宽只能说明速率变化，不包含故障判定、重路由和状态恢复。单卡真实轨迹与集群精度仍分别验收。

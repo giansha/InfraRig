@@ -1,0 +1,1109 @@
+{
+  "components": {
+    "combine/0-0": {
+      "bind": {},
+      "params": {
+        "dst": 0,
+        "phase": "combine",
+        "src": 0
+      },
+      "scope": "combine/0-0",
+      "type": "loopback@1"
+    },
+    "combine/0-1": {
+      "bind": {
+        "link": "n0/local"
+      },
+      "params": {
+        "dst": 1,
+        "phase": "combine",
+        "src": 0
+      },
+      "scope": "combine/0-1",
+      "type": "p2p_link@1"
+    },
+    "combine/0-2": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n0/rx",
+        "tx": "n1/tx"
+      },
+      "params": {
+        "dst": 2,
+        "phase": "combine",
+        "src": 0
+      },
+      "scope": "combine/0-2",
+      "type": "rdma_path@1"
+    },
+    "combine/0-3": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n0/rx",
+        "tx": "n1/tx"
+      },
+      "params": {
+        "dst": 3,
+        "phase": "combine",
+        "src": 0
+      },
+      "scope": "combine/0-3",
+      "type": "rdma_path@1"
+    },
+    "combine/1-0": {
+      "bind": {
+        "link": "n0/local"
+      },
+      "params": {
+        "dst": 0,
+        "phase": "combine",
+        "src": 1
+      },
+      "scope": "combine/1-0",
+      "type": "p2p_link@1"
+    },
+    "combine/1-1": {
+      "bind": {},
+      "params": {
+        "dst": 1,
+        "phase": "combine",
+        "src": 1
+      },
+      "scope": "combine/1-1",
+      "type": "loopback@1"
+    },
+    "combine/1-2": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n0/rx",
+        "tx": "n1/tx"
+      },
+      "params": {
+        "dst": 2,
+        "phase": "combine",
+        "src": 1
+      },
+      "scope": "combine/1-2",
+      "type": "rdma_path@1"
+    },
+    "combine/1-3": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n0/rx",
+        "tx": "n1/tx"
+      },
+      "params": {
+        "dst": 3,
+        "phase": "combine",
+        "src": 1
+      },
+      "scope": "combine/1-3",
+      "type": "rdma_path@1"
+    },
+    "combine/2-0": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n1/rx",
+        "tx": "n0/tx"
+      },
+      "params": {
+        "dst": 0,
+        "phase": "combine",
+        "src": 2
+      },
+      "scope": "combine/2-0",
+      "type": "rdma_path@1"
+    },
+    "combine/2-1": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n1/rx",
+        "tx": "n0/tx"
+      },
+      "params": {
+        "dst": 1,
+        "phase": "combine",
+        "src": 2
+      },
+      "scope": "combine/2-1",
+      "type": "rdma_path@1"
+    },
+    "combine/2-2": {
+      "bind": {},
+      "params": {
+        "dst": 2,
+        "phase": "combine",
+        "src": 2
+      },
+      "scope": "combine/2-2",
+      "type": "loopback@1"
+    },
+    "combine/2-3": {
+      "bind": {
+        "link": "n1/local"
+      },
+      "params": {
+        "dst": 3,
+        "phase": "combine",
+        "src": 2
+      },
+      "scope": "combine/2-3",
+      "type": "p2p_link@1"
+    },
+    "combine/3-0": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n1/rx",
+        "tx": "n0/tx"
+      },
+      "params": {
+        "dst": 0,
+        "phase": "combine",
+        "src": 3
+      },
+      "scope": "combine/3-0",
+      "type": "rdma_path@1"
+    },
+    "combine/3-1": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n1/rx",
+        "tx": "n0/tx"
+      },
+      "params": {
+        "dst": 1,
+        "phase": "combine",
+        "src": 3
+      },
+      "scope": "combine/3-1",
+      "type": "rdma_path@1"
+    },
+    "combine/3-2": {
+      "bind": {
+        "link": "n1/local"
+      },
+      "params": {
+        "dst": 2,
+        "phase": "combine",
+        "src": 3
+      },
+      "scope": "combine/3-2",
+      "type": "p2p_link@1"
+    },
+    "combine/3-3": {
+      "bind": {},
+      "params": {
+        "dst": 3,
+        "phase": "combine",
+        "src": 3
+      },
+      "scope": "combine/3-3",
+      "type": "loopback@1"
+    },
+    "combine/join": {
+      "bind": {},
+      "params": {
+        "phase": "combine",
+        "ranks": 4
+      },
+      "scope": "combine/join",
+      "type": "barrier@1"
+    },
+    "dispatch/0-0": {
+      "bind": {},
+      "params": {
+        "dst": 0,
+        "phase": "dispatch",
+        "src": 0
+      },
+      "scope": "dispatch/0-0",
+      "type": "loopback@1"
+    },
+    "dispatch/0-1": {
+      "bind": {
+        "link": "n0/local"
+      },
+      "params": {
+        "dst": 1,
+        "phase": "dispatch",
+        "src": 0
+      },
+      "scope": "dispatch/0-1",
+      "type": "p2p_link@1"
+    },
+    "dispatch/0-2": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n1/rx",
+        "tx": "n0/tx"
+      },
+      "params": {
+        "dst": 2,
+        "phase": "dispatch",
+        "src": 0
+      },
+      "scope": "dispatch/0-2",
+      "type": "rdma_path@1"
+    },
+    "dispatch/0-3": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n1/rx",
+        "tx": "n0/tx"
+      },
+      "params": {
+        "dst": 3,
+        "phase": "dispatch",
+        "src": 0
+      },
+      "scope": "dispatch/0-3",
+      "type": "rdma_path@1"
+    },
+    "dispatch/1-0": {
+      "bind": {
+        "link": "n0/local"
+      },
+      "params": {
+        "dst": 0,
+        "phase": "dispatch",
+        "src": 1
+      },
+      "scope": "dispatch/1-0",
+      "type": "p2p_link@1"
+    },
+    "dispatch/1-1": {
+      "bind": {},
+      "params": {
+        "dst": 1,
+        "phase": "dispatch",
+        "src": 1
+      },
+      "scope": "dispatch/1-1",
+      "type": "loopback@1"
+    },
+    "dispatch/1-2": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n1/rx",
+        "tx": "n0/tx"
+      },
+      "params": {
+        "dst": 2,
+        "phase": "dispatch",
+        "src": 1
+      },
+      "scope": "dispatch/1-2",
+      "type": "rdma_path@1"
+    },
+    "dispatch/1-3": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n1/rx",
+        "tx": "n0/tx"
+      },
+      "params": {
+        "dst": 3,
+        "phase": "dispatch",
+        "src": 1
+      },
+      "scope": "dispatch/1-3",
+      "type": "rdma_path@1"
+    },
+    "dispatch/2-0": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n0/rx",
+        "tx": "n1/tx"
+      },
+      "params": {
+        "dst": 0,
+        "phase": "dispatch",
+        "src": 2
+      },
+      "scope": "dispatch/2-0",
+      "type": "rdma_path@1"
+    },
+    "dispatch/2-1": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n0/rx",
+        "tx": "n1/tx"
+      },
+      "params": {
+        "dst": 1,
+        "phase": "dispatch",
+        "src": 2
+      },
+      "scope": "dispatch/2-1",
+      "type": "rdma_path@1"
+    },
+    "dispatch/2-2": {
+      "bind": {},
+      "params": {
+        "dst": 2,
+        "phase": "dispatch",
+        "src": 2
+      },
+      "scope": "dispatch/2-2",
+      "type": "loopback@1"
+    },
+    "dispatch/2-3": {
+      "bind": {
+        "link": "n1/local"
+      },
+      "params": {
+        "dst": 3,
+        "phase": "dispatch",
+        "src": 2
+      },
+      "scope": "dispatch/2-3",
+      "type": "p2p_link@1"
+    },
+    "dispatch/3-0": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n0/rx",
+        "tx": "n1/tx"
+      },
+      "params": {
+        "dst": 0,
+        "phase": "dispatch",
+        "src": 3
+      },
+      "scope": "dispatch/3-0",
+      "type": "rdma_path@1"
+    },
+    "dispatch/3-1": {
+      "bind": {
+        "fabric": "fabric",
+        "rx": "n0/rx",
+        "tx": "n1/tx"
+      },
+      "params": {
+        "dst": 1,
+        "phase": "dispatch",
+        "src": 3
+      },
+      "scope": "dispatch/3-1",
+      "type": "rdma_path@1"
+    },
+    "dispatch/3-2": {
+      "bind": {
+        "link": "n1/local"
+      },
+      "params": {
+        "dst": 2,
+        "phase": "dispatch",
+        "src": 3
+      },
+      "scope": "dispatch/3-2",
+      "type": "p2p_link@1"
+    },
+    "dispatch/3-3": {
+      "bind": {},
+      "params": {
+        "dst": 3,
+        "phase": "dispatch",
+        "src": 3
+      },
+      "scope": "dispatch/3-3",
+      "type": "loopback@1"
+    },
+    "dispatch/join": {
+      "bind": {},
+      "params": {
+        "phase": "dispatch",
+        "ranks": 4
+      },
+      "scope": "dispatch/join",
+      "type": "barrier@1"
+    },
+    "expert_gemm": {
+      "bind": {},
+      "params": {
+        "phase": "expert_gemm",
+        "ranks": 4
+      },
+      "scope": "expert_gemm",
+      "type": "barrier@1"
+    },
+    "fault0": {
+      "bind": {
+        "link": "n1/rx"
+      },
+      "controls": [
+        "n1/rx"
+      ],
+      "params": {},
+      "scope": "fault0",
+      "type": "rate_control@1"
+    },
+    "gpu0": {
+      "bind": {
+        "hbm": "n0/gpu0/hbm",
+        "sm": "n0/gpu0/sm"
+      },
+      "params": {
+        "flops_per_token": 4000000,
+        "rank": 0,
+        "streams": 2,
+        "weight_bytes": 8000000
+      },
+      "scope": "gpu0",
+      "type": "expert_stage@1"
+    },
+    "gpu1": {
+      "bind": {
+        "hbm": "n0/gpu1/hbm",
+        "sm": "n0/gpu1/sm"
+      },
+      "params": {
+        "flops_per_token": 4000000,
+        "rank": 1,
+        "streams": 2,
+        "weight_bytes": 8000000
+      },
+      "scope": "gpu1",
+      "type": "expert_stage@1"
+    },
+    "gpu2": {
+      "bind": {
+        "hbm": "n1/gpu0/hbm",
+        "sm": "n1/gpu0/sm"
+      },
+      "params": {
+        "flops_per_token": 4000000,
+        "rank": 2,
+        "streams": 2,
+        "weight_bytes": 8000000
+      },
+      "scope": "gpu2",
+      "type": "expert_stage@1"
+    },
+    "gpu3": {
+      "bind": {
+        "hbm": "n1/gpu1/hbm",
+        "sm": "n1/gpu1/sm"
+      },
+      "params": {
+        "flops_per_token": 4000000,
+        "rank": 3,
+        "streams": 2,
+        "weight_bytes": 8000000
+      },
+      "scope": "gpu3",
+      "type": "expert_stage@1"
+    },
+    "router": {
+      "bind": {},
+      "params": {
+        "hot": [
+          2,
+          6
+        ],
+        "placement": [
+          0,
+          1,
+          2,
+          3,
+          0,
+          1,
+          2,
+          3
+        ],
+        "ranks": 4,
+        "top_k": 2
+      },
+      "scope": "router",
+      "type": "topk_router@1"
+    }
+  },
+  "costs": {
+    "combine/0-0": [
+      "transfer"
+    ],
+    "combine/0-1": [
+      "transfer"
+    ],
+    "combine/0-2": [
+      "transfer"
+    ],
+    "combine/0-3": [
+      "transfer"
+    ],
+    "combine/1-0": [
+      "transfer"
+    ],
+    "combine/1-1": [
+      "transfer"
+    ],
+    "combine/1-2": [
+      "transfer"
+    ],
+    "combine/1-3": [
+      "transfer"
+    ],
+    "combine/2-0": [
+      "transfer"
+    ],
+    "combine/2-1": [
+      "transfer"
+    ],
+    "combine/2-2": [
+      "transfer"
+    ],
+    "combine/2-3": [
+      "transfer"
+    ],
+    "combine/3-0": [
+      "transfer"
+    ],
+    "combine/3-1": [
+      "transfer"
+    ],
+    "combine/3-2": [
+      "transfer"
+    ],
+    "combine/3-3": [
+      "transfer"
+    ],
+    "combine/join": [],
+    "dispatch/0-0": [
+      "transfer"
+    ],
+    "dispatch/0-1": [
+      "transfer"
+    ],
+    "dispatch/0-2": [
+      "transfer"
+    ],
+    "dispatch/0-3": [
+      "transfer"
+    ],
+    "dispatch/1-0": [
+      "transfer"
+    ],
+    "dispatch/1-1": [
+      "transfer"
+    ],
+    "dispatch/1-2": [
+      "transfer"
+    ],
+    "dispatch/1-3": [
+      "transfer"
+    ],
+    "dispatch/2-0": [
+      "transfer"
+    ],
+    "dispatch/2-1": [
+      "transfer"
+    ],
+    "dispatch/2-2": [
+      "transfer"
+    ],
+    "dispatch/2-3": [
+      "transfer"
+    ],
+    "dispatch/3-0": [
+      "transfer"
+    ],
+    "dispatch/3-1": [
+      "transfer"
+    ],
+    "dispatch/3-2": [
+      "transfer"
+    ],
+    "dispatch/3-3": [
+      "transfer"
+    ],
+    "dispatch/join": [],
+    "expert_gemm": [],
+    "fault0": [],
+    "gpu0": [
+      "submit",
+      "compute"
+    ],
+    "gpu1": [
+      "submit",
+      "compute"
+    ],
+    "gpu2": [
+      "submit",
+      "compute"
+    ],
+    "gpu3": [
+      "submit",
+      "compute"
+    ],
+    "router": []
+  },
+  "inputs": [
+    {
+      "at_ns": 0,
+      "payload": [
+        "b0",
+        [
+          64,
+          64,
+          64,
+          64
+        ],
+        4096
+      ],
+      "to": "router.arrive"
+    },
+    {
+      "at_ns": 2000,
+      "payload": 10,
+      "to": "fault0.capacity"
+    }
+  ],
+  "links": [
+    [
+      "router.routed",
+      "dispatch/0-0.work"
+    ],
+    [
+      "dispatch/0-0.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/0-1.work"
+    ],
+    [
+      "dispatch/0-1.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/0-2.work"
+    ],
+    [
+      "dispatch/0-2.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/0-3.work"
+    ],
+    [
+      "dispatch/0-3.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/1-0.work"
+    ],
+    [
+      "dispatch/1-0.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/1-1.work"
+    ],
+    [
+      "dispatch/1-1.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/1-2.work"
+    ],
+    [
+      "dispatch/1-2.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/1-3.work"
+    ],
+    [
+      "dispatch/1-3.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/2-0.work"
+    ],
+    [
+      "dispatch/2-0.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/2-1.work"
+    ],
+    [
+      "dispatch/2-1.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/2-2.work"
+    ],
+    [
+      "dispatch/2-2.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/2-3.work"
+    ],
+    [
+      "dispatch/2-3.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/3-0.work"
+    ],
+    [
+      "dispatch/3-0.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/3-1.work"
+    ],
+    [
+      "dispatch/3-1.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/3-2.work"
+    ],
+    [
+      "dispatch/3-2.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "router.routed",
+      "dispatch/3-3.work"
+    ],
+    [
+      "dispatch/3-3.done",
+      "dispatch/join.ack"
+    ],
+    [
+      "dispatch/join.ready",
+      "gpu0.work"
+    ],
+    [
+      "gpu0.done",
+      "expert_gemm.ack"
+    ],
+    [
+      "dispatch/join.ready",
+      "gpu1.work"
+    ],
+    [
+      "gpu1.done",
+      "expert_gemm.ack"
+    ],
+    [
+      "dispatch/join.ready",
+      "gpu2.work"
+    ],
+    [
+      "gpu2.done",
+      "expert_gemm.ack"
+    ],
+    [
+      "dispatch/join.ready",
+      "gpu3.work"
+    ],
+    [
+      "gpu3.done",
+      "expert_gemm.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/0-0.work"
+    ],
+    [
+      "combine/0-0.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/0-1.work"
+    ],
+    [
+      "combine/0-1.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/0-2.work"
+    ],
+    [
+      "combine/0-2.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/0-3.work"
+    ],
+    [
+      "combine/0-3.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/1-0.work"
+    ],
+    [
+      "combine/1-0.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/1-1.work"
+    ],
+    [
+      "combine/1-1.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/1-2.work"
+    ],
+    [
+      "combine/1-2.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/1-3.work"
+    ],
+    [
+      "combine/1-3.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/2-0.work"
+    ],
+    [
+      "combine/2-0.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/2-1.work"
+    ],
+    [
+      "combine/2-1.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/2-2.work"
+    ],
+    [
+      "combine/2-2.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/2-3.work"
+    ],
+    [
+      "combine/2-3.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/3-0.work"
+    ],
+    [
+      "combine/3-0.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/3-1.work"
+    ],
+    [
+      "combine/3-1.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/3-2.work"
+    ],
+    [
+      "combine/3-2.done",
+      "combine/join.ack"
+    ],
+    [
+      "expert_gemm.ready",
+      "combine/3-3.work"
+    ],
+    [
+      "combine/3-3.done",
+      "combine/join.ack"
+    ],
+    [
+      "combine/join.ready",
+      "router.done"
+    ]
+  ],
+  "metadata": {
+    "analysis": {
+      "overlap": [
+        [
+          "dispatch",
+          "combine"
+        ],
+        "expert_gemm"
+      ],
+      "scopes": {
+        "combine/0-0": "gpu0",
+        "combine/0-1": "gpu1",
+        "combine/0-2": "gpu2",
+        "combine/0-3": "gpu3",
+        "combine/1-0": "gpu0",
+        "combine/1-1": "gpu1",
+        "combine/1-2": "gpu2",
+        "combine/1-3": "gpu3",
+        "combine/2-0": "gpu0",
+        "combine/2-1": "gpu1",
+        "combine/2-2": "gpu2",
+        "combine/2-3": "gpu3",
+        "combine/3-0": "gpu0",
+        "combine/3-1": "gpu1",
+        "combine/3-2": "gpu2",
+        "combine/3-3": "gpu3",
+        "combine/join": "control",
+        "dispatch/0-0": "gpu0",
+        "dispatch/0-1": "gpu1",
+        "dispatch/0-2": "gpu2",
+        "dispatch/0-3": "gpu3",
+        "dispatch/1-0": "gpu0",
+        "dispatch/1-1": "gpu1",
+        "dispatch/1-2": "gpu2",
+        "dispatch/1-3": "gpu3",
+        "dispatch/2-0": "gpu0",
+        "dispatch/2-1": "gpu1",
+        "dispatch/2-2": "gpu2",
+        "dispatch/2-3": "gpu3",
+        "dispatch/3-0": "gpu0",
+        "dispatch/3-1": "gpu1",
+        "dispatch/3-2": "gpu2",
+        "dispatch/3-3": "gpu3",
+        "dispatch/join": "control",
+        "expert_gemm": "control",
+        "fault0": "fault0",
+        "gpu0": "gpu0",
+        "gpu1": "gpu1",
+        "gpu2": "gpu2",
+        "gpu3": "gpu3",
+        "router": "router"
+      },
+      "stages": [
+        "dispatch",
+        "submit",
+        "expert_gemm",
+        "combine"
+      ]
+    },
+    "assumptions": [
+      "Synthetic hardware and costs",
+      "One MoE layer per batch",
+      "Full barriers",
+      "Transfer charged to expert rank"
+    ]
+  },
+  "resources": {
+    "fabric": {
+      "capacity": 80,
+      "kind": "flow",
+      "unit": "B/ns"
+    },
+    "n0/gpu0/hbm": {
+      "capacity": 3000,
+      "kind": "flow",
+      "unit": "B/ns"
+    },
+    "n0/gpu0/sm": {
+      "capacity": 100000,
+      "kind": "flow",
+      "unit": "FLOP/ns"
+    },
+    "n0/gpu1/hbm": {
+      "capacity": 3000,
+      "kind": "flow",
+      "unit": "B/ns"
+    },
+    "n0/gpu1/sm": {
+      "capacity": 100000,
+      "kind": "flow",
+      "unit": "FLOP/ns"
+    },
+    "n0/host": {
+      "capacity": 4,
+      "kind": "flow",
+      "unit": "cycle/ns"
+    },
+    "n0/local": {
+      "capacity": 400,
+      "kind": "flow",
+      "unit": "B/ns"
+    },
+    "n0/rx": {
+      "capacity": 50,
+      "kind": "flow",
+      "unit": "B/ns"
+    },
+    "n0/tx": {
+      "capacity": 50,
+      "kind": "flow",
+      "unit": "B/ns"
+    },
+    "n1/gpu0/hbm": {
+      "capacity": 3000,
+      "kind": "flow",
+      "unit": "B/ns"
+    },
+    "n1/gpu0/sm": {
+      "capacity": 100000,
+      "kind": "flow",
+      "unit": "FLOP/ns"
+    },
+    "n1/gpu1/hbm": {
+      "capacity": 3000,
+      "kind": "flow",
+      "unit": "B/ns"
+    },
+    "n1/gpu1/sm": {
+      "capacity": 100000,
+      "kind": "flow",
+      "unit": "FLOP/ns"
+    },
+    "n1/host": {
+      "capacity": 4,
+      "kind": "flow",
+      "unit": "cycle/ns"
+    },
+    "n1/local": {
+      "capacity": 400,
+      "kind": "flow",
+      "unit": "B/ns"
+    },
+    "n1/rx": {
+      "capacity": 50,
+      "kind": "flow",
+      "unit": "B/ns"
+    },
+    "n1/tx": {
+      "capacity": 50,
+      "kind": "flow",
+      "unit": "B/ns"
+    }
+  },
+  "version": 1
+}
