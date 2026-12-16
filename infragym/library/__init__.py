@@ -1,6 +1,22 @@
 """Discover and replace versioned model blocks on the existing assembly interface."""
 
-from .arch import EfficiencySpec, ModelArch, ParallelSpec, derive_layer_params
+from .arch import (
+    EfficiencySpec,
+    ModelArch,
+    ParallelSpec,
+    derive_layer_params,
+    derive_operator_specs,
+)
+from .calibration import (
+    BenchPlan,
+    BenchRunResult,
+    BenchTask,
+    CalibrationRecord,
+    CalibrationStore,
+    build_bench_plan,
+    make_pytorch_runner,
+    run_microbench,
+)
 from .catalog import components, describe, refine
 from .ep import TokenBatch
 from .hardware import (
@@ -57,7 +73,12 @@ def templates():
 
 __all__ = [
     "BF16",
+    "BenchPlan",
+    "BenchRunResult",
+    "BenchTask",
     "Block",
+    "CalibrationRecord",
+    "CalibrationStore",
     "ComputeUnitSpec",
     "DType",
     "DevicePorts",
@@ -83,16 +104,20 @@ __all__ = [
     "TokenBatch",
     "W4A16_G128",
     "Workspace",
+    "build_bench_plan",
     "components",
     "derive_layer_params",
+    "derive_operator_specs",
     "describe",
     "device",
     "gpu",
     "gpu_node",
+    "make_pytorch_runner",
     "node",
     "paired_windows",
     "refine",
     "replay",
+    "run_microbench",
     "subsystem",
     "templates",
 ]

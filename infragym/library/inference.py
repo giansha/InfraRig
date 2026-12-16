@@ -539,6 +539,9 @@ def inference_cards():
                 "token_mode",
                 "streams",
                 "stage",
+                "calib_points",
+                "calib_ref_compute_rate",
+                "calib_ref_memory_rate",
             ),
             param_specs={
                 "in_features": "int>=1: input matrix K dimension.",
@@ -561,6 +564,16 @@ def inference_cards():
                 ),
                 "streams": "int>=1 (default 1): concurrent FIFO device streams.",
                 "stage": "nonempty str (default 'gemm'): span stage label.",
+                "calib_points": (
+                    "optional list[[tokens>=1, per_layer_ns>=1]] (default []): microbenchmark "
+                    "calibration anchors scaling the roofline Flow; empty uses pure roofline."
+                ),
+                "calib_ref_compute_rate": (
+                    "optional int>=0 FLOP/ns (default 0): reference compute flow rate when calibrated."
+                ),
+                "calib_ref_memory_rate": (
+                    "optional int>=0 B/ns (default 0): reference memory flow rate when calibrated."
+                ),
             },
             layer="operator",
         ),
@@ -597,6 +610,9 @@ def inference_cards():
                 "mbu_bps",
                 "streams",
                 "stage",
+                "calib_points",
+                "calib_ref_compute_rate",
+                "calib_ref_memory_rate",
             ),
             param_specs={
                 "num_q_heads": "int>=1: query attention heads per device.",
@@ -618,6 +634,16 @@ def inference_cards():
                 "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
                 "streams": "int>=1 (default 1): concurrent FIFO device streams.",
                 "stage": "nonempty str (default 'gqa_attention'): span stage label.",
+                "calib_points": (
+                    "optional list[['prefill'|'decode'|'any', tokens>=1, kv_len>=1, per_layer_ns>=1]] "
+                    "(default []): 2D phase-tagged microbenchmark anchors; empty uses pure roofline."
+                ),
+                "calib_ref_compute_rate": (
+                    "optional int>=0 FLOP/ns (default 0): reference compute flow rate when calibrated."
+                ),
+                "calib_ref_memory_rate": (
+                    "optional int>=0 B/ns (default 0): reference memory flow rate when calibrated."
+                ),
             },
             layer="operator",
         ),
@@ -651,6 +677,9 @@ def inference_cards():
                 "mbu_bps",
                 "streams",
                 "stage",
+                "calib_points",
+                "calib_ref_compute_rate",
+                "calib_ref_memory_rate",
             ),
             param_specs={
                 "num_k_heads": "int>=1: linear key/query heads per device.",
@@ -667,6 +696,16 @@ def inference_cards():
                 "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
                 "streams": "int>=1 (default 1): concurrent FIFO device streams.",
                 "stage": "nonempty str (default 'linear_attn'): span stage label.",
+                "calib_points": (
+                    "optional list[['prefill'|'decode'|'any', tokens>=1, per_layer_ns>=1]] "
+                    "(default []): phase-tagged microbenchmark anchors; empty uses pure roofline."
+                ),
+                "calib_ref_compute_rate": (
+                    "optional int>=0 FLOP/ns (default 0): reference compute flow rate when calibrated."
+                ),
+                "calib_ref_memory_rate": (
+                    "optional int>=0 B/ns (default 0): reference memory flow rate when calibrated."
+                ),
             },
             layer="operator",
         ),
@@ -702,6 +741,9 @@ def inference_cards():
                 "mbu_bps",
                 "streams",
                 "stage",
+                "calib_points",
+                "calib_ref_compute_rate",
+                "calib_ref_memory_rate",
             ),
             param_specs={
                 "hidden_size": "int>=1: model hidden dimension H.",
@@ -724,6 +766,16 @@ def inference_cards():
                 "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
                 "streams": "int>=1 (default 1): concurrent FIFO device streams.",
                 "stage": "nonempty str (default 'grouped_moe'): span stage label.",
+                "calib_points": (
+                    "optional list[[tokens>=1, per_layer_ns>=1]] (default []): microbenchmark "
+                    "calibration anchors scaling the roofline Flow; empty uses pure roofline."
+                ),
+                "calib_ref_compute_rate": (
+                    "optional int>=0 FLOP/ns (default 0): reference compute flow rate when calibrated."
+                ),
+                "calib_ref_memory_rate": (
+                    "optional int>=0 B/ns (default 0): reference memory flow rate when calibrated."
+                ),
             },
             layer="operator",
         ),
@@ -735,13 +787,28 @@ def inference_cards():
                 "Memory-bandwidth-bound elementwise stage (RMSNorm, RoPE, residual add, SwiGLU, "
                 "dynamic quantize/dequantize) forwarding batch@1 via next."
             ),
-            ("bytes_per_token", "layers", "mbu_bps", "streams", "stage"),
+            (
+                "bytes_per_token",
+                "layers",
+                "mbu_bps",
+                "streams",
+                "stage",
+                "calib_points",
+                "calib_ref_memory_rate",
+            ),
             param_specs={
                 "bytes_per_token": "int>=1 B: total memory read+write bytes per token per layer.",
                 "layers": "int>=1 (default 1): number of layers represented.",
                 "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
                 "streams": "int>=1 (default 1): concurrent FIFO device streams.",
                 "stage": "nonempty str (default 'elementwise'): span stage label.",
+                "calib_points": (
+                    "optional list[[tokens>=1, per_layer_ns>=1]] (default []): microbenchmark "
+                    "calibration anchors scaling the memory Flow; empty uses pure roofline."
+                ),
+                "calib_ref_memory_rate": (
+                    "optional int>=0 B/ns (default 0): reference memory flow rate when calibrated."
+                ),
             },
             layer="operator",
         ),

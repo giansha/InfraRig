@@ -9,18 +9,32 @@ from infragym.assembly import Binding
 from infragym.components.execution.stream import streams
 from infragym.core.events import Emit
 
-from ._common import BPS_SCALE, bps, nonneg_int, pos_int, pos_rational, roofline_flow, valid_stage
+from ._common import (
+    BPS_SCALE,
+    bps,
+    calibrate_work,
+    interp_1d_clamped,
+    nonneg_int,
+    parse_calib_1d,
+    parse_calib_rates,
+    pos_int,
+    pos_rational,
+    roofline_flow,
+    valid_stage,
+)
 from .roofline import roofline
 
 
-def _expected_active_experts(num_experts: int, top_k: int, tokens: int, skew_bps: int) -> Fraction:
+def _expected_active_experts(
+    num_experts: int, top_k: int, tokens: int | Fraction, skew_bps: int
+) -> Fraction:
     """Coupon-collector expected unique active experts with skew interpolation."""
     if tokens <= 0:
         return Fraction(0)
     if tokens == 1 or top_k == num_experts or skew_bps == BPS_SCALE:
         return Fraction(top_k)
     p_miss = (num_experts - top_k) / num_experts
-    unif = num_experts * (1.0 - math.pow(p_miss, tokens))
+    unif = num_experts * (1.0 - math.pow(p_miss, float(tokens)))
     unif_frac = Fraction(round(unif * 1000), 1000)
     unif_frac = max(Fraction(top_k), min(Fraction(num_experts), unif_frac))
     if skew_bps == 0:
@@ -31,7 +45,7 @@ def _expected_active_experts(num_experts: int, top_k: int, tokens: int, skew_bps
 
 def grouped_moe_op(ctx: Binding):
     """Sparse MoE + shared-expert roofline with coupon-collector occupancy and skew."""
-    expected = {
+    required = {
         "hidden_size",
         "moe_intermediate_size",
         "num_experts",
@@ -48,9 +62,11 @@ def grouped_moe_op(ctx: Binding):
         "streams",
         "stage",
     }
+    optional = {"calib_points", "calib_ref_compute_rate", "calib_ref_memory_rate"}
     p = ctx.params
     if (
-        p.keys() != expected
+        not required.issubset(p.keys())
+        or not set(p.keys()).issubset(required | optional)
         or not pos_int(p["hidden_size"])
         or not pos_int(p["moe_intermediate_size"])
         or not pos_int(p["num_experts"])
@@ -70,6 +86,8 @@ def grouped_moe_op(ctx: Binding):
     mfu = bps(p["mfu_bps"])
     mbu = bps(p["mbu_bps"])
     bps(p["routing_skew_bps"], allow_zero=True)
+    calib_pts = parse_calib_1d(p.get("calib_points"))
+    ref_c, ref_m = parse_calib_rates(p, require_compute=True, has_points=bool(calib_pts))
 
     hidden = p["hidden_size"]
     moe_inter = p["moe_intermediate_size"]
@@ -77,25 +95,39 @@ def grouped_moe_op(ctx: Binding):
     num_experts = p["num_experts"]
     top_k = p["top_k"]
     skew_bps = p["routing_skew_bps"]
-    scale = p["layers"] * p["matrices_per_expert"]
+    layers = p["layers"]
+    scale = layers * p["matrices_per_expert"]
     compute, memory = ctx.resources["compute"], ctx.resources["memory"]
 
-    def work(batch):
-        _, prefill, decode, _, _, _ = batch
-        tokens = prefill + decode
-        active_experts = _expected_active_experts(num_experts, top_k, tokens, skew_bps)
-        flops = Fraction(scale * 2 * tokens * hidden * (top_k * moe_inter + shared_inter))
+    def raw_work(tok: int | Fraction) -> tuple[Fraction, Fraction]:
+        active_experts = _expected_active_experts(num_experts, top_k, tok, skew_bps)
+        flops = Fraction(scale * 2 * hidden * (top_k * moe_inter + shared_inter)) * tok
         weight_bytes = (
             scale * hidden * (active_experts * moe_inter + shared_inter) * weight_bytes_per_elem
         )
         act_bytes = (
             scale
-            * tokens
+            * tok
             * (top_k * (hidden + moe_inter) + (hidden + shared_inter if shared_inter else 0))
             * act_bytes_per_elem
         )
-        eff_compute = flops / (precision_mult * mfu)
-        eff_memory = (weight_bytes + act_bytes) / mbu
+        return flops / precision_mult, weight_bytes + act_bytes
+
+    def work(batch):
+        _, prefill, decode, _, _, _ = batch
+        tokens = prefill + decode
+        if tokens == 0:
+            return None
+        raw_c, raw_m = raw_work(tokens)
+        if calib_pts:
+            tok_anchor, per_layer_ns = interp_1d_clamped(calib_pts, tokens)
+            anc_c, anc_m = raw_work(tok_anchor) if tok_anchor != tokens else (raw_c, raw_m)
+            eff_compute, eff_memory = calibrate_work(
+                raw_c, raw_m, anc_c, anc_m, layers * per_layer_ns, ref_c, ref_m
+            )
+        else:
+            eff_compute = raw_c / mfu
+            eff_memory = raw_m / mbu
         return roofline_flow(compute, memory, eff_compute, eff_memory)
 
     return streams(p["streams"], p["stage"], work, lambda batch: Emit("next", batch))

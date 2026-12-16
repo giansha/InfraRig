@@ -8,12 +8,22 @@ from infragym.assembly import Binding
 from infragym.components.execution.stream import streams
 from infragym.core.events import Emit
 
-from ._common import bps, pos_int, pos_rational, roofline_flow, valid_stage
+from ._common import (
+    bps,
+    calibrate_work,
+    interp_1d_clamped,
+    parse_calib_1d,
+    parse_calib_rates,
+    pos_int,
+    pos_rational,
+    roofline_flow,
+    valid_stage,
+)
 
 
 def gemm_op(ctx: Binding):
     """First-principles dense matrix multiplication roofline passing batch@1 via next."""
-    expected = {
+    required = {
         "in_features",
         "out_features",
         "layers",
@@ -27,9 +37,11 @@ def gemm_op(ctx: Binding):
         "streams",
         "stage",
     }
+    optional = {"calib_points", "calib_ref_compute_rate", "calib_ref_memory_rate"}
     p = ctx.params
     if (
-        p.keys() != expected
+        not required.issubset(p.keys())
+        or not set(p.keys()).issubset(required | optional)
         or not pos_int(p["in_features"])
         or not pos_int(p["out_features"])
         or not pos_int(p["layers"])
@@ -45,13 +57,21 @@ def gemm_op(ctx: Binding):
     precision_mult = pos_rational(p["precision_mult"])
     mfu = bps(p["mfu_bps"])
     mbu = bps(p["mbu_bps"])
+    calib_pts = parse_calib_1d(p.get("calib_points"))
+    ref_c, ref_m = parse_calib_rates(p, require_compute=True, has_points=bool(calib_pts))
 
     k_dim = p["in_features"]
     n_dim = p["out_features"]
-    scale = p["layers"] * p["matrices"]
+    layers = p["layers"]
+    scale = layers * p["matrices"]
     weight_bytes = scale * k_dim * n_dim * weight_bytes_per_elem
     token_mode = p["token_mode"]
     compute, memory = ctx.resources["compute"], ctx.resources["memory"]
+
+    def raw_work(tok: int | Fraction) -> tuple[Fraction, Fraction]:
+        flops = Fraction(scale * 2 * k_dim * n_dim) * tok
+        act_bytes = scale * tok * (k_dim + n_dim) * act_bytes_per_elem
+        return flops / precision_mult, weight_bytes + act_bytes
 
     def work(batch):
         _, prefill, decode, _, active_seqs, _ = batch
@@ -65,10 +85,16 @@ def gemm_op(ctx: Binding):
             tokens = active_seqs
         if tokens == 0:
             return None
-        flops = Fraction(scale * 2 * tokens * k_dim * n_dim)
-        act_bytes = scale * tokens * (k_dim + n_dim) * act_bytes_per_elem
-        eff_compute = flops / (precision_mult * mfu)
-        eff_memory = (weight_bytes + act_bytes) / mbu
+        raw_c, raw_m = raw_work(tokens)
+        if calib_pts:
+            tok_anchor, per_layer_ns = interp_1d_clamped(calib_pts, tokens)
+            anc_c, anc_m = raw_work(tok_anchor) if tok_anchor != tokens else (raw_c, raw_m)
+            eff_compute, eff_memory = calibrate_work(
+                raw_c, raw_m, anc_c, anc_m, layers * per_layer_ns, ref_c, ref_m
+            )
+        else:
+            eff_compute = raw_c / mfu
+            eff_memory = raw_m / mbu
         return roofline_flow(compute, memory, eff_compute, eff_memory)
 
     return streams(p["streams"], p["stage"], work, lambda batch: Emit("next", batch))

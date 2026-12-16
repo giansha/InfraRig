@@ -10,7 +10,13 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from fractions import Fraction
+from pathlib import Path
 
+from .calibration import (
+    CalibrationStore,
+    evaluate_calibration_diagnostics,
+    operator_signature_from_params,
+)
 from .hardware import DeviceSpec
 from .quant import QuantPolicy
 
@@ -219,32 +225,19 @@ def _shard(value: int, divisor: int, name: str, *, allow_replicate: bool = False
     raise ValueError(f"{name}={value} is not divisible by parallelism factor {divisor}")
 
 
-def derive_layer_params(
+def derive_operator_specs(
     arch: ModelArch,
     device: DeviceSpec,
     quant: QuantPolicy = QuantPolicy(),
     parallel: ParallelSpec = ParallelSpec(),
     efficiency: EfficiencySpec = EfficiencySpec(),
     *,
-    graph_max_tokens: int = 0,
-    graph_max_seqs: int = 0,
-    graph_prefill: bool = False,
     routing_skew_bps: int = 0,
-    fixed_host_ns: int = 0,
-    prefill_fixed_host_ns: int = 0,
-    decode_fixed_host_ns: int = 0,
-    kernels_per_layer: int = 6,
-) -> dict[str, dict]:
-    """Derive per-device operator parameter dicts for any DeviceSpec (GPU, NPU, TPU, custom)."""
+) -> dict[str, tuple[str, dict, dict[str, int | str], str]]:
+    """Derive canonical operator specs: role -> (op_kind, params_dict, calib_signature, unit_name)."""
     tp, ep = parallel.tp, parallel.ep
     h = arch.hidden_size
-
-    out: dict[str, dict] = {}
-    routing: dict[str, str] = {}
-    total_weight_bytes = Fraction(0)
-    active_weight_t1 = Fraction(0)
-    kv_bytes_per_token = Fraction(0)
-    linear_state_bytes_per_seq = Fraction(0)
+    specs: dict[str, tuple[str, dict, dict[str, int | str], str]] = {}
 
     full_layers = arch.full_attn_layers or 0
     if full_layers > 0:
@@ -258,7 +251,7 @@ def derive_layer_params(
         fp_w = quant.weight_for("full_proj")
         fp_a = quant.activation_for("full_proj")
         fp_key = quant.compute_key_for("full_proj")
-        out["full_proj"] = dict(
+        fp_params = dict(
             in_features=h,
             out_features=proj_out,
             layers=full_layers,
@@ -271,13 +264,18 @@ def derive_layer_params(
             token_mode="all",
             stage="full_attn_proj",
         )
-        routing["full_proj"] = device.compute_unit_name("matmul")
+        specs["full_proj"] = (
+            "gemm",
+            fp_params,
+            operator_signature_from_params("gemm", fp_params, compute_keys={"compute_key": fp_key}),
+            device.compute_unit_name("matmul"),
+        )
 
         attn_rule = quant.rule_for("gqa_attention")
         attn_act = quant.activation_for("gqa_attention")
         qk_key = attn_rule.qk_compute_key or attn_rule.compute_key or attn_act.compute_key
         pv_key = attn_rule.pv_compute_key or attn_rule.compute_key or attn_act.compute_key
-        out["gqa_attention"] = dict(
+        attn_params = dict(
             num_q_heads=hq_local,
             num_kv_heads=hkv_local,
             head_dim=arch.head_dim,
@@ -292,7 +290,16 @@ def derive_layer_params(
             mbu_bps=efficiency.attn_mbu_bps,
             stage="gqa_attention",
         )
-        routing["gqa_attention"] = device.compute_unit_name("attention")
+        specs["gqa_attention"] = (
+            "gqa_attention",
+            attn_params,
+            operator_signature_from_params(
+                "gqa_attention",
+                attn_params,
+                compute_keys={"qk_compute_key": qk_key, "pv_compute_key": pv_key},
+            ),
+            device.compute_unit_name("attention"),
+        )
 
         if arch.indexer_num_heads > 0 and arch.indexer_head_dim > 0:
             idx_hq = _shard(arch.indexer_num_heads, tp, "indexer_num_heads", allow_replicate=True)
@@ -304,7 +311,7 @@ def derive_layer_params(
             idx_qk = idx_rule.qk_compute_key or idx_rule.compute_key or idx_act.compute_key
             idx_pv = idx_rule.pv_compute_key or idx_rule.compute_key or idx_act.compute_key
             idx_kv_bits = idx_rule.weight.bits if idx_rule.weight is not None else idx_act.bits
-            out["attn_indexer"] = dict(
+            idx_params = dict(
                 num_q_heads=idx_hq,
                 num_kv_heads=min(idx_hkv, idx_hq),
                 head_dim=arch.indexer_head_dim,
@@ -319,14 +326,16 @@ def derive_layer_params(
                 mbu_bps=efficiency.attn_mbu_bps,
                 stage="attn_indexer",
             )
-            routing["attn_indexer"] = device.compute_unit_name("attention")
-
-        full_proj_w = full_layers * h * proj_out * fp_w.bytes_per_element
-        total_weight_bytes += full_proj_w
-        active_weight_t1 += full_proj_w
-        kv_bytes_per_token += (
-            full_layers * 2 * hkv_local * arch.head_dim * quant.kv_cache.bytes_per_element
-        )
+            specs["attn_indexer"] = (
+                "gqa_attention",
+                idx_params,
+                operator_signature_from_params(
+                    "gqa_attention",
+                    idx_params,
+                    compute_keys={"qk_compute_key": idx_qk, "pv_compute_key": idx_pv},
+                ),
+                device.compute_unit_name("attention"),
+            )
 
     if arch.linear_attn_layers > 0:
         hk_local = _shard(arch.linear_num_k_heads, tp, "linear_num_k_heads", allow_replicate=True)
@@ -338,7 +347,7 @@ def derive_layer_params(
         lp_w = quant.weight_for("linear_proj")
         lp_a = quant.activation_for("linear_proj")
         lp_key = quant.compute_key_for("linear_proj")
-        out["linear_proj"] = dict(
+        lp_params = dict(
             in_features=h,
             out_features=lin_proj_out,
             layers=arch.linear_attn_layers,
@@ -351,11 +360,16 @@ def derive_layer_params(
             token_mode="all",
             stage="linear_attn_proj",
         )
-        routing["linear_proj"] = device.compute_unit_name("matmul")
+        specs["linear_proj"] = (
+            "gemm",
+            lp_params,
+            operator_signature_from_params("gemm", lp_params, compute_keys={"compute_key": lp_key}),
+            device.compute_unit_name("matmul"),
+        )
 
         la_act = quant.activation_for("linear_attn")
         la_key = quant.compute_key_for("linear_attn", default_dtype=la_act)
-        out["linear_attn"] = dict(
+        la_params = dict(
             num_k_heads=hk_local,
             num_v_heads=hv_local,
             key_head_dim=arch.linear_key_head_dim,
@@ -370,17 +384,13 @@ def derive_layer_params(
             mbu_bps=efficiency.linear_mbu_bps,
             stage="linear_attn",
         )
-        routing["linear_attn"] = device.compute_unit_name("linear_attn")
-
-        lin_proj_w = arch.linear_attn_layers * h * lin_proj_out * lp_w.bytes_per_element
-        total_weight_bytes += lin_proj_w
-        active_weight_t1 += lin_proj_w
-        linear_state_bytes_per_seq += (
-            arch.linear_attn_layers
-            * hv_local
-            * arch.linear_key_head_dim
-            * arch.linear_value_head_dim
-            * quant.recurrent_state.bytes_per_element
+        specs["linear_attn"] = (
+            "linear_attn",
+            la_params,
+            operator_signature_from_params(
+                "linear_attn", la_params, compute_keys={"compute_key": la_key}
+            ),
+            device.compute_unit_name("linear_attn"),
         )
 
     if arch.num_experts > 0:
@@ -401,7 +411,7 @@ def derive_layer_params(
         sh_key = quant.compute_key_for("shared_expert")
         split_shared = shared_local > 0 and (sh_w, sh_a, sh_key) != (moe_w, moe_a, moe_key)
 
-        out["moe_ffn"] = dict(
+        moe_params = dict(
             hidden_size=h,
             moe_intermediate_size=moe_inter_local,
             num_experts=local_experts,
@@ -417,13 +427,17 @@ def derive_layer_params(
             mbu_bps=efficiency.moe_mbu_bps,
             stage="grouped_moe",
         )
-        routing["moe_ffn"] = device.compute_unit_name("moe")
+        specs["moe_ffn"] = (
+            "grouped_moe",
+            moe_params,
+            operator_signature_from_params(
+                "grouped_moe", moe_params, compute_keys={"compute_key": moe_key}
+            ),
+            device.compute_unit_name("moe"),
+        )
 
-        moe_scale = arch.num_layers * arch.mlp_matrices * h
-        total_weight_bytes += moe_scale * local_experts * moe_inter_local * moe_w.bytes_per_element
-        active_weight_t1 += moe_scale * local_top_k * moe_inter_local * moe_w.bytes_per_element
         if split_shared:
-            out["shared_ffn"] = dict(
+            sh_params = dict(
                 in_features=h,
                 out_features=shared_local,
                 layers=arch.num_layers,
@@ -436,20 +450,20 @@ def derive_layer_params(
                 token_mode="all",
                 stage="shared_ffn",
             )
-            routing["shared_ffn"] = device.compute_unit_name("matmul")
-            sh_bytes = moe_scale * shared_local * sh_w.bytes_per_element
-            total_weight_bytes += sh_bytes
-            active_weight_t1 += sh_bytes
-        elif shared_local > 0:
-            sh_bytes = moe_scale * shared_local * moe_w.bytes_per_element
-            total_weight_bytes += sh_bytes
-            active_weight_t1 += sh_bytes
+            specs["shared_ffn"] = (
+                "gemm",
+                sh_params,
+                operator_signature_from_params(
+                    "gemm", sh_params, compute_keys={"compute_key": sh_key}
+                ),
+                device.compute_unit_name("matmul"),
+            )
     else:
         inter_local = _shard(arch.intermediate_size, tp, "intermediate_size")
         ffn_w = quant.weight_for("dense_ffn")
         ffn_a = quant.activation_for("dense_ffn")
         ffn_key = quant.compute_key_for("dense_ffn")
-        out["dense_ffn"] = dict(
+        ffn_params = dict(
             in_features=h,
             out_features=inter_local,
             layers=arch.num_layers,
@@ -462,27 +476,35 @@ def derive_layer_params(
             token_mode="all",
             stage="dense_ffn",
         )
-        routing["dense_ffn"] = device.compute_unit_name("matmul")
-
-        dense_w = arch.num_layers * arch.mlp_matrices * h * inter_local * ffn_w.bytes_per_element
-        total_weight_bytes += dense_w
-        active_weight_t1 += dense_w
+        specs["dense_ffn"] = (
+            "gemm",
+            ffn_params,
+            operator_signature_from_params(
+                "gemm", ffn_params, compute_keys={"compute_key": ffn_key}
+            ),
+            device.compute_unit_name("matmul"),
+        )
 
     elem_act = quant.activation_for("elementwise")
     elem_bytes_per_token = max(1, _ceil_int(10 * h * elem_act.bytes_per_element))
-    out["elementwise"] = dict(
+    elem_params = dict(
         bytes_per_token=elem_bytes_per_token,
         layers=arch.num_layers,
         mbu_bps=efficiency.elem_mbu_bps,
         stage="elementwise",
     )
-    routing["elementwise"] = device.compute_unit_name("elementwise")
+    specs["elementwise"] = (
+        "elementwise",
+        elem_params,
+        operator_signature_from_params("elementwise", elem_params, compute_keys={}),
+        device.compute_unit_name("elementwise"),
+    )
 
     vocab_local = _shard(arch.vocab_size, tp, "vocab_size")
     lm_w = quant.weight_for("lm_head")
     lm_a = quant.activation_for("lm_head")
     lm_key = quant.compute_key_for("lm_head")
-    out["lm_head"] = dict(
+    lm_params = dict(
         in_features=h,
         out_features=vocab_local,
         layers=1,
@@ -495,8 +517,154 @@ def derive_layer_params(
         token_mode="active_seqs",
         stage="lm_head",
     )
-    routing["lm_head"] = device.compute_unit_name("matmul")
+    specs["lm_head"] = (
+        "gemm",
+        lm_params,
+        operator_signature_from_params("gemm", lm_params, compute_keys={"compute_key": lm_key}),
+        device.compute_unit_name("matmul"),
+    )
+    return specs
 
+
+def derive_layer_params(
+    arch: ModelArch,
+    device: DeviceSpec,
+    quant: QuantPolicy = QuantPolicy(),
+    parallel: ParallelSpec = ParallelSpec(),
+    efficiency: EfficiencySpec = EfficiencySpec(),
+    *,
+    graph_max_tokens: int = 0,
+    graph_max_seqs: int = 0,
+    graph_prefill: bool = False,
+    routing_skew_bps: int = 0,
+    fixed_host_ns: int = 0,
+    prefill_fixed_host_ns: int = 0,
+    decode_fixed_host_ns: int = 0,
+    kernels_per_layer: int = 6,
+    calibration: CalibrationStore | Path | str | None = None,
+    hardware_id: str | None = None,
+    backend: str = "default",
+) -> dict[str, dict]:
+    """Derive per-device operator parameter dicts for any DeviceSpec (GPU, NPU, TPU, custom).
+
+    When ``calibration`` (a ``CalibrationStore`` or CSV file/directory path) and ``hardware_id``
+    are provided, matched operators receive calibrated ``calib_points`` while unmatched operators
+    fall back automatically to the geometric roofline formula.
+    """
+    tp, ep = parallel.tp, parallel.ep
+    h = arch.hidden_size
+
+    specs = derive_operator_specs(
+        arch, device, quant, parallel, efficiency, routing_skew_bps=routing_skew_bps
+    )
+    out: dict[str, dict] = {}
+    routing: dict[str, str] = {}
+    for role, (_op_kind, op_params, _sig, unit_name) in specs.items():
+        out[role] = dict(op_params)
+        routing[role] = unit_name
+
+    store: CalibrationStore | None = None
+    if calibration is not None:
+        if not isinstance(hardware_id, str) or not hardware_id.strip():
+            raise ValueError("hardware_id is required when calibration is provided")
+        store = (
+            CalibrationStore.open(calibration)
+            if isinstance(calibration, (str, Path))
+            else calibration
+        )
+        mem_bw = device.memory_tier().bandwidth
+        calibrated_diag: dict[str, dict] = {}
+        fallback_ops: list[str] = []
+        for role, (op_kind, _op_params, sig, unit_name) in specs.items():
+            pts = store.lookup(
+                hardware_id=hardware_id, backend=backend, op_kind=op_kind, signature=sig
+            )
+            if pts:
+                out[role]["calib_points"] = pts
+                out[role]["calib_ref_memory_rate"] = mem_bw
+                ref_c = 0
+                if op_kind != "elementwise":
+                    ref_c = device.compute_specs[unit_name].base_rate
+                    out[role]["calib_ref_compute_rate"] = ref_c
+                calibrated_diag[role] = evaluate_calibration_diagnostics(
+                    op_kind, out[role], pts, ref_c, mem_bw
+                )
+            else:
+                fallback_ops.append(role)
+        out["calibration_report"] = {
+            "hardware_id": hardware_id.strip().lower(),
+            "backend": backend.strip().lower(),
+            "calibrated": calibrated_diag,
+            "fallback_to_roofline": fallback_ops,
+            "loaded_files": [str(p) for p in store.loaded_files],
+        }
+
+    total_weight_bytes = Fraction(0)
+    active_weight_t1 = Fraction(0)
+    kv_bytes_per_token = Fraction(0)
+    linear_state_bytes_per_seq = Fraction(0)
+
+    full_layers = arch.full_attn_layers or 0
+    if full_layers > 0:
+        hkv_local = _shard(arch.num_kv_heads, tp, "num_kv_heads", allow_replicate=True)
+        fp_w = quant.weight_for("full_proj")
+        full_proj_w = full_layers * h * out["full_proj"]["out_features"] * fp_w.bytes_per_element
+        total_weight_bytes += full_proj_w
+        active_weight_t1 += full_proj_w
+        kv_bytes_per_token += (
+            full_layers * 2 * hkv_local * arch.head_dim * quant.kv_cache.bytes_per_element
+        )
+
+    if arch.linear_attn_layers > 0:
+        hv_local = _shard(arch.linear_num_v_heads, tp, "linear_num_v_heads")
+        lp_w = quant.weight_for("linear_proj")
+        lin_proj_w = (
+            arch.linear_attn_layers
+            * h
+            * out["linear_proj"]["out_features"]
+            * lp_w.bytes_per_element
+        )
+        total_weight_bytes += lin_proj_w
+        active_weight_t1 += lin_proj_w
+        linear_state_bytes_per_seq += (
+            arch.linear_attn_layers
+            * hv_local
+            * arch.linear_key_head_dim
+            * arch.linear_value_head_dim
+            * quant.recurrent_state.bytes_per_element
+        )
+
+    if arch.num_experts > 0:
+        local_experts = _shard(arch.num_experts, ep, "num_experts")
+        moe_inter_local = _shard(arch.moe_intermediate_size, tp, "moe_intermediate_size")
+        shared_local = (
+            _shard(arch.shared_intermediate_size, tp, "shared_intermediate_size")
+            if arch.shared_intermediate_size > 0
+            else 0
+        )
+        local_top_k = min(arch.top_k, local_experts)
+        moe_w = quant.weight_for("moe_ffn")
+        sh_w = quant.weight_for("shared_expert")
+        moe_scale = arch.num_layers * arch.mlp_matrices * h
+        total_weight_bytes += moe_scale * local_experts * moe_inter_local * moe_w.bytes_per_element
+        active_weight_t1 += moe_scale * local_top_k * moe_inter_local * moe_w.bytes_per_element
+        if "shared_ffn" in out:
+            sh_bytes = moe_scale * shared_local * sh_w.bytes_per_element
+            total_weight_bytes += sh_bytes
+            active_weight_t1 += sh_bytes
+        elif shared_local > 0:
+            sh_bytes = moe_scale * shared_local * moe_w.bytes_per_element
+            total_weight_bytes += sh_bytes
+            active_weight_t1 += sh_bytes
+    else:
+        inter_local = _shard(arch.intermediate_size, tp, "intermediate_size")
+        ffn_w = quant.weight_for("dense_ffn")
+        dense_w = arch.num_layers * arch.mlp_matrices * h * inter_local * ffn_w.bytes_per_element
+        total_weight_bytes += dense_w
+        active_weight_t1 += dense_w
+
+    vocab_local = _shard(arch.vocab_size, tp, "vocab_size")
+    lm_w = quant.weight_for("lm_head")
     lm_bytes = h * vocab_local * lm_w.bytes_per_element
     total_weight_bytes += lm_bytes
     active_weight_t1 += lm_bytes
