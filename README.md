@@ -2,12 +2,13 @@
 
 InfraGYM 面向推理系统的离散事件建模和调优研究。工程师或 Agent 可以用 Python 描述组件行为，内核统一处理共享资源、并发工作、取消和可见性。
 
-**v0.1 开发包 `0.1.0.dev6`，M3 进行中。** 先读[工作区指南](docs/WORKSPACE.md)。把[算子流](examples/operator_stream.py)、[多卡 MoE](examples/moe_ep.py)、[连续组批](examples/continuous_batching.py)、[分层缓存](examples/tiered_kv_cache.py)、[MoE TBO](examples/moe_tbo.py)或[PD 分离](examples/pd_disagg.py)复制到自己的目录，从标准库导入组件，直接在自己的 Python 文件里写选路、连接和实验条件。`@subsystem` 可将局部接线封装为可复用的子图，编译产物保留层次元数据并支持导出 Perfetto Trace、Mermaid/DOT 拓扑与纯 SVG 时间线。
+**v0.1 开发包 `0.1.0.dev6`，M3 进行中。** 先读[工作区指南](docs/WORKSPACE.md)。把[算子流](examples/operator_stream.py)、[多卡 MoE](examples/moe_ep.py)、[连续组批](examples/continuous_batching.py)、[闭环多轮混部](examples/closed_loop_serving.py)、[分层缓存](examples/tiered_kv_cache.py)、[MoE TBO](examples/moe_tbo.py)或[PD 分离](examples/pd_disagg.py)复制到自己的目录，从标准库导入组件，直接在自己的 Python 文件里写选路、连接、开环/闭环流量与实验条件。`@subsystem` 可将局部接线封装为可复用的子图，编译产物保留层次元数据并支持导出 Perfetto Trace、Mermaid/DOT 拓扑与纯 SVG 时间线。
 
 ```powershell
 python -m examples.operator_stream
 python -m examples.moe_ep
 python -m examples.continuous_batching
+python -m examples.closed_loop_serving
 python -m examples.tiered_kv_cache
 python -m examples.moe_tbo
 python -m examples.pd_disagg

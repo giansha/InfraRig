@@ -1,6 +1,6 @@
 # 在自己的 Python 工作区搭模型
 
-**开发版 0.1.0.dev6（含 P1 标准积木与 P2 导出）。** 先从[算子流](../examples/operator_stream.py)、[四卡 MoE](../examples/moe_ep.py)、[连续组批](../examples/continuous_batching.py)、[分层缓存](../examples/tiered_kv_cache.py)、[MoE TBO](../examples/moe_tbo.py)或[PD 分离](../examples/pd_disagg.py)复制一份 Python 文件。每份文件都只依赖已安装的 InfraGYM 和标准库，搬到空目录也能运行。文件较长时，把选路、硬件描述、负载等函数放进同目录的其他模块，由自己的入口导入。
+**开发版 0.1.0.dev6（含 P1 标准积木、P2 导出与可配置开环/闭环流量源）。** 先从[算子流](../examples/operator_stream.py)、[四卡 MoE](../examples/moe_ep.py)、[连续组批](../examples/continuous_batching.py)、[闭环多轮混部](../examples/closed_loop_serving.py)、[分层缓存](../examples/tiered_kv_cache.py)、[MoE TBO](../examples/moe_tbo.py)或[PD 分离](../examples/pd_disagg.py)复制一份 Python 文件。每份文件都只依赖已安装的 InfraGYM 和标准库，搬到空目录也能运行。文件较长时，把选路、硬件描述、负载等函数放进同目录的其他模块，由自己的入口导入。
 
 ## 设计模式与职责边界
 
@@ -105,6 +105,7 @@ python -m infragym.library --templates
 python -m examples.operator_stream
 python -m examples.moe_ep
 python -m examples.continuous_batching
+python -m examples.closed_loop_serving
 python -m examples.tiered_kv_cache
 python -m examples.moe_tbo
 python -m examples.pd_disagg
@@ -112,6 +113,16 @@ python -m examples.moe_ep --case thread --save-model "$env:TEMP\my-ep.json"
 python -m infragym "$env:TEMP\my-ep.json"
 python -m infragym examples/moe_ep.json --export-trace "$env:TEMP\moe.perfetto.json" --export-mermaid "$env:TEMP\moe.mmd" --export-dot "$env:TEMP\moe.dot" --export-svg "$env:TEMP\moe.svg" --collapse dispatch --collapse combine
 ```
+
+### 配置开环、闭环多轮与混部流量源
+
+除在构图期用 `w.send(at_ns, ...)` 静态排布到达时间表外，标准库现已内置三类可组合流量源，均可同时汇入 `serving_batcher@1`（`arrive` 支持 `fanin=True`，`completed` 支持 `fanout=True`，导出零代码 JSON 后在 CLI 与 Heap/SimPy 间保持逐比特确定性）：
+
+- **`open_workload@1`（开环可配置源）**：由单个 `begin@1` 触发，支持 `mode="constant"`（恒定间隔）、`"poisson"`（固定种子泊松到达）和 `"phases"`（多阶段潮汐/突发窗口 `[[start_ns, interval_ns, count], ...]`），并按权重表 `profiles` 混合长短请求与前缀池。
+- **`closed_loop_source@1`（闭环多轮 / Agent 会话源）**：接收 `session@1`，收到 `request_done@1` 后等待带可配置随机抖动区间（`think_jitter_ns` + 固定 `seed`）的 `think_time_ns`（记入真实 `Span`，在 Perfetto / SVG 中直接展示“思考/工具调用 ↔ GPU 推理”闭环），再发下一轮；支持 `accumulate_context=True`（多轮上下文随历史增长）与 `max_context_tokens` 上限截断，并在结束报告中按会话统计 `slo_violations`、`session_timeout_rate` 与 `turn_timeout_rate`。
+- **`request_source@1`（精确 Trace 回放源）**：将外部 `w.send` 精确请求时间表接入 `serving_batcher@1`，可与上述开环/闭环源同时混部。
+
+完整可运行混部示例见 [examples/closed_loop_serving.py](../examples/closed_loop_serving.py)。
 
 ### 导出 Perfetto Trace、分层拓扑图与 SVG 时间线
 
