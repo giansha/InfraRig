@@ -15,8 +15,11 @@ from infragym.analysis import export_dot, export_mermaid
 from infragym.library import (
     BF16,
     FP8,
+    FP16,
+    FP32,
     GPU,
     NVFP4,
+    W4A16_G128,
     DispatchSpec,
     EfficiencySpec,
     ModelArch,
@@ -838,3 +841,155 @@ def test_efficiency_spec_roofline_preset_sets_all_ops_to_10000_bps():
     assert params["dense_ffn"]["mfu_bps"] == 10_000
     assert params["elementwise"]["mbu_bps"] == 10_000
     assert params["lm_head"]["mfu_bps"] == 10_000
+
+
+def test_launch_overhead_graph_max_seqs_captures_spec_verify_batches():
+    def run_seqs(num_reqs: int, *, graph_max_seqs: int, graph_max_tokens: int = 0):
+        w = Workspace()
+        kv = w.pool("kv", "page", 512)
+        src = w.add("src", request_source(), scope="client")
+        sched = w.add(
+            "sched",
+            serving_batcher(
+                kv,
+                max_num_batched_tokens=512,
+                max_num_seqs=4,
+                page_size=16,
+                spec_draft_tokens=7,
+                spec_accept_weights=[1, 0, 0, 0, 0, 0, 0, 0],  # accept 1 -> clean 1 decode step
+            ),
+            scope="gpu0",
+        )
+        launch = w.add(
+            "launch",
+            launch_overhead_op(
+                kernels_per_step=100,
+                eager_per_kernel_ns=10,  # 1000 ns eager
+                graph_replay_ns=5,  # 5 ns graph
+                graph_max_tokens=graph_max_tokens,
+                graph_max_seqs=graph_max_seqs,
+                graph_prefill=False,
+            ),
+            scope="gpu0",
+        )
+        fin = w.add("fin", step_finish(), scope="gpu0")
+        w.connect(src["send"], sched["arrive"])
+        w.connect(sched["completed"], src["done"])
+        w.connect(sched["dispatch"], launch["work"])
+        w.connect(launch["next"], fin["work"])
+        w.connect(fin["done"], sched["step_done"])
+        for i in range(num_reqs):
+            w.send(0, src["arrive"], [f"r{i}", 16, num_reqs + 2, "", 64, 0])
+        return replay(w.compile())
+
+    # bs=1, spec verify has decode=8 tokens, active_seqs=1 <= graph_max_seqs=2 -> Graph (5 ns), not Eager (1000 ns)!
+    r1 = run_seqs(1, graph_max_seqs=2)["actor_reports"]["sched"]["requests"]["r0"]
+    assert r1["ttft_ns"] == 1000  # Prefill is eager (graph_prefill=False).
+    assert r1["itl_ns"] == [5, 5]
+
+    # bs=2 simultaneous: once both enter pure decode (prefill=0, decode=16, active_seqs=2 <= 2), Graph (5 ns).
+    r2 = run_seqs(2, graph_max_seqs=2)["actor_reports"]["sched"]["requests"]
+    assert r2["r0"]["itl_ns"][-1] == 5 and r2["r1"]["itl_ns"][-1] == 5
+
+    # bs=3 simultaneous: pure decode with active_seqs=3 > graph_max_seqs=2 falls back to Eager (1000 ns),
+    # while raising graph_max_seqs=3 captures it in Graph (5 ns).
+    r3_cap2 = run_seqs(3, graph_max_seqs=2)["actor_reports"]["sched"]["requests"]
+    r3_cap3 = run_seqs(3, graph_max_seqs=3)["actor_reports"]["sched"]["requests"]
+    assert r3_cap2["r0"]["itl_ns"][-1] == 1000
+    assert r3_cap3["r0"]["itl_ns"][-1] == 5
+
+
+def test_quant_policy_from_hf_config_and_mixed_precision_shared_expert_split():
+    # 1. compressed-tensors W4A4 routed experts + BF16 ignore (attention, linear_attn, shared_expert, lm_head).
+    ct_cfg = {
+        "text_config": {
+            "dtype": "bfloat16",
+            "mamba_ssm_dtype": "float32",
+            "hidden_size": 2048,
+            "num_hidden_layers": 4,
+            "num_attention_heads": 16,
+            "num_key_value_heads": 2,
+            "head_dim": 256,
+            "full_attention_interval": 4,
+            "linear_num_key_heads": 16,
+            "linear_num_value_heads": 32,
+            "linear_key_head_dim": 128,
+            "linear_value_head_dim": 128,
+            "num_experts": 64,
+            "num_experts_per_tok": 8,
+            "moe_intermediate_size": 512,
+            "shared_expert_intermediate_size": 512,
+            "output_gate_type": "sigmoid",
+        },
+        "quantization_config": {
+            "config_groups": {
+                "group_0": {
+                    "weights": {"num_bits": 4, "type": "float", "group_size": 16},
+                    "input_activations": {"num_bits": 4, "type": "float", "group_size": 16},
+                    "targets": ["model.language_model.layers.0.mlp.experts"],
+                },
+                "group_1": {
+                    "weights": {"num_bits": 8, "type": "float", "group_size": 128},
+                    "input_activations": {"num_bits": 8, "type": "float", "group_size": 128},
+                    "targets": ["mtp.layers.0.mlp.experts"],
+                },
+            },
+            "ignore": [
+                "lm_head",
+                "model.language_model.layers.0.linear_attn*",
+                "model.language_model.layers.3.self_attn*",
+                "model.language_model.layers.0.mlp.shared_expert*",
+            ],
+        },
+    }
+    qp = QuantPolicy.from_hf_config(ct_cfg, kv_cache=NVFP4)
+    assert qp.weight == BF16
+    assert qp.kv_cache == NVFP4
+    assert qp.recurrent_state == FP32
+    assert qp.weight_for("moe_ffn") == NVFP4
+    assert qp.activation_for("moe_ffn") == NVFP4  # Exact W4A4!
+    assert qp.compute_key_for("moe_ffn") == "fp4"
+    assert qp.weight_for("shared_expert") == BF16
+    assert qp.weight_for("full_proj") == BF16
+    assert qp.weight_for("linear_proj") == BF16
+    assert qp.weight_for("lm_head") == BF16
+
+    arch = ModelArch.from_hf_config(ct_cfg)
+    params = derive_layer_params(arch, _trivial_gpu(), qp, graph_max_seqs=2)
+    assert params["launch"]["graph_max_seqs"] == 2
+    assert params["moe_ffn"]["weight_bits"] == "9/2"
+    assert params["moe_ffn"]["act_bits"] == "9/2"
+    assert params["moe_ffn"]["shared_intermediate_size"] == 0
+    assert "shared_ffn" in params
+    assert params["shared_ffn"]["out_features"] == 512
+    assert params["shared_ffn"]["weight_bits"] == 16
+    assert params["shared_ffn"]["precision_mult"] == 1
+
+    # Homogeneous QuantPolicy keeps shared_expert fused in grouped_moe_op (no shared_ffn split).
+    homo = derive_layer_params(arch, _trivial_gpu(), QuantPolicy(weight=NVFP4, activation=BF16))
+    assert "shared_ffn" not in homo
+    assert homo["moe_ffn"]["shared_intermediate_size"] == 512
+
+    # 2. Flat FP8 quant_method + modules_to_not_convert.
+    fp8_qp = QuantPolicy.from_hf_config(
+        {
+            "torch_dtype": "bfloat16",
+            "quantization_config": {
+                "quant_method": "fp8",
+                "modules_to_not_convert": ["lm_head", "model.layers.0.mlp.shared_experts"],
+            },
+        }
+    )
+    assert fp8_qp.weight == FP8 and fp8_qp.activation == FP8
+    assert fp8_qp.weight_for("lm_head") == BF16
+    assert fp8_qp.weight_for("shared_expert") == BF16
+
+    # 3. AWQ W4A16 group_size=128.
+    awq_qp = QuantPolicy.from_hf_config(
+        {
+            "torch_dtype": "float16",
+            "quantization_config": {"quant_method": "awq", "bits": 4, "group_size": 128},
+        }
+    )
+    assert awq_qp.weight == W4A16_G128 and awq_qp.activation == FP16
+    assert awq_qp.weight_for("lm_head") == FP16

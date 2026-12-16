@@ -804,8 +804,8 @@ def inference_cards():
             ("eager_launch_overhead", "graph_replay", "phase_host_overhead", "batch_pipeline"),
             (
                 "Mode-aware kernel launch stage: applies graph_replay_ns when device graph captures "
-                "the step (decode<=graph_max_tokens, or prefill if graph_prefill=True), else "
-                "kernels_per_step * eager_per_kernel_ns, plus fixed_host_ns and phase-specific "
+                "the step (prefill==0 or graph_prefill, within graph_max_tokens and/or graph_max_seqs), "
+                "else kernels_per_step * eager_per_kernel_ns, plus fixed_host_ns and phase-specific "
                 "prefill_fixed_host_ns / decode_fixed_host_ns."
             ),
             (
@@ -813,6 +813,7 @@ def inference_cards():
                 "eager_per_kernel_ns",
                 "graph_replay_ns",
                 "graph_max_tokens",
+                "graph_max_seqs",
                 "graph_prefill",
                 "fixed_host_ns",
                 "prefill_fixed_host_ns",
@@ -824,7 +825,11 @@ def inference_cards():
                 "eager_per_kernel_ns": "int>=0 (default 5000): host-to-device launch latency per kernel (ns).",
                 "graph_replay_ns": "int>=0 (default 2000): device graph single-replay launch latency (ns).",
                 "graph_max_tokens": (
-                    "int>=0 (default 0): max step tokens captured by device graph (0 disables graphs)."
+                    "int>=0 (default 0): max step tokens captured by device graph (0 = no token cap)."
+                ),
+                "graph_max_seqs": (
+                    "int>=0 (default 0): max active_seqs captured by device graph (0 = no batch-size "
+                    "cap; use for sequence-keyed decode/spec-verify graphs such as --cuda-graph-max-bs)."
                 ),
                 "graph_prefill": (
                     "bool (default False): whether steps with prefill>0 can use piecewise graphs."

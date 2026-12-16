@@ -227,6 +227,7 @@ def derive_layer_params(
     efficiency: EfficiencySpec = EfficiencySpec(),
     *,
     graph_max_tokens: int = 0,
+    graph_max_seqs: int = 0,
     graph_prefill: bool = False,
     routing_skew_bps: int = 0,
     fixed_host_ns: int = 0,
@@ -394,12 +395,18 @@ def derive_layer_params(
         moe_w = quant.weight_for("moe_ffn")
         moe_a = quant.activation_for("moe_ffn")
         moe_key = quant.compute_key_for("moe_ffn")
+
+        sh_w = quant.weight_for("shared_expert")
+        sh_a = quant.activation_for("shared_expert")
+        sh_key = quant.compute_key_for("shared_expert")
+        split_shared = shared_local > 0 and (sh_w, sh_a, sh_key) != (moe_w, moe_a, moe_key)
+
         out["moe_ffn"] = dict(
             hidden_size=h,
             moe_intermediate_size=moe_inter_local,
             num_experts=local_experts,
             top_k=local_top_k,
-            shared_intermediate_size=shared_local,
+            shared_intermediate_size=0 if split_shared else shared_local,
             matrices_per_expert=arch.mlp_matrices,
             layers=arch.num_layers,
             weight_bits=moe_w.bits,
@@ -413,12 +420,30 @@ def derive_layer_params(
         routing["moe_ffn"] = device.compute_unit_name("moe")
 
         moe_scale = arch.num_layers * arch.mlp_matrices * h
-        total_weight_bytes += (
-            moe_scale * (local_experts * moe_inter_local + shared_local) * moe_w.bytes_per_element
-        )
-        active_weight_t1 += (
-            moe_scale * (local_top_k * moe_inter_local + shared_local) * moe_w.bytes_per_element
-        )
+        total_weight_bytes += moe_scale * local_experts * moe_inter_local * moe_w.bytes_per_element
+        active_weight_t1 += moe_scale * local_top_k * moe_inter_local * moe_w.bytes_per_element
+        if split_shared:
+            out["shared_ffn"] = dict(
+                in_features=h,
+                out_features=shared_local,
+                layers=arch.num_layers,
+                matrices=arch.mlp_matrices,
+                weight_bits=sh_w.bits,
+                act_bits=sh_a.bits,
+                precision_mult=device.precision_mult(sh_key, op_kind="matmul"),
+                mfu_bps=efficiency.gemm_mfu_bps,
+                mbu_bps=efficiency.gemm_mbu_bps,
+                token_mode="all",
+                stage="shared_ffn",
+            )
+            routing["shared_ffn"] = device.compute_unit_name("matmul")
+            sh_bytes = moe_scale * shared_local * sh_w.bytes_per_element
+            total_weight_bytes += sh_bytes
+            active_weight_t1 += sh_bytes
+        elif shared_local > 0:
+            sh_bytes = moe_scale * shared_local * moe_w.bytes_per_element
+            total_weight_bytes += sh_bytes
+            active_weight_t1 += sh_bytes
     else:
         inter_local = _shard(arch.intermediate_size, tp, "intermediate_size")
         ffn_w = quant.weight_for("dense_ffn")
@@ -481,6 +506,7 @@ def derive_layer_params(
         eager_per_kernel_ns=device.dispatch.eager_launch_ns,
         graph_replay_ns=device.dispatch.graph_launch_ns,
         graph_max_tokens=graph_max_tokens,
+        graph_max_seqs=graph_max_seqs,
         graph_prefill=graph_prefill,
         fixed_host_ns=fixed_host_ns,
         prefill_fixed_host_ns=prefill_fixed_host_ns,

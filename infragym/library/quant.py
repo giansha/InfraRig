@@ -104,3 +104,191 @@ class QuantPolicy:
             return rule.compute_key
         base = default_dtype or self.weight_for(scope)
         return base.compute_key
+
+    @classmethod
+    def from_hf_config(
+        cls,
+        config: Mapping,
+        *,
+        kv_cache: DType | None = None,
+        recurrent_state: DType | None = None,
+        overrides: Mapping[str, QuantRule] | None = None,
+    ) -> QuantPolicy:
+        """Build a QuantPolicy from a HuggingFace config.json dict (supports text_config).
+
+        Parses standard HuggingFace ``quantization_config`` schemas including
+        ``compressed-tensors`` / ``modelopt`` (``config_groups`` + ``targets`` + ``ignore``)
+        and flat ``quant_method`` formats (``fp8``, ``awq``, ``gptq``, ``nvfp4`` / ``modelopt``).
+        Caller-provided ``kv_cache``, ``recurrent_state``, and ``overrides`` take precedence.
+        """
+        text_cfg = config.get("text_config", config)
+        base_dt = _parse_base_dtype(
+            text_cfg.get("torch_dtype")
+            or text_cfg.get("dtype")
+            or config.get("torch_dtype")
+            or config.get("dtype")
+        )
+        rec_dt = recurrent_state or _parse_base_dtype(
+            text_cfg.get("mamba_ssm_dtype") or config.get("mamba_ssm_dtype"), default=FP32
+        )
+
+        qcfg = config.get("quantization_config") or text_cfg.get("quantization_config")
+        kv_dt = kv_cache
+        default_w = base_dt
+        default_a = base_dt
+        scope_rules: dict[str, QuantRule] = {}
+
+        if isinstance(qcfg, Mapping):
+            if kv_dt is None and isinstance(qcfg.get("kv_cache_scheme"), Mapping):
+                kv_dt = _dtype_from_scheme(qcfg["kv_cache_scheme"], base_dt)
+
+            groups = qcfg.get("config_groups")
+            if isinstance(groups, Mapping):
+                for group in groups.values():
+                    if not isinstance(group, Mapping):
+                        continue
+                    targets = group.get("targets") or ()
+                    if not isinstance(targets, (list, tuple)):
+                        continue
+                    matched: set[str] = set()
+                    for tgt in targets:
+                        if isinstance(tgt, str):
+                            matched |= _match_scopes(tgt)
+                    if not matched:
+                        continue
+                    w_scheme = group.get("weights")
+                    a_scheme = group.get("input_activations")
+                    w_dt = _dtype_from_scheme(w_scheme, base_dt)
+                    a_dt = _dtype_from_scheme(a_scheme, base_dt) if a_scheme else base_dt
+                    ck = w_dt.compute_key if a_scheme else a_dt.compute_key
+                    if "__default__" in matched:
+                        default_w, default_a = w_dt, a_dt
+                        matched.discard("__default__")
+                    for scope in matched:
+                        scope_rules[scope] = QuantRule(weight=w_dt, activation=a_dt, compute_key=ck)
+            else:
+                method = str(qcfg.get("quant_method") or "").strip().lower()
+                algo = str(qcfg.get("quant_algo") or "").strip().upper()
+                if method == "fp8" or algo == "FP8":
+                    default_w, default_a = FP8, FP8
+                    scope_rules.setdefault(
+                        "lm_head",
+                        QuantRule(
+                            weight=base_dt, activation=base_dt, compute_key=base_dt.compute_key
+                        ),
+                    )
+                elif method in ("nvfp4", "modelopt") and algo in ("", "NVFP4"):
+                    default_w, default_a = NVFP4, NVFP4
+                    scope_rules.setdefault(
+                        "lm_head",
+                        QuantRule(
+                            weight=base_dt, activation=base_dt, compute_key=base_dt.compute_key
+                        ),
+                    )
+                elif method in ("awq", "gptq"):
+                    bits = int(qcfg.get("bits", 4))
+                    gs = int(qcfg.get("group_size", 128))
+                    if bits == 4 and gs == 128:
+                        default_w = W4A16_G128
+                    else:
+                        default_w = DType(f"w{bits}a16", bits, base_dt.compute_key)
+                    default_a = base_dt
+                    scope_rules.setdefault(
+                        "lm_head",
+                        QuantRule(
+                            weight=base_dt, activation=base_dt, compute_key=base_dt.compute_key
+                        ),
+                    )
+
+            ignored = (
+                qcfg.get("ignore")
+                or qcfg.get("modules_to_not_convert")
+                or qcfg.get("exclude_modules")
+                or ()
+            )
+            if isinstance(ignored, (list, tuple)):
+                base_rule = QuantRule(
+                    weight=base_dt, activation=base_dt, compute_key=base_dt.compute_key
+                )
+                for pat in ignored:
+                    if isinstance(pat, str):
+                        for scope in _match_scopes(pat):
+                            if scope != "__default__":
+                                scope_rules[scope] = base_rule
+
+        if overrides:
+            scope_rules.update(overrides)
+
+        return cls(
+            weight=default_w,
+            activation=default_a,
+            kv_cache=kv_dt or base_dt,
+            recurrent_state=rec_dt,
+            overrides=scope_rules,
+        )
+
+
+def _parse_base_dtype(raw, *, default: DType = BF16) -> DType:
+    if not raw:
+        return default
+    key = str(raw).strip().lower()
+    if key in ("bfloat16", "bf16"):
+        return BF16
+    if key in ("float16", "fp16", "half"):
+        return FP16
+    if key in ("float32", "fp32", "float"):
+        return FP32
+    if key in ("float8", "fp8", "fp8_e4m3", "float8_e4m3fn"):
+        return FP8
+    if key in ("int8",):
+        return INT8
+    return default
+
+
+def _dtype_from_scheme(scheme: Mapping | None, fallback: DType) -> DType:
+    if not isinstance(scheme, Mapping):
+        return fallback
+    num_bits = int(scheme.get("num_bits", 16))
+    kind = str(scheme.get("type", "float")).strip().lower()
+    group_size = scheme.get("group_size")
+    if num_bits == 4 and kind == "float":
+        if group_size == 16:
+            return NVFP4
+        if group_size == 32:
+            return MXFP4
+        return DType("fp4", 4, "fp4")
+    if num_bits == 4 and kind == "int":
+        if group_size == 128:
+            return W4A16_G128
+        return DType("int4", 4, "int4")
+    if num_bits == 8 and kind == "float":
+        return FP8
+    if num_bits == 8 and kind == "int":
+        return INT8
+    if num_bits == 32:
+        return FP32
+    return fallback
+
+
+def _match_scopes(pattern: str) -> set[str]:
+    p = pattern.strip().lower()
+    if not p or p.startswith(("mtp.", "vision", "visual")):
+        return set()
+    if p == "linear":
+        return {"__default__"}
+    scopes: set[str] = set()
+    if "lm_head" in p:
+        scopes.add("lm_head")
+    if "self_attn" in p or "full_attn" in p:
+        scopes.add("full_proj")
+    if "linear_attn" in p or "mamba" in p or ".ssm" in p:
+        scopes.add("linear_proj")
+    if "shared_expert" in p and not p.endswith("shared_expert_gate"):
+        scopes.add("shared_expert")
+    elif "experts" in p and "shared" not in p:
+        scopes.add("moe_ffn")
+    elif (".mlp" in p or p == "mlp") and not any(
+        tok in p for tok in ("expert", "gate", "hyper_connection")
+    ):
+        scopes.add("dense_ffn")
+    return scopes
