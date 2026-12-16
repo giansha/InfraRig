@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 112" width="488" height="112" fill="none">
+  <defs>
+    <linearGradient id="ir_word_light" x1="205" y1="24" x2="295" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#10B981"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Isometric Server Tower -->
+  <polygon points="37,14 60,26 37,38 14,26" fill="#52829E"/>
+  <polygon points="14,26 37,38 37,96 14,84" fill="#133A52"/>
+  <polygon points="37,38 60,26 60,84 37,96" fill="#0B2436"/>
+  <line x1="17.5" y1="36" x2="33.5" y2="44.5" stroke="#081A27" stroke-width="3.2" stroke-linecap="round"/>
+  <line x1="17.5" y1="48" x2="33.5" y2="56.5" stroke="#081A27" stroke-width="3.2" stroke-linecap="round"/>
+  <line x1="17.5" y1="60" x2="33.5" y2="68.5" stroke="#081A27" stroke-width="3.2" stroke-linecap="round"/>
+  <line x1="17.5" y1="72" x2="33.5" y2="80.5" stroke="#081A27" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="32.5" cy="44" r="1.4" fill="#34D399"/>
+  <circle cx="32.5" cy="56" r="1.4" fill="#34D399"/>
+  <circle cx="32.5" cy="68" r="1.4" fill="#A7F3D0"/>
+  <circle cx="32.5" cy="80" r="1.4" fill="#34D399"/>
+
+  <!-- Simulink Block Diagram & Orthogonal Wiring -->
+  <polyline points="54,44 69,44" stroke="#F59E0B" stroke-width="2.3" stroke-linecap="round"/>
+  <circle cx="54" cy="44" r="2.6" fill="#FBBF24"/>
+  <polygon points="69,34 86,44 69,54" fill="#F59E0B" fill-opacity="0.18" stroke="#F59E0B" stroke-width="2.2" stroke-linejoin="round"/>
+  <polyline points="86,44 96,44 96,64" stroke="#F59E0B" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="78" y="64" width="24" height="20" rx="5" fill="#F59E0B" fill-opacity="0.18" stroke="#F59E0B" stroke-width="2.2"/>
+  <polyline points="78,74 54,74" stroke="#0284C7" stroke-width="2.1" stroke-linecap="round"/>
+  <circle cx="54" cy="74" r="2.5" fill="#0284C7"/>
+
+  <!-- Wordmark + Exact Slogan -->
+  <text x="122" y="61" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" letter-spacing="-1.2" fill="#0F172A">Infra<tspan fill="url(#ir_word_light)">Rig</tspan></text>
+  <text x="124" y="84" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" letter-spacing="1.05" fill="#475569">MULTI-SCALE INFERENCE SYSTEM MODELING &amp; SIMULATION</text>
+</svg>

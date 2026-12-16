@@ -1,18 +1,18 @@
 # 在自己的 Python 工作区搭模型
 
-**开发版 0.1.0.dev6（含 7 层标准模型库、异构硬件抽象、可视化导出与可配置开环/闭环流量源）。** 先从[算子流](../examples/operator_stream.py)、[四卡 MoE](../examples/moe_ep.py)、[异构硬件混合 MoE](../examples/hybrid_moe_serving.py)、[连续组批](../examples/continuous_batching.py)、[闭环多轮混部](../examples/closed_loop_serving.py)、[分层缓存](../examples/tiered_kv_cache.py)、[MoE TBO](../examples/moe_tbo.py)或[PD 分离](../examples/pd_disagg.py)复制一份 Python 文件。每份文件都只依赖已安装的 InfraGYM 和标准库，搬到空目录也能运行。文件较长时，把选路、硬件描述、负载等函数放进同目录的其他模块，由自己的入口导入。
+InfraRig 支持在独立 Python 文件中组合 **7 层标准模型库**、**异构硬件抽象**、**开环/闭环流量源**与**算子微基准标定**。可先从[算子流](../examples/operator_stream.py)、[四卡 MoE](../examples/moe_ep.py)、[异构硬件混合 MoE](../examples/hybrid_moe_serving.py)、[连续组批](../examples/continuous_batching.py)、[闭环多轮混部](../examples/closed_loop_serving.py)、[分层缓存](../examples/tiered_kv_cache.py)、[MoE TBO](../examples/moe_tbo.py)或[PD 分离](../examples/pd_disagg.py)复制一份脚本到自己的目录并修改。每份示例均只依赖已安装的 InfraRig 与 Python 标准库。
 
 > **运行前提**：
 > - **推荐方式（任意目录直接 `python my_model.py`）**：先在仓库根目录以可编辑模式安装 `python -m pip install -e .`（或安装 `dist/` 中的 wheel）。
-> - **未安装时直接在源码树内试跑**：在仓库根目录用模块方式运行 `python -m my_dir.my_model`，或设置 `PYTHONPATH=.` 后再运行 `python my_dir/my_model.py`（直接运行子目录脚本时 Python 默认只把该子目录加入 `sys.path`，未安装会报 `ModuleNotFoundError: No module named 'infragym'`）。
+> - **未安装时直接在源码树内试跑**：在仓库根目录用模块方式运行 `python -m my_dir.my_model`，或设置 `PYTHONPATH=.` 后再运行 `python my_dir/my_model.py`（直接运行子目录脚本时 Python 默认只把该子目录加入 `sys.path`，未安装会报 `ModuleNotFoundError: No module named 'infrarig'`）。
 
 ## 设计模式与职责边界
 
-InfraGYM 采用 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 编译式装配** 的建模方式。完整服务拓扑属于建模者，运行库不封装写死的集群模板（例如不提供内置的 `moe_ep_cluster()`），而是提供稳定的组件、硬件资源组、命名空间封装与契约校验。
+InfraRig 采用 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 编译式装配** 的建模方式。完整服务拓扑属于建模者，运行库不封装写死的集群模板（例如不提供内置的 `moe_ep_cluster()`），而是提供稳定的组件、硬件资源组、命名空间封装与契约校验。
 
 ```mermaid
 flowchart TB
-    subgraph LIB["InfraGYM 分层标准模型库"]
+    subgraph LIB["InfraRig 分层标准模型库"]
         A["算子与 Roofline"]
         B["主机线程与执行流"]
         C["异构硬件与节点资源"]
@@ -52,7 +52,7 @@ flowchart TB
 |---|---|---|
 | 改本次研究的条件 | 自己的 Python 文件 | `build()` 选择卡数、专家放置、Top-K、负载、有效带宽、降级时间 |
 | 改系统结构或策略 | 工作区函数和 `@subsystem` | `path()` 选择路径，`exchange()` 连接屏障，`submitted_expert()` 只在选中的 rank 展开主机线程 |
-| 复用已经定义的行为 | 从 [infragym/library/blocks](../infragym/library/blocks)（或其分层子模块 `operators`/`execution`/`device`/`comm`/`cluster`/`workloads`）导入 | 资源争用、FIFO、算子流水线、路由、回执检查、带宽控制 |
+| 复用已经定义的行为 | 从 [infrarig/library/blocks](../infrarig/library/blocks)（或其分层子模块 `operators`/`execution`/`device`/`comm`/`cluster`/`workloads`）导入 | 资源争用、FIFO、算子流水线、路由、回执检查、带宽控制 |
 | 定义新行为 | 在工作区实现 `ComponentType` 并显式传给 `Workspace(extra=...)` | 自定义调度器、路由或缓存策略，和其他工作区隔离 |
 | 运行或交接 | 工作区保留 Python 源码，另存 JSON 作为确定的运行输入 | 仅含标准组件的图可交给安装相同版本的同事直接重放 |
 
@@ -63,8 +63,8 @@ flowchart TB
 下例保存为 `my_model.py` 即可运行。`@subsystem` 把普通 Python 函数变成可反复实例化的局部子图。调用 `worker(...)` 只准备参数，`w.add(...)` 才以独立名称展开函数体。函数显式返回暴露给调用者的端口。没有全局模型或自动注册。
 
 ```python
-from infragym.library import Workspace, subsystem
-from infragym.library.blocks import host_thread, operator_source, roofline_op
+from infrarig.library import Workspace, subsystem
+from infrarig.library.blocks import host_thread, operator_source, roofline_op
 
 
 @subsystem
@@ -95,7 +95,7 @@ w.compile().save("my_model.json")
 - `w.add("name", block, scope=...)` 挂载一个实例。挂载两次会生成不同状态，传入同一个资源句柄才共享物理容量。嵌套名称在导出时展开成 `left/op` 等稳定路径。
 - `scope` 用于观测分组，`cost_scope` 用于成本核对。两个独立算子在同一设备上运行时可以共享观测范围，同时保留独立计费范围。
 - `w.connect(src, dst, delay_ns=...)` 创建边。`w.send(at_ns, port, payload)` 安排外部到达。装配时核对端口、单位、资源、成本和权限。工作区之间不能混用句柄。
-- `w.compile()` 生成 [Model](../infragym/assembly/model.py)，并在挂载了 `@subsystem` 时自动将子系统模板名、层级树、直属组件/资源与对外暴露端口写入 `metadata.hierarchy`，供后续拓扑折叠与可视化检视无损还原。`w.run()` 使用工作区自己的注册表。用户 Python 在构图时执行，标准 JSON 重放不需要原先的组装函数。
+- `w.compile()` 生成 [Model](../infrarig/assembly/model.py)，并在挂载了 `@subsystem` 时自动将子系统模板名、层级树、直属组件/资源与对外暴露端口写入 `metadata.hierarchy`，供后续拓扑折叠与可视化检视无损还原。`w.run()` 使用工作区自己的注册表。用户 Python 在构图时执行，标准 JSON 重放不需要原先的组装函数。
 
 如果需要在运行中执行自定义 Python 行为，可用 `Block("my_policy@1", params=..., bind=...)` 配合 `Workspace(extra={"my_policy@1": my_type})`。详见[工作区扩展测试](../tests/library/test_workspace.py)。此时 JSON 只记录类型名、连接和配置，接收方还需要可信的实现及版本。通用 CLI 不会从 JSON 导入代码。内置组件的类型名不能由工作区覆盖。
 
@@ -104,10 +104,10 @@ w.compile().save("my_model.json")
 在项目根目录可直接执行。
 
 ```powershell
-python -m infragym.library
-python -m infragym.library --layer operator
-python -m infragym.library grouped_moe_op@1
-python -m infragym.library --templates
+python -m infrarig.library
+python -m infrarig.library --layer operator
+python -m infrarig.library grouped_moe_op@1
+python -m infrarig.library --templates
 python -m examples.operator_stream
 python -m examples.moe_ep
 python -m examples.hybrid_moe_serving
@@ -117,8 +117,8 @@ python -m examples.tiered_kv_cache
 python -m examples.moe_tbo
 python -m examples.pd_disagg
 python -m examples.moe_ep --case thread --save-model "$env:TEMP\my-ep.json"
-python -m infragym "$env:TEMP\my-ep.json"
-python -m infragym examples/moe_ep.json --export-trace "$env:TEMP\moe.perfetto.json" --export-mermaid "$env:TEMP\moe.mmd" --export-dot "$env:TEMP\moe.dot" --export-svg "$env:TEMP\moe.svg" --collapse dispatch --collapse combine
+python -m infrarig "$env:TEMP\my-ep.json"
+python -m infrarig examples/moe_ep.json --export-trace "$env:TEMP\moe.perfetto.json" --export-mermaid "$env:TEMP\moe.mmd" --export-dot "$env:TEMP\moe.dot" --export-svg "$env:TEMP\moe.svg" --collapse dispatch --collapse combine
 ```
 
 ### 配置开环、闭环多轮、前缀缓存与投机解码
@@ -135,14 +135,14 @@ python -m infragym examples/moe_ep.json --export-trace "$env:TEMP\moe.perfetto.j
 
 ### 导出 Perfetto Trace、分层拓扑图与 SVG 时间线
 
-任意由标准组件编译出的 JSON 模型都可在重放时直接导出面向工程师的诊断产物（导出层位于 [infragym/analysis](../infragym/analysis)，与仿真内核解耦，开启 `--export-trace` 不改变仿真结果）：
+任意由标准组件编译出的 JSON 模型都可在重放时直接导出面向工程师的诊断产物（导出层位于 [infrarig/analysis](../infrarig/analysis)，与仿真内核解耦，开启 `--export-trace` 不改变仿真结果）：
 
 - `--export-trace PATH`：输出 Perfetto / Chrome Trace JSON（含按 `scope` 与阶段分组的时间线、精确 ns 属性、活跃并发计数器、因果流箭头与 `Visibility` 瞬时事件），可直接拖入 Perfetto UI 查看。
 - `--export-mermaid PATH` / `--export-dot PATH`：按 `metadata.hierarchy` 输出嵌套分层框图，并以虚线节点标出物理资源绑定；默认展示全部被至少一个组件绑定的资源（`--show-resources bound`，可选 `shared` / `all` / `none`）；传入一次或多次 `--collapse <subsystem>` 可将指定 `@subsystem` 折叠为单节点汇总块。
 - `--export-svg PATH`：输出零外部依赖的纯 SVG 泳道时间线图（含悬停 tooltip），可直接在浏览器或编辑器预览。
-- **自动阶段统计**：`replay()` 与 `python -m infragym <model.json>` 在 `Workspace` 未显式指定 `stages=` 时会自动发现本次仿真实际产生的所有细粒度 stage（如 `launch`、`gqa_attention`、`grouped_moe`、`ingress`、`ple_h2d` 等），直接在 `by_scope` 和 `global` 输出非零耗时汇总。
+- **自动阶段统计**：`replay()` 与 `python -m infrarig <model.json>` 在 `Workspace` 未显式指定 `stages=` 时会自动发现本次仿真实际产生的所有细粒度 stage（如 `launch`、`gqa_attention`、`grouped_moe`、`ingress`、`ple_h2d` 等），直接在 `by_scope` 和 `global` 输出非零耗时汇总。
 
-在仓库外，安装 wheel 后可直接运行 `python moe_ep.py --case degraded --save-model model.json` 和 `infragym model.json`。第一条命令使用工作区源码，第二条只需要标准模型 JSON 和运行库。仓库的 [moe_ep.json](../examples/moe_ep.json) 是 `degraded` 情景的生成结果。改实验时编辑 Python，重新导出 JSON。
+在仓库外，安装 wheel 后可直接运行 `python moe_ep.py --case degraded --save-model model.json` 和 `infrarig model.json`。第一条命令使用工作区源码，第二条只需要标准模型 JSON 和运行库。仓库的 [moe_ep.json](../examples/moe_ep.json) 是 `degraded` 情景的生成结果。改实验时编辑 Python，重新导出 JSON。
 
 [四卡工作区](../examples/moe_ep.py)自己决定下列行为。
 
@@ -150,7 +150,7 @@ python -m infragym examples/moe_ep.json --export-trace "$env:TEMP\moe.perfetto.j
 2. `assemble` 挂载两个独立的 `gpu_node` 实例。节点共享一条跨机 fabric，各自有独立发、收端口和节点内互连。路由、Dispatch 汇合、各卡计算、计算汇合、Combine 汇合和最终回执都在文件中接线。
 3. `path` 决定同卡直接回执、同节点走共享互连、跨节点同时消耗发送端、fabric 和接收端带宽。Combine 反向绑定端口。按专家分配计字节，同一 token 的两个目标专家即使同卡也不合并远端传输。
 4. `exchange` 复用同一段用户代码实例化 Dispatch 和 Combine。当前示例显式枚举两个方向各 R² 个路径，每批采用全局屏障。零流量路径仍需确认。同一批内的通信和计算按阶段串行，不同批次可并行。
-5. `submitted_expert` 展示在工作区混合使用不同粒度：同一工作区内只给选中的 `rank 2` 展开主机提交线程和独立 `roofline_op`，其余 rank 继续使用粗粒度的 `expert_stage`，对外统一保留 `work` 与 `done` 端口。修改这个函数即可改变子图。当需要对已经导出的模型做程序化替换时，`refine` 也提供标准展开，`infragym.assembly.expand` 支持显式子图映射。展开后消息来源为实际子组件名称。
+5. `submitted_expert` 展示在工作区混合使用不同粒度：同一工作区内只给选中的 `rank 2` 展开主机提交线程和独立 `roofline_op`，其余 rank 继续使用粗粒度的 `expert_stage`，对外统一保留 `work` 与 `done` 端口。修改这个函数即可改变子图。当需要对已经导出的模型做程序化替换时，`refine` 也提供标准展开，`infrarig.assembly.expand` 支持显式子图映射。展开后消息来源为实际子组件名称。
 
 ```mermaid
 flowchart LR
@@ -188,7 +188,7 @@ flowchart LR
 
 热点场景中 2 号和 6 号专家都在 rank 2，每个专家接收 256 次分配。降级场景在 2,000 ns 将节点 1 的接收带宽从 50 降到 10 B/ns。线程场景为 rank 2 添加 8,000 周期提交，主机速率为 4 cycle/ns。突发场景在 500 ns 另加两批。
 
-CLI 的 `actor_reports.router.batches` 展示每批耗时、逐专家分配、源到专家和源到 rank 的矩阵。`global` 衡量整张图上的时间并发。`by_scope` 按工作区指定的归属分别统计。示例将同一笔通信归到专家侧一次，不能用这个统计量代替两端 NIC 的利用率。旧版单范围暂存示例保留原有输出。旧版 Strata JSON 的 CLI 结果为整轮原始仿真量，评分仍由实验端对每步加固定残差。
+CLI 的 `actor_reports.router.batches` 展示每批耗时、逐专家分配、源到专家和源到 rank 的矩阵。`global` 衡量整张图上的时间并发；`by_scope` 按工作区指定的归属分别统计（示例将同一次通信记在接收专家作用域一次，不代替两端 NIC 利用率）。对于未显式划分作用域的静态模型（如 [staging.json](../examples/staging.json)），报告直接返回该流水线顶层指标，具体格式约定见[核心契约](ARCHITECTURE_V01.md#11-模型-json-manifest-格式)。
 
 **证据范围。** 数值来自合成的一层专家并行计算，尚未模拟完整生成服务、连续组批、KV 生命周期、真实路由算子耗时、分包协议或交换机队列。控制带宽只能说明速率变化，不包含故障判定、重路由和状态恢复。单卡真实轨迹与集群精度仍分别验收。
 
@@ -198,7 +198,7 @@ CLI 的 `actor_reports.router.batches` 展示每批耗时、逐专家分配、�
 
 > **第一性原理分层建模、可选算子微基准标定与 Roofline 上限分析推荐路径**：
 > 1. **零实测先验建模**：结合异构设备抽象（`DeviceSpec`：`GPU` / `NPU` / `TPU`）、`ModelArch.from_hf_config` + `QuantPolicy.from_hf_config`（自动解析 `compressed-tensors`/`fp8`/`awq`/`gptq` 的 W4A4/W8A8/W4A16 与 `ignore`）+ `derive_layer_params()`（混合精度 MoE 自动分拆 `shared_ffn`，投机解码按批大小捕获 CUDA Graph 时使用 `graph_max_seqs`）与算子级流水线（`launch_overhead_op` → `elementwise_op` → `gemm_op` → `gqa_attention_op` / `linear_attn_op` → `grouped_moe_op` → `step_finish`）建立白盒模型。
-> 2. **可选算子级 Microbenchmark 标定（复用外部 CSV + 无感回退公式）**：当手头有真机（本地或远程 GPU/NPU）希望消除固定 MFU/MBU 误差时，可用 `build_bench_plan(arch, device, quant, parallel, hardware_id=..., backend=..., existing=store)` 自动去重提取该模型实际调用的单层算子标定计划并跳过已有缓存；本机直接 `run_microbench(plan, runner, save_dir="calib_store/")`（支持内置懒加载 `make_pytorch_runner()` 或任意自定义 SGLang/FlashInfer/Triton/CANN kernel 回调），远程真机可 `plan.save("plan.json")` 后在目标机运行 `python -m infragym.library.calibration run plan.json --out calib_store/`。标定库按 `<dir>/<hardware_id>/<op_kind>.csv` 存储并在 `derive_layer_params(..., calibration="calib_store/", hardware_id=..., backend=...)` 时严格按 `(hardware_id, backend, op_kind, 单层几何与精度签名)` 懒加载：命中的算子内联 `calib_points`（以校准 `Flow` 精确还原单流耗时、保留多流资源竞争并沿 Roofline 外推，同时在 `params["calibration_report"]` 中标出命中/回退清单及“实测快于标称 Roofline”告警），未命中的算子自动回退几何 Roofline 公式。编译出的 `Model JSON` 完全自包含，脱离 CSV 目录仍可精确离线重放。
+> 2. **可选算子级 Microbenchmark 标定（复用外部 CSV + 无感回退公式）**：当手头有真机（本地或远程 GPU/NPU）希望消除固定 MFU/MBU 误差时，可用 `build_bench_plan(arch, device, quant, parallel, hardware_id=..., backend=..., existing=store)` 自动去重提取该模型实际调用的单层算子标定计划并跳过已有缓存；本机直接 `run_microbench(plan, runner, save_dir="calib_store/")`（支持内置懒加载 `make_pytorch_runner()` 或任意自定义 SGLang/FlashInfer/Triton/CANN kernel 回调），远程真机可 `plan.save("plan.json")` 后在目标机运行 `python -m infrarig.library.calibration run plan.json --out calib_store/`。标定库按 `<dir>/<hardware_id>/<op_kind>.csv` 存储并在 `derive_layer_params(..., calibration="calib_store/", hardware_id=..., backend=...)` 时严格按 `(hardware_id, backend, op_kind, 单层几何与精度签名)` 懒加载：命中的算子内联 `calib_points`（以校准 `Flow` 精确还原单流耗时、保留多流资源竞争并沿 Roofline 外推，同时在 `params["calibration_report"]` 中标出命中/回退清单及“实测快于标称 Roofline”告警），未命中的算子自动回退几何 Roofline 公式。编译出的 `Model JSON` 完全自包含，脱离 CSV 目录仍可精确离线重放。
 > 3. **Roofline 理论上限对比**：传入 `EfficiencySpec.roofline()`（且不传 `calibration`）即可在同一工作区一键测算 100% 硬件 Roofline 理论上限；若存在独立 Draft `@subsystem`，建议同样用 `derive_layer_params(draft_arch, ..., efficiency=eff)` 或透传 `eff`，使目标与草稿同步切换。`curve_op@1` 仅作明确无需内部算子调优的经验查表代理。见 [hybrid_moe_serving.py](../examples/hybrid_moe_serving.py)。
 
 ```text
@@ -217,5 +217,5 @@ my_simulation/
 
 Agent 的默认操作边界是该独立工作区，不直接修改公共运行库。遇到标准组件无法表达的新运行时机制时，通过 `Workspace(extra=...)` 在工作区局部注册可信 `ComponentType`，避免污染公共注册表。需注意两类产物的重放边界：
 
-- **仅含标准组件的用户子图**：经 `Workspace.compile()` 完全展开为无代码 `Model` JSON，可脱离原工作区代码由 `infragym <model.json>` 在任意安装了同版本运行库的环境中独立重放。
+- **仅含标准组件的用户子图**：经 `Workspace.compile()` 完全展开为无代码 `Model` JSON，可脱离原工作区代码由 `infrarig <model.json>` 在任意安装了同版本运行库的环境中独立重放。
 - **包含工作区自定义行为的模型**：JSON 仅保存类型名、连线与参数，独立重放时还需随附对应的可信 Python 组件实现与版本信息。

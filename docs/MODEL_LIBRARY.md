@@ -1,32 +1,33 @@
 # 多尺度标准模型库与局部细化
 
-InfraGYM 采用 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 编译式装配** 的架构：运行库负责稳定组件行为、硬件资源组（`gpu`、`gpu_node`）、命名空间封装与契约检查；完整服务拓扑、专家放置、通信选路、负载条件和局部细化策略由使用者或 Agent 在独立 Python 工作区中自由编排。框架版本、硬件测量值和适用范围随具体实验或工作区保存，不写死在模型目录中。
+InfraRig 采用 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 编译式装配** 的架构：运行库负责稳定组件行为、异构硬件资源组（`device` / `node` / `gpu` / `gpu_node`）、命名空间封装与契约校验；完整服务拓扑、专家放置、通信选路、负载条件和局部细化策略由工程师或 Agent 在独立 Python 工作区中自由编排。框架版本、实测标定包与适用范围随具体实验或工作区管理，不硬编码进标准目录。
 
-`0.1.0.dev6`（及后续 P1/P2 提交）已将上述工作区模式、六族核心推理组件、按作用域统计与 Perfetto/拓扑/SVG 导出落地，详见[工作区指南](WORKSPACE.md)；此前 `0.1.0.dev5` 的双阶段串行模板与 [Strata 第二轮实验](M3_STRATA_OVERLAP.md)继续作为兼容基线保留。按[研究与开发路线](../ROADMAP.md#m3--多尺度标准模型库与跨尺度建模验证)，`M3.1` 与 `M3.3` 核心标准积木及工作区基准已齐备，后续推进 `M3.2` 两条单卡真实研究线回接与新 wheel 仓库外验收。
+组件编排、导出与标定调用方式见[工作区指南](WORKSPACE.md)，演进计划见[路线图](ROADMAP.md)。
 
 ## 先从用户工作区开始
 
-`0.1.0.dev6` 明确了标准模型库与用户工作区的职责边界（完整分工与可运行代码见[工作区指南](WORKSPACE.md#设计模式与职责边界)）：
+标准模型库与用户工作区的职责划分如下（完整分工与交互示意图见[工作区指南](WORKSPACE.md#设计模式与职责边界)）：
 
-- **标准模型库负责**：`infragym.library` 与分层包 `infragym.library.blocks` 中的版本化组件（算子、执行流、卡级调度与缓存、通信与集群控制、流量源）、异构硬件抽象（`DeviceSpec`、`GPU`、`NPU`、`TPU`、`NodeSpec`、`device`、`node`）、纯数据量化与架构推导（`DType`、`QuantPolicy`、`ModelArch`、`derive_layer_params`）、`Workspace` / `@subsystem` 编译装配、静态契约校验、`refine` / `expand` 局部展开以及统一 CLI 重放。
-- **用户工作区负责**：系统整体拓扑、卡数与硬件参数、专家放置与选路逻辑、`@subsystem` 局部接线、多粒度混合展开决策、负载与故障注入，以及通过 `Workspace(extra=...)` 隔离验证的新行为。
+- **标准模型库负责**：`infrarig.library` 与分层包 `infrarig.library.blocks` 中的版本化组件（算子、执行流、卡级调度与缓存、通信与集群控制、流量源）、异构硬件抽象（`DeviceSpec`、`GPU`、`NPU`、`TPU`、`NodeSpec`、`device`、`node`）、纯数据量化与架构推导（`DType`、`QuantPolicy`、`ModelArch`、`derive_layer_params`）、算子微基准标定库（`CalibrationStore`、`BenchPlan`、`build_bench_plan`、`run_microbench`）、`Workspace` / `@subsystem` 编译装配、静态契约校验、`refine` / `expand` 局部展开以及统一 CLI 重放。
+- **用户工作区负责**：系统整体拓扑、卡数与硬件参数、专家放置与选路逻辑、`@subsystem` 局部接线、多粒度混合展开决策、负载与故障注入，以及通过 `Workspace(extra=...)` 隔离验证的自定义运行时行为。
 
-运行 `python -m infragym.library` 查看当前已注册的 **46** 个组件契约、所属结构层级（`layer`）与详细参数说明（`param_specs`），运行 `python -m infragym.library --layer operator` 按层级检索，运行 `python -m infragym.library <block>`（例如 `python -m infragym.library grouped_moe_op@1` 或 `python -m infragym.library open_workload`）查询单个积木契约，运行 `python -m infragym.library --templates` 查看公共资源与构图模板（`device@1`、`node@1`、`gpu@1`、`gpu_node@1`、`paired_windows@1`）。可直接复制[独立算子流](../examples/operator_stream.py)、[多卡 MoE](../examples/moe_ep.py)、[异构硬件混合 MoE 服务](../examples/hybrid_moe_serving.py)、[连续组批](../examples/continuous_batching.py)、[闭环多轮混部](../examples/closed_loop_serving.py)、[分层缓存](../examples/tiered_kv_cache.py)、[MoE TBO](../examples/moe_tbo.py)或[PD 分离](../examples/pd_disagg.py)到仓库外空目录修改拓扑并运行。
+运行 `python -m infrarig.library` 查看当前已注册的 **46** 个组件契约、所属结构层级（`layer`）与详细参数说明（`param_specs`），运行 `python -m infrarig.library --layer operator` 按层级检索，运行 `python -m infrarig.library <block>`（例如 `python -m infrarig.library grouped_moe_op@1` 或 `python -m infrarig.library open_workload`）查询单个积木契约，运行 `python -m infrarig.library --templates` 查看公共资源与构图模板（`device@1`、`node@1`、`gpu@1`、`gpu_node@1`、`paired_windows@1`）。可直接复制[独立算子流](../examples/operator_stream.py)、[多卡 MoE](../examples/moe_ep.py)、[异构硬件混合 MoE 服务](../examples/hybrid_moe_serving.py)、[连续组批](../examples/continuous_batching.py)、[闭环多轮混部](../examples/closed_loop_serving.py)、[分层缓存](../examples/tiered_kv_cache.py)、[MoE TBO](../examples/moe_tbo.py)或[PD 分离](../examples/pd_disagg.py)到仓库外空目录修改拓扑并运行。
 
-当前已按 7 层结构尺度完成代码与目录统一，并交付**异构硬件抽象与第一性原理算子流水线**：
-- **异构硬件（亚卡资源级 / 卡级 / 节点级）**：[infragym/library/hardware](../infragym/library/hardware) 定义亚卡原语 `ComputeUnitSpec` / `MemoryTierSpec` / `DispatchSpec`、统一抽象基类 `DeviceSpec` 与 `NodeSpec`，内置 `GPU`（统一 `compute` 争用）、`NPU`（Cube + Vector 解耦）、`TPU`（MXU + VPU + 编译态低发射），支持单节点混部异构加速卡。
-- **去厂商化数据类型与架构推导**：[infragym/library/quant.py](../infragym/library/quant.py) 提供可扩展 `DType`（内置 `FP32` / `FP16` / `BF16` / `FP8` / `INT8` / `NVFP4("9/2")` / `MXFP4("17/4")` / `W4A16_G128("33/8")`）与作用域规则 `QuantPolicy` / `QuantRule`（含 `QuantPolicy.from_hf_config()` 自动解析 `compressed-tensors`/`modelopt`/`fp8`/`awq`/`gptq` 的 `quantization_config` 与 `ignore`）；[infragym/library/arch.py](../infragym/library/arch.py) 提供 `ModelArch.from_hf_config`（支持 `attn_output_gate` / `output_gate_type` 与滑窗/稀疏索引器几何）、`EfficiencySpec.roofline()` 与 `derive_layer_params()`（混合精度下自动拆分 `shared_ffn`），统一对接任意 `DeviceSpec`。
-- **分层算子与系统组件**：算子级 `gemm_op@1`、`gqa_attention_op@1`（支持 `kv_budget` 滑窗/Top-K 稀疏与 `kv_stride` 压缩索引器）、`linear_attn_op@1`（GDN/Mamba $O(1)$ 状态）、`grouped_moe_op@1`（Coupon Collector + 共享专家 + 路由倾斜）、`elementwise_op@1`、`attention_op@1`、`curve_op@1`、`roofline_op@1`、`expert_stage@1`、`expert_work@1`、`batch_join@1`、`step_finish@1`（资源角色统一为 `compute` / `memory`）；执行流级 `host_thread@1`、`request_ingress@1`（HTTP/Tokenizer/IPC 前端主机流）、`launch_overhead_op@1`（支持分离的 `prefill_fixed_host_ns` / `decode_fixed_host_ns`）；卡级 `continuous_batcher@1` / `serving_batcher@1` / `cached_serving_batcher@1` / `spec_serving_batcher@1`（独立 Draft + Target Verify 两阶段投机解码）、`state_pool_gate@1`（混合递归状态槽池准入与前缀检查点开关）及 `prefix_cache@1` / `tiered_cache@1`；通信级 `topk_router@1`、`barrier@1`、`p2p_link@1`、`rdma_path@1`、`rdma_compute_path@1`、`all_reduce@1`、`all_reduce_compute@1`、`kv_transfer@1`、`batch_transfer_op@1`（步级卸载/嵌入搬运，与 `tiered_cache` 共享物理链路争用）；集群控制 `rate_control@1`；可配置开环/闭环流量源 `open_workload@1`、`closed_loop_source@1`、`request_source@1`。两条单卡真实研究线向标准工作区的完整回接属于下一阶段 `M3.2` 验收项。
+标准化能力体系按 7 层结构尺度统一组织，支持**零实测先验推导 + 可选微基准标定 + Roofline 上限分析**：
+- **异构硬件（亚卡资源级 / 卡级 / 节点级）**：[infrarig/library/hardware](../infrarig/library/hardware) 定义亚卡原语 `ComputeUnitSpec` / `MemoryTierSpec` / `DispatchSpec`、统一抽象基类 `DeviceSpec` 与 `NodeSpec`，内置 `GPU`（统一 `compute` 争用）、`NPU`（Cube + Vector 解耦）、`TPU`（MXU + VPU + 编译态低发射），支持单节点混部异构加速卡。
+- **去厂商化数据类型与架构推导**：[infrarig/library/quant.py](../infrarig/library/quant.py) 提供可扩展 `DType`（内置 `FP32` / `FP16` / `BF16` / `FP8` / `INT8` / `NVFP4("9/2")` / `MXFP4("17/4")` / `W4A16_G128("33/8")`）与作用域规则 `QuantPolicy` / `QuantRule`（含 `QuantPolicy.from_hf_config()` 自动解析 `compressed-tensors` / `modelopt` / `fp8` / `awq` / `gptq` 的 `quantization_config` 与 `ignore`）；[infrarig/library/arch.py](../infrarig/library/arch.py) 提供 `ModelArch.from_hf_config`（支持 `attn_output_gate` / `output_gate_type` 与滑窗/稀疏索引器几何）、`EfficiencySpec.roofline()` 与 `derive_layer_params()`（混合精度下自动拆分 `shared_ffn`），统一对接任意 `DeviceSpec`。
+- **可复用算子微基准标定**：[infrarig/library/calibration.py](../infrarig/library/calibration.py) 提供 `CalibrationStore`、`BenchPlan`、`build_bench_plan()`、`run_microbench()`、`make_pytorch_runner()` 与 CLI（`python -m infrarig.library.calibration inspect|run`），支持命中 CSV 时生成校准 `Flow`、未命中自动回退几何 Roofline 公式。
+- **分层算子与系统组件**：算子级 `gemm_op@1`、`gqa_attention_op@1`（支持 `kv_budget` 滑窗/Top-K 稀疏与 `kv_stride` 压缩索引器）、`linear_attn_op@1`（GDN/Mamba $O(1)$ 状态）、`grouped_moe_op@1`（Coupon Collector + 共享专家 + 路由倾斜）、`elementwise_op@1`、`attention_op@1`、`curve_op@1`、`roofline_op@1`、`expert_stage@1`、`expert_work@1`、`batch_join@1`、`step_finish@1`（资源角色统一为 `compute` / `memory`）；执行流级 `host_thread@1`、`request_ingress@1`（HTTP/Tokenizer/IPC 前端主机流）、`launch_overhead_op@1`（支持分离的 `prefill_fixed_host_ns` / `decode_fixed_host_ns`）与流水线分段模板；卡级 `continuous_batcher@1` / `serving_batcher@1` / `cached_serving_batcher@1` / `spec_serving_batcher@1`（独立 Draft + Target Verify 两阶段投机解码）、`state_pool_gate@1`（混合递归状态槽池准入与前缀检查点开关）及 `prefix_cache@1` / `tiered_cache@1`、`admission@1` / `staging@1` / `compute@1`；通信级 `topk_router@1`、`barrier@1`、`p2p_link@1`、`rdma_path@1`、`rdma_compute_path@1`、`all_reduce@1`、`all_reduce_compute@1`、`kv_transfer@1`、`batch_transfer_op@1`（步级卸载/嵌入搬运，与 `tiered_cache` 共享物理链路争用）；集群控制 `rate_control@1`；可配置开环/闭环流量源 `open_workload@1`、`closed_loop_source@1`、`request_source@1`、`operator_source@1`、`cache_driver@1`、`comm_driver@1`。
 
-## 兼容的双阶段窗口示例
+## 局部细化与固定时长流水线示例
 
-在项目目录或安装了开发包的环境中运行 `python -m infragym.library`，输出 JSON 格式的版本化组件目录，列出输入输出、单位、资源角色、成本归属、可表达行为、所需参数和适用假设。`describe()` 和 `components()` 读取同一份[注册表](../infragym/library/catalog.py)。
+在项目目录或安装了开发包的环境中运行 `python -m infrarig.library`，输出 JSON 格式的版本化组件目录，列出输入输出、单位、资源角色、成本归属、可表达行为、所需参数和适用假设。`describe()` 和 `components()` 读取同一份[注册表](../infrarig/library/catalog.py)。
 
 下面的合成例子使用一个共享出口，第一段搬入数据，第二段计算期间发起下一次搬运。把第二段的 `3 ns` 计算移到主机提交之后，总工作量保持不变；第三次运行再展开段间发射间隙。
 
 ```python
-from infragym.analysis import summarize
-from infragym.library import components, paired_windows, refine
+from infrarig.analysis import summarize
+from infrarig.library import components, paired_windows, refine
 
 coarse = paired_windows(
     [[["load", 7, 8, 0], ["next", 9, 8, 6]]],
@@ -40,9 +41,9 @@ for model in (coarse, tail, burst):
     print(run.now, summarize(run.spans)["overlap_ns"])
 ```
 
-依次得到 `24 0`、`24 3`、`26 2`（单位 `ns`）。`model.save(path)` 生成标准 [M2 模型文档](../M2_COMPONENTS.md)，可通过 `Model.load(path).build(components()).run()` 重放，组合模板不依赖专用执行引擎。
+依次得到 `24 0`、`24 3`、`26 2`（单位 `ns`）。`model.save(path)` 生成标准 [Schema v1 模型文档](ARCHITECTURE_V01.md#11-模型-json-manifest-格式)，可通过 `Model.load(path).build(components()).run()` 重放，组合模板不依赖专用执行引擎。
 
-**历史基线的边界。** `0.1.0.dev5` 的七个组件以预计算时长的 `job@1` 为主，`overlap` 族每个实例只允许一笔在途工作。该模板保留用于对照。新工作区可以直接输入 token 数、专家分数或算子的 FLOP 与字节数。
+> **组件颗粒度区分**：`job@1` / `overlap` 固定时长模板（每个实例允许一笔在途工作）适合预取与发射窗口对齐研究；动态服务与算子归因模型可直接接收 token 数、专家路由分数、batch 形状与 FLOP/访存字节。
 
 ## 多尺度模型库的三个正交维度
 
@@ -94,24 +95,24 @@ for model in (coarse, tail, burst):
 | `cache_op@1` | 已实现 | `(op_id, action, key, units, bytes)` | 向 `prefix_cache@1` / `tiered_cache@1` 发送 `get` / `put` / `probe` / `pin` / `unpin` / `evict` 缓存操作 |
 | `cache_slice@1` | 已实现 | `(op_id, key, outcome, units, transferred_bytes, ref, version)` | 分层缓存返回的命中/回读/租约结果，`ref` 由仿真内核签发，杜绝提前读取未就绪块 |
 | `comm_op@1` | 已实现 | `(op_id, bytes)` | 向 `all_reduce@1`、`all_reduce_compute@1` 与 `kv_transfer@1` 提交字节级集合通信或点对点 KV 传输请求 |
-| `job@1` / `credit@1` / `handoff@1` / `consumed@1` | 已实现（基线兼容） | `(id, prepare_ns, bytes, compute_ns)` 等 | 保留用于有界暂存流水线及早期双阶段窗口对照模型 |
+| `job@1` / `credit@1` / `handoff@1` / `consumed@1` | 已实现 | `(id, prepare_ns, bytes, compute_ns)` 等 | 用于有界暂存流水线及双阶段异步窗口模型 |
 
 ## 标准组件族与多卡 MoE 组合基准
 
-`infragym/library` 按独立职责组织组件族与硬件资源模板，业务拓扑（如多节点 MoE、PD 分离）不再作为黑盒函数写死进运行库，而是由用户在工作区组合：
+`infrarig/library` 按独立职责组织组件族与硬件资源模板，业务拓扑（如多节点 MoE、PD 分离）不再作为黑盒函数写死进运行库，而是由用户在工作区组合：
 
 | 结构层级 (`layer`) | 代码子包（`components/` & `library/blocks/`） | 已交付组件与资源抽象（目录共 `46` 个组件） | 端口与物理资源绑定要点 |
 |---|---|---|---|
 | **1. 算子级** (`operator`) | `operators/` | `gemm_op@1`、`gqa_attention_op@1`（含 `kv_budget`/`kv_stride`）、`linear_attn_op@1`、`grouped_moe_op@1`、`elementwise_op@1`、`batch_join@1`、`step_finish@1`、`roofline_op@1`、`attention_op@1`、`curve_op@1`、`expert_stage@1`、`expert_work@1` | 统一绑定去厂商化 `compute`（`FLOP/ns`）与 `memory`（`B/ns`）；可串联/并联的算子采用 `work (batch@1) -> next (batch@1, fanout=True)` 透传，精度倍比 `precision_mult` 映射到同一物理计算引擎 |
-| **2. 线程与执行流级** (`execution`) | `execution/` | `request_ingress@1`（HTTP/分词/IPC 前端）、`launch_overhead_op@1`（Eager vs Device Graph + 分阶段主机固定开销）、`host_thread@1`；兼容基线 `fork_join@1`、`submit_tail@1`、`submit_burst@1`、`pair_sequence@1` | 基于 [StreamQueue](../infragym/components/execution/stream.py) 维护流内 FIFO、发射开销与共享主机周期争用 |
-| **3. 亚卡资源级** & **4. 卡级** (`device`) | `library/hardware/` + `device/` | 亚卡原语 `ComputeUnitSpec` / `MemoryTierSpec` / `DispatchSpec`；卡级 `DeviceSpec` ABC、`GPU`、`NPU`、`TPU`；运行积木 `continuous_batcher@1`、`serving_batcher@1`、`cached_serving_batcher@1`、`spec_serving_batcher@1`（两阶段 Draft + Target Verify）、`state_pool_gate@1`、`prefix_cache@1`、`tiered_cache@1`；基线 `admission@1`、`staging@1`、`compute@1` | 封装 [SlotCache](../infragym/components/device/cache.py) 与固定槽位状态池租约；`DevicePorts.compute(op_kind)` 按设备架构把算子路由至共享 `compute`（GPU）或解耦 `cube`/`vector`（NPU）、`mxu`/`vpu`（TPU） |
+| **2. 线程与执行流级** (`execution`) | `execution/` | `request_ingress@1`（HTTP/分词/IPC 前端）、`launch_overhead_op@1`（Eager vs Device Graph + 分阶段主机固定开销）、`host_thread@1`；`fork_join@1`、`submit_tail@1`、`submit_burst@1`、`pair_sequence@1` | 基于 [StreamQueue](../infrarig/components/execution/stream.py) 维护流内 FIFO、发射开销与共享主机周期争用 |
+| **3. 亚卡资源级** & **4. 卡级** (`device`) | `library/hardware/` + `device/` | 亚卡原语 `ComputeUnitSpec` / `MemoryTierSpec` / `DispatchSpec`；卡级 `DeviceSpec` ABC、`GPU`、`NPU`、`TPU`；运行积木 `continuous_batcher@1`、`serving_batcher@1`、`cached_serving_batcher@1`、`spec_serving_batcher@1`（两阶段 Draft + Target Verify）、`state_pool_gate@1`、`prefix_cache@1`、`tiered_cache@1`、`admission@1`、`staging@1`、`compute@1` | 封装 [SlotCache](../infrarig/components/device/cache.py) 与固定槽位状态池租约；`DevicePorts.compute(op_kind)` 按设备架构把算子路由至共享 `compute`（GPU）或解耦 `cube`/`vector`（NPU）、`mxu`/`vpu`（TPU） |
 | **5. 节点级** | `library/hardware/` | `NodeSpec` / `node@1`（支持同构与异构多卡混部）、`gpu_node@1` | 统一挂载节点内设备集合、机内互连 `local`、独立网卡方向 `tx`/`rx` 与主机 `host` |
 | **6. 通信与集合通信级** (`comm`) | `comm/` | `topk_router@1`、`barrier@1`、`loopback@1`、`p2p_link@1`、`rdma_path@1`、`rdma_compute_path@1`、`all_reduce@1`、`all_reduce_compute@1`、`kv_transfer@1`、`batch_transfer_op@1`（步级卸载搬运） | 支持 $\alpha$-$\beta$ 分段总线效率曲线、可选 `compute` 算力争用、`kv_pool` 租约背压以及步级 `batch@1` H2D/D2H 链路争用；业务拓扑留在用户工作区（见 [moe_ep.py](../examples/moe_ep.py)、[moe_tbo.py](../examples/moe_tbo.py)、[pd_disagg.py](../examples/pd_disagg.py)） |
 | **7. 网络与集群级** (`cluster`) | `cluster/` | `rate_control@1`（在途带宽降级/故障注入） | 后续扩展交换机、跨实例路由与延迟负载快照 |
 | **横切：流量源** (`workload`) | `workloads/` | `open_workload@1`、`closed_loop_source@1`、`request_source@1`、`operator_source@1`、`cache_driver@1`、`comm_driver@1` | 多源可同时接入 `serving_batcher@1` / `cached_serving_batcher@1` 的 `fanin` 入口并认领 `fanout` 回执 |
 | **纯数据建模与标定辅助** | `library/quant.py` + `library/arch.py` + `library/calibration.py` | `DType`、`QuantRule`、`QuantPolicy`（含 `from_hf_config`）、`EfficiencySpec`（含 `roofline()`）、`ParallelSpec`、`ModelArch`（含 `from_hf_config`）、`derive_layer_params()`、`CalibrationStore`、`BenchPlan`、`build_bench_plan()`、`run_microbench()`、`make_pytorch_runner()` | 不创建 `Workspace`、不写死拓扑；支持按硬件/后端/单层几何签名懒加载外部 CSV 标定库（命中生成校准 `Flow`，未命中自动回退几何 Roofline 公式） |
 
-### 常用复杂参数格式速查（完整说明见 `python -m infragym.library <block>`）
+### 常用复杂参数格式速查（完整说明见 `python -m infrarig.library <block>`）
 
 | 组件 | 参数 | 格式与边界语义 |
 |---|---|---|
@@ -125,9 +126,9 @@ for model in (coarse, tail, burst):
 | `curve_op@1` | `ref_compute_rate` / `*_points` | 经验查表代理：`[[x>=0, ns>=0], ...]`（`x` 严格递增、`ns` 非递减）；单步 `solo_ns = base_ns + interp(prefill) + interp(decode) + interp(total_kv)`。空表或 `x=0` 贡献 `0`；`0 < x <= x0` 从原点线性缩放（若 `x0==0` 返回 `y0`）；`x > x_last` 按末段斜率外推 |
 | `continuous_batcher@1` / `serving_batcher@1` / `cached_serving_batcher@1` | `policy` / `spec_draft_tokens` / `spec_accept_weights` | `policy` 支持 `'decode_first' \| 'prefill_first' \| 'fcfs'`；启用 `spec_draft_tokens=k>=1` 时每步向算子提交最多 `k+1` 个验证 token，并按 `spec_accept_weights`（长度 `k+1` 对应接受 `1..k+1` 个 token，空表为均匀）与 `seed` 确定性采样实际产出步长 |
 
-### 多卡 MoE 用户工作区与单卡研究线的统一映射
+### 多卡 MoE 与混合粒度组合示意图
 
-在 `0.1.0.dev6` 中，[examples/moe_ep.py](../examples/moe_ep.py) 已展示如何完全在用户工作区内导入标准组件，拼装 2 节点 × 2 卡（可零改动运行库切换为 3 节点 × 6 卡）的专家并行拓扑，并在同一张图中对 `GPU 2` 局部展开主机提交线程，其余卡保持粗粒度：
+[examples/moe_ep.py](../examples/moe_ep.py) 展示如何完全在用户工作区内导入标准组件，拼装多节点专家并行拓扑，并在同一张图中对选中的 `GPU 2` 局部展开主机提交线程，其余卡保持粗粒度：
 
 ```mermaid
 flowchart LR
@@ -150,10 +151,10 @@ flowchart LR
     G3 --> C
 ```
 
-核心积木已齐备，下一步（`M3.2`）将把两条单卡研究线按同一套工作区与标准组件回接（当前仍保留 `experiments/` 中的离线基线）：
+同一套标准组件同样可以直接组合单卡混合 MoE、分层缓存与长上下文服务流水线：
 
-- **Strata + Nemotron 单卡混合 MoE**：在工作区实例化单节点单卡资源组，用 `tiered_cache` 表达 Host DRAM 与 GPU 显存的专家驻留，路由层带本地驻留偏置，`p2p_link` 绑定主机固定页暂存与 PCIe `h2d` 链路，执行流表达按需搬运、预取提交与同层尾部 GEMM 的并行。
-- **SGLang + Qwen4 单卡长上下文服务**：在工作区实例化分块组批调度（`page_size=64`、`chunk_size=2048` 加上混合状态槽准入）、`tiered_cache`（GPU FP4 KV ↔ Host `HiCache` 回读链路）以及按算子后端参数化的 `operator` 组件（`Exact-V` 与 `FP4 PV`）。
+- **混合 MoE 与算子级归因**：用单卡 `device` 绑定算子管线（`launch_overhead_op` → `elementwise_op` → `gemm_op` → `gqa_attention_op` / `linear_attn_op` → `grouped_moe_op` → `step_finish`），搭配 `tiered_cache` 与 `batch_transfer_op` 表达主机—显存驻留、按需回读与计算重叠，见 [hybrid_moe_serving.py](../examples/hybrid_moe_serving.py)。
+- **长上下文服务与混合状态池**：在 `cached_serving_batcher` / `spec_serving_batcher` 上游串联 `request_ingress` 与 `state_pool_gate`，下接 `prefix_cache` / `tiered_cache` 与独立 Draft `@subsystem`，统一拆分前缀命中、主机回读、增量计算与投机验证开销。离线实验对照见 [experiments](../experiments)。
 
 ## 层级子系统、局部展开与运行工具
 
@@ -161,9 +162,9 @@ flowchart LR
 
 用户在自己的 Python 工作区用 `@subsystem` 封装可嵌套、可复用、带独立命名空间的局部子图（如 `exchange`、`submitted_expert`），调用 `w.add(name, ...)` 展开并显式连接端口与外部共享资源句柄。`Workspace.compile()` 执行静态契约校验并编译为普通 `Model` JSON 文档（嵌套节点展平为 `gpu2/device` 等稳定路径），无需额外执行引擎。
 
-### 2. 导出后局部替换（`refine` 与 `infragym.assembly.expand`）
+### 2. 导出后局部替换（`refine` 与 `infrarig.assembly.expand`）
 
-当需要对已有 `Model` JSON 做程序化局部细化（如将粗粒度 `expert_stage@1` 展开为 `expert_work@1 -> host_thread@1 -> roofline_op@1`）时，可使用 `refine`（按组件声明的同族变体或 `Expansion` 规则）或底层 `infragym.assembly.expand`（显式子图映射），并静态核对三项不变量：
+当需要对已有 `Model` JSON 做程序化局部细化（如将粗粒度 `expert_stage@1` 展开为 `expert_work@1 -> host_thread@1 -> roofline_op@1`）时，可使用 `refine`（按组件声明的同族变体或 `Expansion` 规则）或底层 `infrarig.assembly.expand`（显式子图映射），并静态核对三项不变量：
 
 1. **边界端口兼容**：映射覆盖全部旧端口，保持 `schema`、`unit`、对象池身份及扇出/汇合能力；`expand` 重写外部连接并保留链路延迟。运行中 `event.source` 为实际子节点名，依赖发送者名称的回调须另行验证。
 2. **物理资源身份一致**：原节点绑定的外部共享资源继续指向同一物理资源名；展开新增的内部资源（如 `host` 周期流、`hbm` 或暂存池）显式绑定到所属卡或节点，禁止隐式复制共享出口。
@@ -171,15 +172,15 @@ flowchart LR
 
 ### 3. 重放边界、统一 CLI、按作用域统计与观测导出
 
-- **纯标准图 vs 工作区自定义行为**：仅由标准目录组件编排出的用户子图，编译后的 JSON 不含任何代码，可由 `python -m infragym <model.json>`（或安装后的 `infragym` 命令）在任意隔离环境独立重放；通过 `Workspace(extra=...)` 注入的新 Python 运行时行为不污染公共注册表，重放时需随附对应的可信组件实现。
-- **按作用域统计忙碌与重叠**：[轨迹统计模块](../infragym/analysis/intervals.py)支持在 `Workspace(stages=..., overlap=...)` 中声明任意领域阶段名，并在 CLI 与报告中同时输出整图 `global` 并发指标与按设备/作用域分组的 `by_scope` 忙碌与重叠指标，避免多卡并发时将不同设备的传输与计算误算为单卡重叠。
-- **层次元数据与标准观测导出（L1）**：`Workspace.compile()` 在 `metadata.hierarchy` 保留 `@subsystem` 嵌套层级树与暴露端口；[Perfetto 导出](../infragym/analysis/trace_export.py)与[拓扑/SVG 导出](../infragym/analysis/topology_export.py)及 CLI 开关（`--export-trace`、`--export-mermaid`、`--export-dot`、`--export-svg`、`--collapse`）可直接产出 Perfetto Trace JSON、可折叠分层拓扑图与纯 SVG 泳道时间线。
+- **纯标准图 vs 工作区自定义行为**：仅由标准目录组件编排出的用户子图，编译后的 JSON 不含任何代码，可由 `python -m infrarig <model.json>`（或安装后的 `infrarig` 命令）在任意隔离环境独立重放；通过 `Workspace(extra=...)` 注入的新 Python 运行时行为不污染公共注册表，重放时需随附对应的可信组件实现。
+- **按作用域统计忙碌与重叠**：[轨迹统计模块](../infrarig/analysis/intervals.py)支持在 `Workspace(stages=..., overlap=...)` 中声明任意领域阶段名，并在 CLI 与报告中同时输出整图 `global` 并发指标与按设备/作用域分组的 `by_scope` 忙碌与重叠指标，避免多卡并发时将不同设备的传输与计算误算为单卡重叠。
+- **层次元数据与标准观测导出（L1）**：`Workspace.compile()` 在 `metadata.hierarchy` 保留 `@subsystem` 嵌套层级树与暴露端口；[Perfetto 导出](../infrarig/analysis/trace_export.py)与[拓扑/SVG 导出](../infrarig/analysis/topology_export.py)及 CLI 开关（`--export-trace`、`--export-mermaid`、`--export-dot`、`--export-svg`、`--collapse`）可直接产出 Perfetto Trace JSON、可折叠分层拓扑图与纯 SVG 泳道时间线。
 
 ## Agent 工作流程
 
 1. **明确问题与反例。** 指定候选方案、不可破坏的质量与资源条件、目标指标（吞吐、TTFT、TPOT、尾延迟或方案排序）以及可接受的决策损失。在拟合前切分校准、诊断与留出范围，保存粗粒度基线模型与结果摘要。
 2. **在独立工作区映射源码与拓扑。** 在 Agent 自己的工作区（单文件或按硬件、路由、通信、子系统拆分的多文件目录）中，将目标系统的设备、线程、执行流、同步屏障、缓存池和路由策略映射到标准组件。逐条区分源码允许的边、当前配置启用的边、实测轨迹证实的边和待检验的边，使用关联标识而非时间接近度核验因果依赖。
-3. **优先拼装标准组件与 `@subsystem`。** 用 `python -m infragym.library` 和 `--templates` 检索标准组件与硬件资源组，在工作区先以最简粒度拼出端到端可运行图，通过 `Workspace.compile()` 与 CLI 校验重放，确认共享链路、多卡算力和容量池的物理身份唯一后再填入校准或假设参数。
+3. **优先拼装标准组件与 `@subsystem`。** 用 `python -m infrarig.library` 和 `--templates` 检索标准组件与硬件资源组，在工作区先以最简粒度拼出端到端可运行图，通过 `Workspace.compile()` 与 CLI 校验重放，确认共享链路、多卡算力和容量池的物理身份唯一后再填入校准或假设参数。
 4. **在校准数据中按作用域定位最早分歧。** 结合 `by_scope` 报告逐设备对齐请求准入、缓存命中、分片路由、主机提交、设备执行区间与结果可见时刻。若真实系统出现了当前粒度在结构上无法产生的行为，优先检查对应组件的边界假设。
 5. **按决策敏感性局部展开。** 先评估某处缺失细节能否改变目标指标或推翻候选方案排序；能证明不影响决策的局部保留粗模型。确需细化时，在工作区用自定义 `@subsystem` 替换目标局部，或对已有 JSON 调用 `refine` / `expand`，核对替换前后工作量守恒、新增参数来源及仿真区间增长成本。
 6. **隔离局部扩展，保留竞争解释并独立评分。** 标准库缺少某项运行时机制时，先在工作区通过 `Workspace(extra=...)` 实现并验证，经两个系统或独立反例核实共性后再沉淀进运行库。锁定模型结构与参数后再计算留出集误差；若总误差很小但分项偏差互相抵消，继续标记未解耦的机制。对于缺乏目标集群实测的多卡/跨节点推演，显式区分已校准的局部模型与外推假设，输出导致推荐方案反转的边界条件与最小补测实验。

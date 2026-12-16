@@ -1,121 +1,220 @@
-# InfraGYM
+<div align="center">
 
-InfraGYM 面向推理系统的离散事件建模和调优研究。工程师或 Agent 可以用 Python 描述组件行为，内核统一处理共享资源、并发工作、取消和可见性。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo.svg">
+  <img src="docs/assets/logo.svg" alt="InfraRig" width="460">
+</picture>
 
-**v0.1 开发包 `0.1.0.dev6`（含分层模型库、异构硬件抽象、开环/闭环流量源与可视化导出），M3 进行中。** 先读[工作区指南](docs/WORKSPACE.md)。把[算子流](examples/operator_stream.py)、[多卡 MoE](examples/moe_ep.py)、[异构硬件混合 MoE](examples/hybrid_moe_serving.py)、[连续组批](examples/continuous_batching.py)、[闭环多轮混部](examples/closed_loop_serving.py)、[分层缓存](examples/tiered_kv_cache.py)、[MoE TBO](examples/moe_tbo.py)或[PD 分离](examples/pd_disagg.py)复制到自己的目录，从分层标准库导入组件与硬件抽象（`GPU` / `NPU` / `TPU` / `NodeSpec`、`DType` / `QuantPolicy`），直接在自己的 Python 文件里写选路、连接、开环/闭环流量与实验条件。`@subsystem` 可将局部接线封装为可复用的子图，编译产物保留层次元数据并支持导出 Perfetto Trace、Mermaid/DOT 拓扑与纯 SVG 时间线。
+<h3>面向大模型推理基础设施的离散事件仿真、瓶颈归因与调优实验场</h3>
+
+<p>
+  第一性原理算子建模 · 异构硬件抽象（GPU / NPU / TPU）· 微基准标定与 Roofline 回退 · 零代码导出重放
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/DES_Kernel-Exact_Rational-0EA5E9?style=flat-square" alt="Exact Rational DES Kernel">
+  <img src="https://img.shields.io/badge/Catalog-46_Blocks_%C2%B7_6_Layers-10B981?style=flat-square" alt="Catalog 46 Blocks">
+  <img src="https://img.shields.io/badge/Backends-Heap_%7C_SimPy-6366F1?style=flat-square" alt="Heap and SimPy Backends">
+  <img src="https://img.shields.io/badge/Exports-Perfetto_%7C_Mermaid_%7C_SVG-F59E0B?style=flat-square" alt="Trace and Topology Exports">
+</p>
+
+<p>
+  <a href="#quickstart">快速开始</a> ·
+  <a href="#why-infrarig">设计理念</a> ·
+  <a href="#layers">7 层模型库</a> ·
+  <a href="#calibration">算子建模与标定</a> ·
+  <a href="#examples">示例工作区</a> ·
+  <a href="#docs">文档导航</a>
+</p>
+
+</div>
+
+---
+
+**InfraRig** 是面向一线推理基础设施工程师与 AI Agent 的通用离散事件仿真（DES）与调优研究平台。在真正占用多卡或跨节点集群压测之前，只需用常规 Python 组合硬件规格、模型结构、调度器与通信链路，即可精确推演资源争用、缓存生命周期、负载突增、链路降级与多粒度瓶颈归因。
+
+<a id="why-infrarig"></a>
+## 🎯 为什么选择 InfraRig？
+
+传统的推理评估要么依赖昂贵的真机穷举试错，要么依赖静态固定延迟估算或黑盒拟合曲线，面对**并发争用、计算与传输重叠、分层缓存驱逐、多轮闭环回流、异构硬件切换**时极易给出相反的决策排序。
+
+| 能力维度 | 黑盒经验拟合 / 固定延迟估算 | InfraRig |
+|---|---|---|
+| **共享资源争用** | 将并发路径各自算作独占带宽或累加固定重叠 | 基于唯一物理资源身份与有理数流求解器动态重算进度 |
+| **执行边界与因果** | 将准备、排队、DMA 与消费揉成单段时长 | 显式区分 `Intent → Submission → Span → Visibility` 与租约生命周期 |
+| **未实测前预推演** | 必须先拿到端到端压测数据拟合经验曲线 | 从 `DeviceSpec` + HF `ModelArch` + `QuantPolicy` 直接推导逐算子流水线 |
+| **微基准与理论界** | 仅支持单一黑盒回放，缺乏分算子调优参照 | 支持按单层签名加载 CSV 微基准实测（`CalibrationStore`），未命中自动回退几何 Roofline；一键测算 `EfficiencySpec.roofline()` 理论上限 |
+| **系统拓扑自由度** | 把特定架构或框架规则写死进仿真引擎 | **标准库提供积木，用户工作区拥有拓扑**；用 `@subsystem` 自由混配粗细粒度并支持 `refine` / `expand` |
+| **可审计与可重放** | 仿真逻辑与脚本强耦合，难以跨环境核验 | 纯标准组件工作区可编译为零代码 Schema v1 JSON，跨 `Heap` / `SimPy` 后端逐比特等价重放 |
+
+<a id="quickstart"></a>
+## ⚡️ 快速开始
+
+### 1. 安装或零侵入运行
 
 ```powershell
-python -m examples.operator_stream
-python -m examples.moe_ep
-python -m examples.hybrid_moe_serving
-python -m examples.continuous_batching
-python -m examples.closed_loop_serving
-python -m examples.tiered_kv_cache
-python -m examples.moe_tbo
-python -m examples.pd_disagg
-python -m examples.moe_ep --case thread --save-model "$env:TEMP\my-ep.json"
-python -m infragym "$env:TEMP\my-ep.json" --export-trace "$env:TEMP\moe.perfetto.json" --export-mermaid "$env:TEMP\moe.mmd" --export-svg "$env:TEMP\moe.svg" --collapse dispatch --collapse combine
+# 方式 A：可编辑安装（推荐，含 pytest 与 SimPy 对照后端）
+python -m pip install -e ".[test]"
+
+# 方式 B：不修改当前环境，使用 uv 在隔离环境中直接运行示例
+uv run --no-project python -m examples.hybrid_moe_serving
 ```
 
-多卡示例使用合成硬件和负载，只包含一个专家并行层；异构混合 MoE 示例使用公开硬件规格与默认效率先验，属于实测前推演。Strata 和 SGLang 的实测研究在独立的 [experiments](experiments) 目录运行。详见[工程组织与扩展约定](docs/DEVELOPMENT.md)和[研究与开发路线](ROADMAP.md)。
+> 默认堆调度器仅依赖 **Python 3.11+ 标准库**，零第三方运行依赖；`SimPy` 仅作为可选等价验证后端按需安装。
 
-运行 `python -m infragym.library`（或 `python -m infragym.library --layer operator` / `python -m infragym.library grouped_moe_op@1`）查询[模型目录与组合模板](docs/MODEL_LIBRARY.md)。运行 `python -m experiments.strata.refine` 对照[Strata 预取窗口的三种粒度](docs/M3_STRATA_OVERLAP.md)，检查重叠时间、分项偏差和总耗时。该研究使用同一套公开组件，可导出 JSON 独立重放。
+### 2. 用 Python 搭建第一个仿真工作区
 
-运行 `python -m experiments` 可离线复核两条单卡研究线。见 [M3 首轮实验结果](docs/M3_BASELINES.md)，其中单列了校准范围、留出误差和模型未能解释的现象。
-
-参与开发请从[贡献指南](CONTRIBUTING.md)开始。人和 Agent 遵循同一份[协作行为准则](CODE_OF_CONDUCT.md)。[AGENTS.md](AGENTS.md) 提供仓库内的任务入口。
-
-## 运行第一个组件模型
-
-在根目录运行以下命令，使用同一份[合成负载](examples/staging.json)比较两种准入策略，再将共享资源子图替换为逐任务独占估计。
-
-```powershell
-python -m infragym examples/staging.json
-python -m infragym examples/staging.json --policy shortest_compute
-python -m examples.compare_granularity
-```
-
-在可同时准入两笔任务时，独占估计给出 FIFO 14 ms、最短计算优先 18 ms。显式建模共享链路和唯一计算引擎后，两项分别为 19 ms 和 18 ms，优选策略发生反转。[M2 组件指南与验收记录](M2_COMPONENTS.md)包含完整解释、保存与重放命令、接口契约和 Python 自定义策略示例。这些数字来自合成模型。
-
-## 运行测试和 M1 候选比较
-
-在项目根目录使用 Python 3.11 或更高版本。默认堆后端只依赖标准库。以下命令通过 uv 在临时环境中运行测试和候选比较，不改动全局 Python。
-
-```powershell
-uv run --no-project --with pytest --with simpy==4.1.2 python -m pytest -q
-uv run --no-project --with simpy==4.1.2 python -m review.m1_sweep
-```
-
-已有虚拟环境时，推荐先执行 `python -m pip install -e ".[test]"`（之后可在任意目录直接运行自己的工作区脚本 `python my_model.py`，也可用 `python -m pytest -q`；只装 pytest 会跳过 SimPy 相关项）。若未安装而直接在源码树子目录试跑脚本，请在仓库根目录使用 `python -m my_dir.my_model` 或设置 `PYTHONPATH=.`。仅需运行库时使用 `python -m pip install .`，需要第二种调度器时使用 `python -m pip install ".[simpy]"`。安装后可直接用 `infragym examples/staging.json`。装配 API 可从包顶层导入 `Model / ComponentType / Port / Binding`。
-
-## 最小模型
-
-两笔传输各 100 MB，共享 20 GB/s 的出口，第二笔晚到 2 ms。下面的计算用字节、纳秒和字节/ns。换成 `g.SimPyScheduler` 可复用同一份模型。
+在任意目录新建 `my_sim.py`（仅使用标准库积木即可编译保存为零代码 JSON）：
 
 ```python
-import infragym as g
+from infrarig.library import GPU, NodeSpec, Workspace, node, replay, subsystem
+from infrarig.library.blocks import host_thread, operator_source, roofline_op
 
-MS = MB = 1_000_000
 
-def transfer(state, event, view):
-    if isinstance(event, g.Message):
-        work = g.Flow(100 * MB, (("link", 1),))
-        return state, (g.Start(event.payload, work),)
-    if isinstance(event, g.Finished):
-        return (*state, (event.activity_id, view.now / MS)), ()
-    raise RuntimeError(event)
+@subsystem
+def gpu_worker(w, host, dev, *, cycles: int):
+    src = w.add("source", operator_source(), scope="driver")
+    cpu = w.add("thread", host_thread(host, cycles=cycles), scope="cpu")
+    op = w.add("compute", roofline_op(dev.compute("matmul"), dev.memory(), streams=2), scope="gpu0")
+    w.connect(src["send"], cpu["work"])
+    w.connect(cpu["submitted"], op["work"])
+    w.connect(op["done"], src["result"])
+    return src["arrive"]
 
-sim = g.Simulation(flows={"link": 20}, scheduler=g.HeapScheduler, trace=True)
-sim.component("sender", transfer, initial=(), flows=("link",))
-sim.send(0, "sender", "A")
-sim.send(2 * MS, "sender", "B")
-result = sim.run()
-assert result.reason == "Completed"
-assert result.states["sender"] == (("A", 8), ("B", 10))
-assert sim.progress[2 * MS]["A"] == (60 * MB, 10)
+
+w = Workspace(stages=["submit", "compute"], overlap=["submit", "compute"])
+n0 = w.add("node0", node(NodeSpec(devices=(GPU(compute=8, memory=100),), host=2, local=50, tx=10, rx=10)))
+
+entry = w.add("worker", gpu_worker(n0.host, n0.devices[0], cycles=4))
+w.send(0, entry, ["req_a", 32, 16])
+w.send(0, entry, ["req_b", 16, 8])
+
+model = w.compile()
+model.save("my_sim.json")
+report = replay(model)
+print("end_ns =", report["simulation_end_ns"], "overlap_ns =", report["global"]["overlap_ns"])
 ```
 
-到 2 ms 时，A 已发送 40 MB。随后两者各分得 10 GB/s，A 在 8 ms 完成，B 用恢复的 20 GB/s 再发送 2 ms。过期的 5 ms 和 12 ms 预测不会触发回调或延长运行。
+### 3. 命令行查询目录、独立重放与可视化导出
 
-## 接口导览
+```powershell
+# 查询 7 层标准目录与参数契约（共 46 个积木、5 个硬件/构图模板）
+python -m infrarig.library
+python -m infrarig.library --layer operator
+python -m infrarig.library grouped_moe_op@1
+python -m infrarig.library --templates
 
-| 入口 | 用法与边界 |
+# 独立重放 JSON 并导出 Perfetto Trace、可折叠分层拓扑与纯 SVG 泳道图
+python -m infrarig examples/moe_ep.json `
+  --export-trace "$env:TEMP\moe.perfetto.json" `
+  --export-mermaid "$env:TEMP\moe.mmd" `
+  --export-svg "$env:TEMP\moe.svg" `
+  --collapse dispatch --collapse combine
+```
+
+<a id="layers"></a>
+## 🧱 7 层标准模型库
+
+标准库按照推理系统的结构尺度统一分层，底层资源角色全部去厂商化（`compute` / `memory`），支持跨层级精确绑定同一物理硬件实例：
+
+| 结构层级 (`layer`) | 核心积木与抽象（目录共 **46** 个组件） | 负责刻画的物理机制与争用边界 |
+|---|---|---|
+| **1. 算子级** (`operator`) | `gemm_op@1`、`gqa_attention_op@1`（含 `kv_budget`/`kv_stride`）、`linear_attn_op@1`、`grouped_moe_op@1`、`elementwise_op@1`、`attention_op@1`、`roofline_op@1`、`curve_op@1`、`expert_stage@1`、`expert_work@1`、`batch_join@1`、`step_finish@1` | 运算量与必经访存字节、精度倍率 `precision_mult`、MoE 激活专家膨胀与倾斜、`calib_points` 微基准标定 `Flow` |
+| **2. 线程与执行流** (`execution`) | `request_ingress@1`（HTTP/分词/IPC 主机流，`max_worker_rate` 单核封顶）、`launch_overhead_op@1`（Eager vs Graph + 分相主机固定开销）、`host_thread@1`、`fork_join@1`、`submit_tail@1`、`submit_burst@1`、`pair_sequence@1` | 流内 FIFO 顺序、并发在途窗口、图捕获批上限（`graph_max_tokens` / `graph_max_seqs`）与主机提交偏序 |
+| **3. 亚卡与卡级** (`device`) | 硬件抽象 `DeviceSpec`（`GPU` 共享算力 / `NPU` Cube+Vector 解耦 / `TPU` MXU+VPU）；调度与缓存 `continuous_batcher@1`、`serving_batcher@1`、`cached_serving_batcher@1`、`spec_serving_batcher@1`（独立 Draft+Verify）、`state_pool_gate@1`、`prefix_cache@1`、`tiered_cache@1`、`admission@1`、`staging@1`、`compute@1` | 分页 KV 容量租约、前缀命中跳过与 L2 回读、递归状态池并发准入、投机验证吞吐与驱动降级 |
+| **4. 节点级** (`node@1` / `gpu_node@1`) | `NodeSpec`（支持同构及多架构异构设备混部）、`device@1`、`gpu@1` | 主机多核周期流 `host`、节点内高速互连 `local`、网卡发/收方向 `tx` / `rx` 物理边界 |
+| **5. 通信与集合** (`comm`) | `topk_router@1`、`barrier@1`、`loopback@1`、`p2p_link@1`、`rdma_path@1`、`rdma_compute_path@1`、`all_reduce@1`、`all_reduce_compute@1`、`kv_transfer@1`、`batch_transfer_op@1` | $\alpha$-$\beta$ 链路共享争用、通信内嵌归约算力与 GPU 算子争用（如 TBO 排名反转）、租约背压 |
+| **6. 网络与集群** (`cluster`) | `rate_control@1` | 运行中按精确时刻注入物理链路带宽降级或故障变化 |
+| **7. 横切流量源** (`workload`) | `open_workload@1`、`closed_loop_source@1`、`request_source@1`、`operator_source@1`、`cache_driver@1`、`comm_driver@1` | 恒定/泊松/潮汐突发开环流量，以及带 `think_jitter_ns`、上下文累计截断与按会话超时统计的闭环多轮会话 |
+
+<a id="calibration"></a>
+## 🔬 第一性原理建模、微基准标定与 Roofline 对照
+
+面对新硬件或新模型结构，InfraRig 推荐遵循**零实测先验推导 → 增量算子标定 → 理论上限对照**的三步工作流：
+
+1. **零实测先验推导**：直接解析 HuggingFace 配置与设备规格生成各算子级参数，自动拆分混合精度层（如 `shared_ffn`）：
+   ```python
+   arch = ModelArch.from_hf_config(hf_cfg)
+   quant = QuantPolicy.from_hf_config(hf_cfg)
+   params = derive_layer_params(arch, device_spec, quant, ParallelSpec(tp=1, ep=1), EfficiencySpec())
+   ```
+2. **可选算子微基准 CSV 标定（自动回退几何 Roofline）**：用 `build_bench_plan()` 去重生成算子测量计划并跳过已有记录，本机或远程设备执行 `run_microbench()` / `python -m infrarig.library.calibration run` 保存 CSV；`derive_layer_params(..., calibration="calib_store/")` 按 `(hardware_id, backend, op_kind, 单层签名)` 精确内联校准 `Flow`，保留并发资源争用且未命中项自动回退几何公式。
+3. **100% Roofline 理论上界对照**：传入 `EfficiencySpec.roofline()` 即可在同一工作区一键评估优化空间的上限收益。
+
+运行 [examples/hybrid_moe_serving.py](examples/hybrid_moe_serving.py)（基于公开规格与默认效率先验对 40 层 GDN+GQA+256 专家混合模型做**实测前多设备推演**，非特定主机实测值）：
+
+```text
+First-principles prediction across heterogeneous devices (prompt=4096, new_tokens=32)
+scenario           weights_GB    TTFT_ms    TPOT_ms       top_bottleneck
+gpu_nvfp4_graph         18.19      91.65      1.634    grouped_moe (44%)
+gpu_nvfp4_eager         18.19      91.65      2.842    grouped_moe (35%)
+gpu_chunk512            18.19     188.69      1.634    grouped_moe (63%)
+gpu_nvfp4_spec          18.19      91.65      1.042    grouped_moe (54%)
+gpu_spec_skew           18.19      72.06      0.726    grouped_moe (40%)
+npu_w8a8_graph          31.89     111.41      2.785    grouped_moe (50%)
+tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
+```
+
+<a id="examples"></a>
+## 📂 可运行示例工作区
+
+每个示例均可复制到仓库外独立目录下直接运行并修改硬件配置、路由放置与接线策略：
+
+| 示例工作区 | 演示场景 | 运行命令 |
+|---|---|---|
+| [hybrid_moe_serving.py](examples/hybrid_moe_serving.py) | 混合 GDN+GQA+MoE 跨 GPU/NPU/TPU 算子归因、图捕获与投机解码对比 | `python -m examples.hybrid_moe_serving` |
+| [closed_loop_serving.py](examples/closed_loop_serving.py) | 闭环多轮 Agent 与开环突发混部、`prefix_cache` 与投机接受长度仿真 | `python -m examples.closed_loop_serving` |
+| [continuous_batching.py](examples/continuous_batching.py) | 分块/非分块 Prefill、显存不足抢占与 `curve_op` 对比 | `python -m examples.continuous_batching` |
+| [tiered_kv_cache.py](examples/tiered_kv_cache.py) | GPU/Host 两级缓存 `write_through` / `write_back` 驱逐与并发回读 | `python -m examples.tiered_kv_cache` |
+| [moe_ep.py](examples/moe_ep.py) | 多节点专家并行（EP）、热点路由倾斜、链路降级与局部子系统展开 | `python -m examples.moe_ep` |
+| [moe_tbo.py](examples/moe_tbo.py) | 双微批计算—通信重叠（TBO）在 SM 争用下的正反转排名分析 | `python -m examples.moe_tbo` |
+| [pd_disagg.py](examples/pd_disagg.py) | 混部 vs PD 分离及跨节点 KV 传输链路降级延迟对比 | `python -m examples.pd_disagg` |
+| [operator_stream.py](examples/operator_stream.py) | 最小主机提交线程 + 多流 Roofline 算子争用模型 | `python -m examples.operator_stream` |
+| [compare_granularity.py](examples/compare_granularity.py) | [staging.json](examples/staging.json) 独占近似 vs 共享资源争用策略反转对照 | `python -m examples.compare_granularity` |
+
+此外，离线实验切片与核验研究入口位于 [experiments](experiments)（执行 `python -m experiments` 可脱离 GPU 离线复核）。
+
+## 📦 仓库结构
+
+```text
+InfraRig/
+├── infrarig/
+│   ├── core/          # 纯标准库内核：虚拟时钟、有理数流求解、容量租约、可见性、调度器
+│   ├── components/    # 分层状态机与回调（operators / execution / device / comm / workloads）
+│   ├── assembly/      # 端口契约校验、Model JSON Manifest 解析、@subsystem 展开与 expand
+│   ├── analysis/      # 只读区间/作用域统计，Perfetto JSON / Mermaid / DOT / SVG 导出
+│   ├── library/       # 异构 DeviceSpec、DType/QuantPolicy、ModelArch、CalibrationStore、Workspace 与 46 积木目录
+│   └── pipeline/      # 内置有界暂存模型重放与策略替换
+├── docs/              # 项目原理、核心契约、模型库规范、工作区指南与开发规范
+├── examples/          # 独立可复制的 Python 工作区示例与 JSON 模型
+├── experiments/       # 独立离线实验切片与研究核验包（不随运行库打包）
+├── tests/             # 单元测试、C1–C9 反例回归、依赖边界与研究切片测试
+└── AGENTS.md          # 面向工程协作者与 Coding Agent 的仓库入口指引
+```
+
+<a id="docs"></a>
+## 📚 文档导航
+
+| 文档 | 内容说明 |
 |---|---|
-| [Simulation](infragym/core/kernel.py) | 每次实验新建实例。`component` 注册回调、初态和可见的 `pools / flows / sources`，`controls` 授予速率变更权。`connect` 连接端口。`send / control / observe` 在运行前登记外部输入、控制与快照 |
-| [组件事件](infragym/core/events.py) | 回调返回新私有状态和有序意图元组。时间、容量供给和工作量用整数或 `Fraction`。消息载荷可用标量、`ObjectRef` 和它们组成的元组 |
-| [容量与租约](infragym/core/capacity.py) | 用全局唯一的 `(请求名, 尝试号)` 申请资源。收到 `Granted` 才能使用租约。释放使用权和退还对象分别调用 `Release`、`Retire` |
-| [视图和可见性](infragym/core/visibility.py) | `view` 只在回调内有效。`view.read` 未声明来源时抛错，有权限但缺少报告时返回 `None`。`query` 只查询，`Await` 登记等待。端口传递对象引用不会自动授予访问权 |
-| [速率求解](infragym/core/rates.py) | 用 `solver=` 替换策略。只有显式声明 `component_local=True` 的策略可按连通分量求解。参考策略按活动速率与权重之比公平分配 |
-| [调度器](infragym/core/schedulers.py) | 传入无参构造器。默认 `HeapScheduler`。两种队列共用内核、仲裁和速率求解逻辑 |
-| 运行产物 | `result` 保留终态、回执与输入顺序、资源归属、完成区间、可见版本和终止原因。`trace=True` 另记 `sim.trace` 和 `sim.progress`。停滞时检查 `waiting` 和容量等待环 `wait_cycle`，零时循环时检查最近的交付序列 |
+| [工作区指南](docs/WORKSPACE.md) | 职责边界、`@subsystem` 封装、混合粒度、开/闭环流量配置与导出命令行手册 |
+| [模型库规范](docs/MODEL_LIBRARY.md) | 7 层标准组件、领域端口契约、算子参数语义与局部细化不变量 |
+| [核心契约](docs/ARCHITECTURE_V01.md) | 五阶段微步调度、租约与原地覆写规则、Schema v1 JSON 规范、C1–C9 最小反例 |
+| [项目原理](docs/INFERENCE_SIMULATION_PRINCIPLES.md) | 通用推理仿真理论框架、置信度与停止判据、跨架构迁移原理及参考文献 |
+| [工程组织](docs/DEVELOPMENT.md) | 目录职责、依赖方向约束、新增离线研究规范与验证/构建命令 |
+| [路线图](docs/ROADMAP.md) | 当前能力基线、版本演进规划与 L1/L2/L3 可视化工作台路线 |
+| [贡献指南](docs/CONTRIBUTING.md) · [行为准则](docs/CODE_OF_CONDUCT.md) | 验证标准、实测与预测区分要求、Git 提交流程与协作规范 |
 
-[核心契约](ARCHITECTURE_V01.md)规定了语义次序。[反例测试](tests/integration/test_minimal_counterexamples.py)给出更完整的组件写法。C2 展示部分预留，C3 展示在途退役，C8 展示写入、可见和等待的区别。[扩展用例](tests/core/test_kernel.py)还演示了跨端口交接对象后等待、借用、读取的完整过程。
+## 🧪 测试与开发验证
 
-## M1 验收记录
+```powershell
+# 运行全量测试套件（含 SimPy 对照后端与不装 SimPy 时的纯标准库回归）
+uv run --offline --no-project --with pytest --with simpy==4.1.2 python -m pytest -q
+uv run --offline --no-project --with pytest python -m pytest -q
 
-2026-12-14，在 Windows、CPython 3.12.4、pytest 9.0.3、SimPy 4.1.2 环境运行完整套件，**100 项通过，无跳过**。数量含参数化变体与单元测试。验收以以下可观察行为为准。
-
-- [C1–C9](tests/integration/test_minimal_counterexamples.py)中的每个场景先用全局求解、逐微步重算、关闭详细轨迹的标准库堆生成基准，再与局部重算、同刻合并求解的两种调度器及其开关轨迹结果做结构化相等比较。手算断言独立检查胜者、代次、速率、时刻、可见性和决策。额外的 C9 用三个固定种子混合申请、取消、流量争用和延迟快照。
-- [容量测试](tests/core/test_capacity.py)与[内核测试](tests/core/test_kernel.py)覆盖授权撤销、在途租约、重复完成、单槽覆盖后旧版失效、同批发布与释放、停滞和零时循环。合并求解的对照模型在同刻分两轮启动两个活动，求解由两次降为一次，完成时刻均为 10 ns。
-- [速率测试](tests/core/test_rates.py)包括 175 步固定种子的动态差分，比较每步速率、剩余量和有效定时器。局部与全局共用有理数注水算法。该差分主要检验分量划分和失效处理，公平公式另由手算案例检验。
-- [调度器测试](tests/core/test_schedulers.py)覆盖队首重排、分数时间与拒绝回到过去。SimPy 适配器在独立环境中将 `(rank, seq)` 映射到优先级。公开的 `peek()` 只有物理时刻，因此完整键的读取依赖 4.1.2 的内部队列格式。升级时重跑本套测试。
-
-### 一轮候选比较
-
-[合成实验](review/m1_sweep.py)用 48 笔各 100 MB 的请求，每 2 ms 到达一笔，共享 20 GB/s 出口。每三笔中有一笔还使用同一个 4 GB/s 的慢接收端。比较四种同时在途上限，按平均请求延迟排序，平局再比较全部完成的时刻。
-
-| 在途上限 | 平均延迟（模拟 ms） | 全部完成（模拟 ms） |
-|---:|---:|---:|
-| 8 | 141.858 | 400 |
-| 4 | 153.382 | 400 |
-| 2 | 161.292 | 400 |
-| 1 | 245.500 | 560 |
-
-两种后端的四组精确结果和排序相同。预热后交替运行 9 轮，每轮包含四次建模、仿真和排序。标准库堆墙钟中位数 **61.20 ms**，范围 59.94–62.00 ms。SimPy 中位数 **64.30 ms**，范围 62.29–67.22 ms。这是本机一次短实验。默认使用标准库堆以减少依赖，保留 SimPy 用于对照。上述时间不能推断真实服务延迟、集群吞吐或大规模搜索的加速收益。
-
-### 复用与限制
-
-- 本轮对 SimGrid 做了文档层面的复用评估，未安装或执行该后端。[LMM 模型](https://simgrid.org/doc/latest/Models.html#lmm-based-models)的线性约束、活动剩余量与最近完成事件适合作对照。[官方求解器说明](https://simgrid.org/doc/latest/Configuring_SimGrid.html#solver)区分 `maxmin`、`fairbottleneck` 和 `bmf`。若接入，先在 C5、C6 和异构系数案例中对齐工作单位、权重和网络附加开销，分别验证速率与完成顺序。
-- 模型回调和求解器是受信任的 Python 代码。组件须显式声明实际使用的租约、单位、归一化权重和依赖。M1 未实现不可信代码隔离、完整静态装配检查或自动推断隐式访问。
-- M1 保留完整运行摘要，时刻推进会结算全部活跃流，局部求解只缩小需要重新分配速率的范围。发布与等待目前按集合扫描。进一步优化应以代表性模型实测为依据。
-- 单对象只表示一版物理内容。所有权移交、写租约原子降级、设备队列和可复用状态池待具体组件需求验证。M1 未引入框架专属语义，也未用真实推理任务检验预测精度。
+# 代码静态检查与格式化校验
+uv run --offline --no-project --with ruff ruff check infrarig experiments examples review tests
+uv run --offline --no-project --with ruff ruff format --check infrarig experiments examples tests
+```
