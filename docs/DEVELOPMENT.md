@@ -7,11 +7,11 @@
 | 路径 | 放在这里 | 约束 |
 |---|---|---|
 | [infragym/core](../infragym/core) | 时间、事件、授权、可见性、求解器、调度器 | 仅依赖标准库、同层模块及按需加载的 SimPy。内核不了解实验、推理框架和数据文件 |
-| [infragym/components](../infragym/components) | 可跨模型复用的回调、FIFO 流和槽位索引 | 通过 Effect 请求共享状态变化。组件私有状态不重复核算内核容量 |
+| [infragym/components](../infragym/components) | 按结构尺度分层的可复用回调与状态机：`operators/`（算子级）、`execution/`（线程与执行流级）、`device/`（卡级调度与缓存）、`comm/`（通信与集合通信级）、`workloads/`（可配置流量源） | 通过 Effect 请求共享状态变化；资源角色去厂商化（`compute`/`memory`）；不反向导入 `infragym.library` |
 | [infragym/assembly](../infragym/assembly) | 类型与绑定契约、静态校验、从 JSON 构造运行实例 | `contracts.py` 定义数据契约，`validation.py` 产生装配计划，`model.py` 负责模型快照和实例化。校验通过后才调用组件工厂 |
 | [infragym/analysis](../infragym/analysis) | 只读区间归并、轨迹统计与面向人的标准导出（Perfetto Trace JSON、分层 Mermaid/DOT 拓扑与纯 SVG 泳道） | 不读取目标框架的原始文件，不改变调度，不反向导入 `infragym.library` |
 | [infragym/pipeline](../infragym/pipeline) | 内置有界暂存模型的工厂注册、替换策略与重放 | `registry.py` 组装组件，`runner.py` 负责该模型的运行与报告。通用装配不依赖这个具体模型 |
-| [infragym/library](../infragym/library) | [模型目录、资源模板、工作区与局部替换](WORKSPACE.md) | 提供稳定的构图接口、可独立检验的行为和资源组。业务拓扑、连接选择、实验策略和目标系统的测量值留在用户文件。下层模块不反向导入目录 |
+| [infragym/library](../infragym/library) | [模型目录、异构硬件抽象（`hardware/`）、量化与架构推导（`quant.py`/`arch.py`）、分层构块（`blocks/`）、工作区与局部替换](WORKSPACE.md) | 提供稳定的构图接口、可扩展的 `DeviceSpec`/`NodeSpec` 与按层级索引的目录。业务拓扑、连接选择、实验策略和目标系统的测量值留在用户文件。下层模块不反向导入目录 |
 | [experiments](../experiments) | 特定系统的离线研究、采样口径、代价假设、实测切片和留出验证 | 只通过库的公共接口调用仿真功能。原始大文件留在来源仓库 |
 | [examples](../examples) 和 [review](../review) | 可复制的最小示例、早期性能探针和对照工作量 | 不作为运行库的隐式依赖 |
 | [tests](../tests) | 各层单元测试、跨层验收、实测切片一致性 | `integration/` 验证公共行为，`research/` 只使用小型样本或合成数据。分层检查见 [test_boundaries.py](../tests/test_boundaries.py) |

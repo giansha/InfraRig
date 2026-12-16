@@ -1,6 +1,6 @@
 # 在自己的 Python 工作区搭模型
 
-**开发版 0.1.0.dev6（含 P1 标准积木、P2 导出与可配置开环/闭环流量源）。** 先从[算子流](../examples/operator_stream.py)、[四卡 MoE](../examples/moe_ep.py)、[连续组批](../examples/continuous_batching.py)、[闭环多轮混部](../examples/closed_loop_serving.py)、[分层缓存](../examples/tiered_kv_cache.py)、[MoE TBO](../examples/moe_tbo.py)或[PD 分离](../examples/pd_disagg.py)复制一份 Python 文件。每份文件都只依赖已安装的 InfraGYM 和标准库，搬到空目录也能运行。文件较长时，把选路、硬件描述、负载等函数放进同目录的其他模块，由自己的入口导入。
+**开发版 0.1.0.dev6（含 7 层标准模型库、异构硬件抽象、可视化导出与可配置开环/闭环流量源）。** 先从[算子流](../examples/operator_stream.py)、[四卡 MoE](../examples/moe_ep.py)、[异构硬件混合 MoE](../examples/hybrid_moe_serving.py)、[连续组批](../examples/continuous_batching.py)、[闭环多轮混部](../examples/closed_loop_serving.py)、[分层缓存](../examples/tiered_kv_cache.py)、[MoE TBO](../examples/moe_tbo.py)或[PD 分离](../examples/pd_disagg.py)复制一份 Python 文件。每份文件都只依赖已安装的 InfraGYM 和标准库，搬到空目录也能运行。文件较长时，把选路、硬件描述、负载等函数放进同目录的其他模块，由自己的入口导入。
 
 > **运行前提**：
 > - **推荐方式（任意目录直接 `python my_model.py`）**：先在仓库根目录以可编辑模式安装 `python -m pip install -e .`（或安装 `dist/` 中的 wheel）。
@@ -12,10 +12,10 @@ InfraGYM 采用 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 
 
 ```mermaid
 flowchart TB
-    subgraph LIB["InfraGYM 标准模型库"]
+    subgraph LIB["InfraGYM 分层标准模型库"]
         A["算子与 Roofline"]
-        B["主机线程与设备流"]
-        C["GPU 与节点资源"]
+        B["主机线程与执行流"]
+        C["异构硬件与节点资源"]
         D["Top-K 路由"]
         E["链路与通信"]
         F["屏障与控制"]
@@ -38,7 +38,7 @@ flowchart TB
 
 | 建模要素 | 标准模型库负责 | 用户工作区负责 |
 |---|---|---|
-| GPU | 算力、带宽资源及竞争语义 | GPU 型号、数量、效率参数 |
+| 硬件与节点 | 亚卡原语、`DeviceSpec`（`GPU` / `NPU` / `TPU`）与 `NodeSpec` 的物理争用语义 | 设备型号、精度峰值表、卡数、混部配置与效率参数 |
 | 算子 | Roofline 求解、工作量执行 | 算子形状、工作量与执行顺序 |
 | 线程 | FIFO、排队、并发执行 | 线程数量、任务分配、同步关系 |
 | 路由 | Top-K 选择与分片机制 | 专家放置、路由偏好、输入分数 |
@@ -52,7 +52,7 @@ flowchart TB
 |---|---|---|
 | 改本次研究的条件 | 自己的 Python 文件 | `build()` 选择卡数、专家放置、Top-K、负载、有效带宽、降级时间 |
 | 改系统结构或策略 | 工作区函数和 `@subsystem` | `path()` 选择路径，`exchange()` 连接屏障，`submitted_expert()` 只在选中的 rank 展开主机线程 |
-| 复用已经定义的行为 | 从 [blocks](../infragym/library/blocks.py) 导入 | 资源争用、FIFO、按 token 选专家、回执检查、带宽控制 |
+| 复用已经定义的行为 | 从 [infragym/library/blocks](../infragym/library/blocks)（或其分层子模块 `operators`/`execution`/`device`/`comm`/`cluster`/`workloads`）导入 | 资源争用、FIFO、算子流水线、路由、回执检查、带宽控制 |
 | 定义新行为 | 在工作区实现 `ComponentType` 并显式传给 `Workspace(extra=...)` | 自定义调度器、路由或缓存策略，和其他工作区隔离 |
 | 运行或交接 | 工作区保留 Python 源码，另存 JSON 作为确定的运行输入 | 仅含标准组件的图可交给安装相同版本的同事直接重放 |
 
@@ -68,29 +68,29 @@ from infragym.library.blocks import host_thread, operator_source, roofline_op
 
 
 @subsystem
-def worker(w, host, sm, memory):
+def worker(w, host, compute, memory):
     source = w.add("input", operator_source())
     thread = w.add("thread", host_thread(host, cycles=2), scope="cpu")
-    gpu = w.add("op", roofline_op(sm, memory), scope="gpu")
+    dev = w.add("op", roofline_op(compute, memory), scope="dev0")
     w.connect(source["send"], thread["work"])
-    w.connect(thread["submitted"], gpu["work"])
-    w.connect(gpu["done"], source["result"])
+    w.connect(thread["submitted"], dev["work"])
+    w.connect(dev["done"], source["result"])
     return source["arrive"]
 
 
 w = Workspace(stages=["submit", "compute"], overlap=["submit", "compute"])
 cpu = w.flow("cpu", "cycle/ns", 2)
-sm = w.flow("sm", "FLOP/ns", 2)
+compute = w.flow("compute", "FLOP/ns", 2)
 memory = w.flow("memory", "B/ns", 10)
 for name in ("left", "right"):
-    arrival = w.add(name, worker(cpu, sm, memory))
+    arrival = w.add(name, worker(cpu, compute, memory))
     w.send(0, arrival, [name, 6, 2])
 
 print(w.run()["simulation_end_ns"])
 w.compile().save("my_model.json")
 ```
 
-两个线程合计 4 个周期，共享 2 cycle/ns 的主机资源。随后两笔计算合计 12 FLOP，共享 2 FLOP/ns 的设备，输出为 8 ns。要比较独立 GPU，只需在循环内为每个实例分别创建 SM、HBM 句柄并修改统计作用域。改变名称或作用域本身不会改变物理争用。
+两个线程合计 4 个周期，共享 2 cycle/ns 的主机资源。随后两笔计算合计 12 FLOP，共享 2 FLOP/ns 的设备，输出为 8 ns。要比较独立加速卡，只需在循环内为每个实例分别挂载 `device(spec)`（或创建独立 `compute`/`memory` 句柄）并修改统计作用域。改变名称或作用域本身不会改变物理争用。
 
 - `w.add("name", block, scope=...)` 挂载一个实例。挂载两次会生成不同状态，传入同一个资源句柄才共享物理容量。嵌套名称在导出时展开成 `left/op` 等稳定路径。
 - `scope` 用于观测分组，`cost_scope` 用于成本核对。两个独立算子在同一设备上运行时可以共享观测范围，同时保留独立计费范围。
@@ -105,10 +105,12 @@ w.compile().save("my_model.json")
 
 ```powershell
 python -m infragym.library
-python -m infragym.library curve_op@1
+python -m infragym.library --layer operator
+python -m infragym.library grouped_moe_op@1
 python -m infragym.library --templates
 python -m examples.operator_stream
 python -m examples.moe_ep
+python -m examples.hybrid_moe_serving
 python -m examples.continuous_batching
 python -m examples.closed_loop_serving
 python -m examples.tiered_kv_cache
@@ -190,7 +192,9 @@ CLI 的 `actor_reports.router.batches` 展示每批耗时、逐专家分配、�
 
 ## 独立工作区组织与 Agent 边界
 
-简单任务可以全部写在一个 Python 文件里（如 [operator_stream.py](../examples/operator_stream.py) 或 [moe_ep.py](../examples/moe_ep.py)）。面对复杂系统或由 Agent 持续迭代建模时，建议采用独立工作区目录：
+简单任务可以全部写在一个 Python 文件里（如 [operator_stream.py](../examples/operator_stream.py)、[moe_ep.py](../examples/moe_ep.py) 或异构硬件混合 MoE 示例 [hybrid_moe_serving.py](../examples/hybrid_moe_serving.py)）。面对复杂系统或由 Agent 持续迭代建模时，建议采用独立工作区目录：
+
+> **第一性原理分层建模推荐路径**：在缺乏逐算子真机 profiling 时，优先结合异构设备抽象（`DeviceSpec`：`GPU` / `NPU` / `TPU`）、`ModelArch.from_hf_config` + `DType` / `QuantPolicy` + `derive_layer_params()` 与算子级流水线（`launch_overhead_op` → `elementwise_op` → `gemm_op` → `gqa_attention_op` / `linear_attn_op` → `grouped_moe_op` → `step_finish`）在工作区先建立可逐算子归因、可做跨设备与量化/分块/Graph/投机解码 What-If 的模型；`curve_op@1` 仅作明确无需内部算子调优的经验查表代理。见 [hybrid_moe_serving.py](../examples/hybrid_moe_serving.py)。
 
 ```text
 my_simulation/

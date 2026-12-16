@@ -39,9 +39,9 @@ flowchart LR
 
 | 类型 | 组件的承诺 | 实现 |
 |---|---|---|
-| `admission@1` | 同一微步的输入先汇集，再从等待队列选择任务。发出任务即占用名额，收到对应 `credit` 才归还 | [admission.py](infragym/components/admission.py) |
-| `staging@1` | 取得槽位后开始准备，随后在共享链路传输。发起传输时告知消费者对象身份，传输完成后释放写租约，收到消费确认后退役该分配 | [stages.py](infragym/components/stages.py) |
-| `compute@1` | 收到引用后等待指定版本可见，联合申请读租约和计算引擎。计算完成时释放两项访问，回收引擎并确认消费 | [stages.py](infragym/components/stages.py) |
+| `admission@1` | 同一微步的输入先汇集，再从等待队列选择任务。发出任务即占用名额，收到对应 `credit` 才归还 | [admission.py](infragym/components/device/admission.py) |
+| `staging@1` | 取得槽位后开始准备，随后在共享链路传输。发起传输时告知消费者对象身份，传输完成后释放写租约，收到消费确认后退役该分配 | [stages.py](infragym/components/device/stages.py) |
+| `compute@1` | 收到引用后等待指定版本可见，联合申请读租约和计算引擎。计算完成时释放两项访问，回收引擎并确认消费 | [stages.py](infragym/components/device/stages.py) |
 
 **名额、槽位和计算引擎分别计数。** 名额属于调度器，槽位从准备开始一直保护到消费结束。多笔已准入任务可等待同一资源。策略只控制准入顺序，资源授权仍遵循[第 4 节仲裁规则](ARCHITECTURE_V01.md#4-申请回执与容量租约)。例如同刻准入数超过空槽数时，先准入的任务未必先拿到槽。本例的 `handoff` 可早于数据可见，`visibility_ns` 从成功传输完成起计。
 
