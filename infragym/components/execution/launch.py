@@ -1,0 +1,61 @@
+"""Mode-aware kernel launch / device-graph replay overhead component."""
+
+from __future__ import annotations
+
+from infragym.assembly import Binding
+from infragym.core.events import Emit, Fixed
+
+from .stream import streams
+
+
+def _pos_int(value) -> bool:
+    return type(value) is int and value >= 1
+
+
+def _nonneg_int(value) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _valid_stage(value) -> bool:
+    return isinstance(value, str) and bool(value.strip()) and ":" not in value
+
+
+def launch_overhead_op(ctx: Binding):
+    """Mode-aware eager kernel launch vs graph replay overhead stage."""
+    expected = {
+        "kernels_per_step",
+        "eager_per_kernel_ns",
+        "graph_replay_ns",
+        "graph_max_tokens",
+        "graph_prefill",
+        "fixed_host_ns",
+        "stage",
+    }
+    p = ctx.params
+    if (
+        p.keys() != expected
+        or not _pos_int(p["kernels_per_step"])
+        or not _nonneg_int(p["eager_per_kernel_ns"])
+        or not _nonneg_int(p["graph_replay_ns"])
+        or not _nonneg_int(p["graph_max_tokens"])
+        or type(p["graph_prefill"]) is not bool
+        or not _nonneg_int(p["fixed_host_ns"])
+        or not _valid_stage(p["stage"])
+    ):
+        raise ValueError("invalid launch_overhead_op parameters")
+
+    kernels = p["kernels_per_step"]
+    eager_ns = p["eager_per_kernel_ns"]
+    graph_ns = p["graph_replay_ns"]
+    graph_max = p["graph_max_tokens"]
+    graph_prefill = p["graph_prefill"]
+    fixed_ns = p["fixed_host_ns"]
+
+    def work(batch):
+        _, prefill, decode, _, _, _ = batch
+        tokens = prefill + decode
+        use_graph = graph_max > 0 and (prefill == 0 or graph_prefill) and tokens <= graph_max
+        overhead = fixed_ns + (graph_ns if use_graph else kernels * eager_ns)
+        return Fixed(overhead) if overhead > 0 else None
+
+    return streams(1, p["stage"], work, lambda batch: Emit("next", batch))

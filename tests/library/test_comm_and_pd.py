@@ -9,10 +9,10 @@ import pytest
 
 from infragym import Model
 from infragym.core.schedulers import HeapScheduler, SimPyScheduler
-from infragym.library import GPU, GPUNode, TokenBatch, Workspace, describe, gpu, gpu_node, replay
+from infragym.library import GPU, NodeSpec, TokenBatch, Workspace, describe, device, node, replay
 from infragym.library.blocks import (
     all_reduce,
-    all_reduce_sm,
+    all_reduce_compute,
     barrier,
     comm_driver,
     expert_stage,
@@ -20,7 +20,7 @@ from infragym.library.blocks import (
     loopback,
     operator_source,
     rate_control,
-    rdma_sm_path,
+    rdma_compute_path,
     roofline_op,
     topk_router,
 )
@@ -31,13 +31,13 @@ def test_catalog_exposes_batch3_collective_and_transfer_blocks():
     assert {
         "comm_driver@1",
         "all_reduce@1",
-        "all_reduce_sm@1",
-        "rdma_sm_path@1",
+        "all_reduce_compute@1",
+        "rdma_compute_path@1",
         "kv_transfer@1",
     } <= catalog.keys()
     assert catalog["all_reduce@1"]["inputs"]["work"]["schema"] == "comm_op@1"
-    assert set(catalog["all_reduce_sm@1"]["requires"]) == {"link", "sm"}
-    assert set(catalog["rdma_sm_path@1"]["requires"]) == {"tx", "fabric", "rx", "sm"}
+    assert set(catalog["all_reduce_compute@1"]["requires"]) == {"link", "compute"}
+    assert set(catalog["rdma_compute_path@1"]["requires"]) == {"tx", "fabric", "rx", "compute"}
     assert set(catalog["kv_transfer@1"]["requires"]) == {"tx", "fabric", "rx", "kv_pool"}
 
 
@@ -79,16 +79,18 @@ def test_evidence_e04_sm_contention_exact_slowdown_and_tbo_reversal():
     # Concurrent compute (75_000_000 FLOP) + comm (50_000 B, flat algo -> takes 1000 ns at 50 B/ns):
     #   During [0, 1000], comm uses 25_000 FLOP/ns -> compute runs at exact 75_000 FLOP/ns ->
     #   completes 75_000_000 FLOP in exact 1000 ns (vs 750 ns with 0 SM contention!).
-    def run_overlap(sm_fpb):
+    def run_overlap(compute_fpb):
         w = Workspace(stages=["compute", "all_reduce"], overlap=["compute", "all_reduce"])
-        card = w.add("gpu0", gpu(GPU(sm=100_000, hbm=10_000)))
+        dev = w.add("gpu0", device(GPU(compute=100_000, memory=10_000)))
         rdma = w.flow("rdma", "B/ns", 50)
         osrc = w.add("osrc", operator_source())
-        op = w.add("op", roofline_op(card.sm, card.hbm, stage="compute"), scope="gpu0")
+        op = w.add("op", roofline_op(dev.compute(), dev.memory(), stage="compute"), scope="gpu0")
         csrc = w.add("csrc", comm_driver())
         comm = w.add(
             "comm",
-            all_reduce_sm(rdma, card.sm, ranks=2, algo="flat", sm_flops_per_byte=sm_fpb),
+            all_reduce_compute(
+                rdma, dev.compute(), ranks=2, algo="flat", compute_flops_per_byte=compute_fpb
+            ),
             scope="gpu0",
         )
         w.connect(osrc["send"], op["work"])
@@ -112,12 +114,14 @@ def test_rdma_sm_path_integrates_into_moe_ep_and_slows_concurrent_expert_compute
     # Two-node 2-GPU EP (1 GPU per node), two overlapping batches: b0 at t=0, b1 at t=100.
     # While b1 dispatches across RDMA using rdma_sm_path(sm_flops_per_byte=500),
     # b0's expert_stage on the same GPU shares sm and slows down compared to sm_flops_per_byte=0.
-    def run_ep(sm_fpb):
+    def run_ep(compute_fpb):
         w = Workspace(stages=["dispatch", "expert_gemm", "combine"])
-        spec = GPUNode(cards=(GPU(sm=100_000, hbm=10_000),), local=400, tx=50, rx=50, host=4)
-        n0 = w.add("n0", gpu_node(spec))
-        n1 = w.add("n1", gpu_node(spec))
-        cards = [n0.cards[0], n1.cards[0]]
+        spec = NodeSpec(
+            devices=(GPU(compute=100_000, memory=10_000),), local=400, tx=50, rx=50, host=4
+        )
+        n0 = w.add("n0", node(spec))
+        n1 = w.add("n1", node(spec))
+        devices = [n0.devices[0], n1.devices[0]]
         owners = [n0, n1]
         fabric = w.flow("fabric", "B/ns", 100)
 
@@ -136,16 +140,16 @@ def test_rdma_sm_path_integrates_into_moe_ep_and_slows_concurrent_expert_compute
                     if sender == receiver:
                         blk = loopback(phase, src, dst)
                     else:
-                        blk = rdma_sm_path(
+                        blk = rdma_compute_path(
                             phase,
                             src,
                             dst,
                             tx=owners[sender].tx,
                             fabric=fabric,
                             rx=owners[receiver].rx,
-                            sm=cards[sender].sm,
+                            compute=devices[sender].compute(),
                             alpha_ns=50,
-                            sm_flops_per_byte=sm_fpb,
+                            compute_flops_per_byte=compute_fpb,
                         )
                     lane = w.add(f"{phase}_{src}_{dst}", blk, scope=f"gpu{dst}")
                     w.connect(incoming, lane["work"])
@@ -155,8 +159,8 @@ def test_rdma_sm_path_integrates_into_moe_ep_and_slows_concurrent_expert_compute
             st = w.add(
                 f"gpu{r}",
                 expert_stage(
-                    cards[r].sm,
-                    cards[r].hbm,
+                    devices[r].compute("moe"),
+                    devices[r].memory(),
                     rank=r,
                     flops_per_token=2_000_000,
                     weight_bytes=0,

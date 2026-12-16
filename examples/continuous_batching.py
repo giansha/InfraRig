@@ -3,19 +3,19 @@
 import argparse
 from pathlib import Path
 
-from infragym.library import GPU, Workspace, gpu, replay
+from infragym.library import GPU, Workspace, device, replay
 from infragym.library.blocks import attention_op, continuous_batcher, curve_op
 
 
 def build(
     *,
     case: str = "chunked",
-    sm: int = 1000,
-    hbm: int = 2000,
+    compute: int = 1000,
+    memory: int = 2000,
     page_size: int = 16,
 ):
     w = Workspace(stages=["launch", "attention", "compute"])
-    card = w.add("gpu0", gpu(GPU(sm=sm, hbm=hbm)))
+    dev = w.add("gpu0", device(GPU(compute=compute, memory=memory)))
 
     if case == "unchunked":
         kv_pages, chunked, policy, use_curve = 128, False, "prefill_first", False
@@ -49,8 +49,8 @@ def build(
         op = w.add(
             "op",
             curve_op(
-                card.sm,
-                ref_sm_rate=sm,
+                dev.compute(),
+                ref_compute_rate=compute,
                 base_ns=20,
                 prefill_points=[[16, 40], [64, 160], [256, 720]],
                 decode_points=[[1, 15], [8, 45]],
@@ -62,8 +62,8 @@ def build(
         op = w.add(
             "op",
             attention_op(
-                card.sm,
-                card.hbm,
+                dev.compute("attention"),
+                dev.memory(),
                 flops_per_token=2000,
                 attention_flops_per_kv_token=64,
                 weight_bytes=20000,

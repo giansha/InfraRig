@@ -9,10 +9,10 @@ from infragym import Model, SimPyScheduler
 
 def cluster(*, nodes=2, gpus=1, top_k=1, changes=(), batches=None, streams=1, hot=()):
     from examples.moe_ep import assemble
-    from infragym.library import GPU, GPUNode, TokenBatch
+    from infragym.library import GPU, NodeSpec, TokenBatch
 
-    card = GPU(sm=10, hbm=100)
-    machine = GPUNode(cards=(card,) * gpus, local=50, tx=4, rx=4, host=2)
+    card = GPU(compute=10, memory=100)
+    machine = NodeSpec(devices=(card,) * gpus, local=50, tx=4, rx=4, host=2)
     if batches is None:
         # One token per source, each selects the other rank.
         batches = [TokenBatch("job", (1, 1), 8, scores=((0, 1), (1, 0)))]

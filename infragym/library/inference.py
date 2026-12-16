@@ -1,37 +1,27 @@
-"""Inference block declarations. Runtime behavior lives in components."""
+"""Inference block declarations organized by structural scale. Runtime lives in components."""
 
 from dataclasses import replace
 
 from infragym.assembly import ComponentType, Port
-from infragym.components import (
-    batching,
-    collective,
-    comm_ops,
-    execution,
-    operators,
-    routing,
-    serving_ops,
-    tiered_cache,
-    workloads,
-)
+from infragym.components import comm, device, execution, operators, workloads
 
 from .definitions import Card, Expansion
 
 _PLAN = Port("routed_plan@1", "id,B,placement,counts,traffic,load,assignments,phase")
 _ACK = Port("collective_ack@1", "plan,phase,src,dst")
-_WORK = Port("operator_work@1", "id,FLOP,B", validate=execution.validate_work)
-_COMM = Port("comm_op@1", "op_id,bytes", validate=comm_ops.validate_comm_op)
+_WORK = Port("operator_work@1", "id,FLOP,B", validate=operators.validate_work)
+_COMM = Port("comm_op@1", "op_id,bytes", validate=comm.validate_comm_op)
 _REQUEST = Port(
     "request@1",
     "req_id,prompt_tokens,max_new_tokens,prefix_key,kv_bytes_per_token,slo_ns",
     external=True,
-    validate=batching.validate_request,
+    validate=device.validate_request,
 )
 _INTERNAL_REQUEST = replace(_REQUEST, external=False)
 _REQUEST_DONE = Port(
     "request_done@1",
     "req_id,prompt_tokens,generated_tokens,prefix_key,ttft_ns,completed_ns",
-    validate=batching.validate_request_done,
+    validate=device.validate_request_done,
 )
 _SESSION = Port(
     "session@1",
@@ -43,21 +33,22 @@ _BEGIN = Port("begin@1", "signal", external=True)
 _BATCH = Port(
     "batch@1",
     "batch_id,prefill_tokens,decode_tokens,cached_tokens,active_seqs,total_kv_tokens",
-    validate=batching.validate_batch,
+    validate=device.validate_batch,
 )
-_STEP_DONE = Port("step_done@1", "batch_id,status", validate=batching.validate_step_done)
+_STEP_DONE = Port("step_done@1", "batch_id,status", validate=device.validate_step_done)
 _CACHE_OP = Port(
     "cache_op@1",
     "op_id,action,key,units,bytes",
-    validate=tiered_cache.validate_cache_op,
+    validate=device.validate_cache_op,
 )
 _CACHE_SLICE = Port(
     "cache_slice@1",
     "op_id,key,outcome,units,transferred_bytes,ref,version",
-    validate=tiered_cache.validate_cache_slice,
+    validate=device.validate_cache_slice,
 )
 _BANDWIDTH = ("flow", "B/ns")
-_DEVICE = {"sm": ("flow", "FLOP/ns"), "hbm": _BANDWIDTH}
+_COMPUTE = ("flow", "FLOP/ns")
+_DEVICE = {"compute": _COMPUTE, "memory": _BANDWIDTH}
 _PARAMS = ("rank", "flops_per_token", "weight_bytes", "streams")
 
 
@@ -92,7 +83,7 @@ def inference_cards():
 
     def path(*resources):
         return ComponentType(
-            collective.path,
+            comm.path,
             {"work": _PLAN},
             {"done": _ACK},
             {name: _BANDWIDTH for name in resources},
@@ -100,27 +91,27 @@ def inference_cards():
         )
 
     routing_type = ComponentType(
-        routing.topk,
+        comm.topk,
         {
             "arrive": Port(
                 "token_batch@1",
                 "id,tokens_by_rank,B,scores?",
                 external=True,
-                validate=routing.validate_batch,
+                validate=comm.validate_batch,
             ),
             "done": _PLAN,
         },
         {"routed": replace(_PLAN, fanout=True)},
-        finish=routing.routing_report,
+        finish=comm.routing_report,
     )
     barrier = ComponentType(
-        collective.barrier,
+        comm.barrier,
         {"ack": replace(_ACK, fanin=True)},
         {"ready": replace(_PLAN, fanout=True)},
-        finish=collective.barrier_report,
+        finish=comm.barrier_report,
     )
     control = ComponentType(
-        collective.control,
+        comm.control,
         {"capacity": Port("capacity@1", "B/ns", external=True)},
         {},
         {"link": _BANDWIDTH},
@@ -135,7 +126,7 @@ def inference_cards():
         operators.project, {"work": _PLAN, "result": _WORK}, {"launch": _WORK, "done": _ACK}
     )
     kernel = ComponentType(
-        execution.device, {"work": _WORK}, {"done": _WORK}, _DEVICE, ("compute",)
+        operators.roofline_op, {"work": _WORK}, {"done": _WORK}, _DEVICE, ("compute",)
     )
     stage = ComponentType(
         operators.expert_stage, {"work": _PLAN}, {"done": _ACK}, _DEVICE, ("submit", "compute")
@@ -148,21 +139,21 @@ def inference_cards():
         ("submit",),
     )
     batcher = ComponentType(
-        batching.continuous_batcher,
+        device.continuous_batcher,
         {"arrive": _REQUEST, "step_done": _STEP_DONE},
         {"dispatch": _BATCH},
         {"kv_pool": ("pool", "page")},
-        finish=batching.batcher_report,
+        finish=device.batcher_report,
     )
     serving_sched = ComponentType(
-        batching.serving_batcher,
+        device.serving_batcher,
         {"arrive": replace(_INTERNAL_REQUEST, fanin=True), "step_done": _STEP_DONE},
         {"dispatch": _BATCH, "completed": replace(_REQUEST_DONE, fanout=True)},
         {"kv_pool": ("pool", "page")},
-        finish=batching.batcher_report,
+        finish=device.batcher_report,
     )
     cached_sched = ComponentType(
-        batching.cached_serving_batcher,
+        device.cached_serving_batcher,
         {
             "arrive": replace(_INTERNAL_REQUEST, fanin=True),
             "step_done": _STEP_DONE,
@@ -174,7 +165,7 @@ def inference_cards():
             "cache_req": _CACHE_OP,
         },
         {"kv_pool": ("pool", "page")},
-        finish=batching.batcher_report,
+        finish=device.batcher_report,
     )
     req_src = ComponentType(
         workloads.request_source,
@@ -195,35 +186,87 @@ def inference_cards():
         finish=workloads.closed_loop_report,
     )
     attention = ComponentType(
-        serving_ops.attention_op,
+        operators.attention_op,
         {"work": _BATCH},
         {"done": _STEP_DONE},
         _DEVICE,
         ("compute",),
     )
     curve = ComponentType(
-        serving_ops.curve_op,
+        operators.curve_op,
         {"work": _BATCH},
         {"done": _STEP_DONE},
-        {"sm": ("flow", "FLOP/ns")},
+        {"compute": _COMPUTE},
         ("compute",),
     )
+    gemm = ComponentType(
+        operators.gemm_op,
+        {"work": _BATCH},
+        {"next": replace(_BATCH, fanout=True)},
+        _DEVICE,
+        ("compute",),
+    )
+    gqa_attn = ComponentType(
+        operators.gqa_attention_op,
+        {"work": _BATCH},
+        {"next": replace(_BATCH, fanout=True)},
+        _DEVICE,
+        ("compute",),
+    )
+    linear_attn = ComponentType(
+        operators.linear_attn_op,
+        {"work": _BATCH},
+        {"next": replace(_BATCH, fanout=True)},
+        _DEVICE,
+        ("compute",),
+    )
+    grouped_moe = ComponentType(
+        operators.grouped_moe_op,
+        {"work": _BATCH},
+        {"next": replace(_BATCH, fanout=True)},
+        _DEVICE,
+        ("compute",),
+    )
+    elementwise = ComponentType(
+        operators.elementwise_op,
+        {"work": _BATCH},
+        {"next": replace(_BATCH, fanout=True)},
+        {"memory": _BANDWIDTH},
+        ("compute",),
+    )
+    launch_oh = ComponentType(
+        execution.launch_overhead_op,
+        {"work": _BATCH},
+        {"next": replace(_BATCH, fanout=True)},
+        {},
+        ("submit",),
+    )
+    b_join = ComponentType(
+        operators.batch_join,
+        {"work": replace(_BATCH, fanin=True)},
+        {"next": replace(_BATCH, fanout=True)},
+    )
+    s_finish = ComponentType(
+        operators.step_finish,
+        {"work": replace(_BATCH, fanin=True)},
+        {"done": _STEP_DONE},
+    )
     cache_drv = ComponentType(
-        tiered_cache.cache_driver,
+        device.cache_driver,
         {"arrive": replace(_CACHE_OP, external=True), "result": _CACHE_SLICE},
         {"request": _CACHE_OP},
-        finish=tiered_cache.driver_report,
+        finish=device.driver_report,
     )
     p_cache = ComponentType(
-        tiered_cache.prefix_cache,
+        device.prefix_cache,
         {"request": _CACHE_OP},
         {"result": _CACHE_SLICE},
         {"l1_pool": ("pool", "page")},
         ("cache",),
-        finish=tiered_cache.prefix_cache_report,
+        finish=device.prefix_cache_report,
     )
     t_cache = ComponentType(
-        tiered_cache.tiered_cache,
+        device.tiered_cache,
         {"request": _CACHE_OP},
         {"result": _CACHE_SLICE},
         {
@@ -233,37 +276,37 @@ def inference_cards():
             "evict_link": _BANDWIDTH,
         },
         ("cache",),
-        finish=tiered_cache.cache_report,
+        finish=device.cache_report,
     )
     comm_drv = ComponentType(
-        comm_ops.comm_driver,
+        comm.comm_driver,
         {"arrive": replace(_COMM, external=True), "done": _COMM},
         {"send": _COMM},
-        finish=comm_ops.comm_driver_report,
+        finish=comm.comm_driver_report,
     )
     allreduce = ComponentType(
-        comm_ops.all_reduce,
+        comm.all_reduce,
         {"work": _COMM},
         {"done": _COMM},
         {"link": _BANDWIDTH},
         ("transfer",),
     )
-    allreduce_sm = ComponentType(
-        comm_ops.all_reduce_sm,
+    allreduce_compute = ComponentType(
+        comm.all_reduce_compute,
         {"work": _COMM},
         {"done": _COMM},
-        {"link": _BANDWIDTH, "sm": ("flow", "FLOP/ns")},
+        {"link": _BANDWIDTH, "compute": _COMPUTE},
         ("transfer",),
     )
-    rdma_sm = ComponentType(
-        comm_ops.rdma_sm_path,
+    rdma_compute = ComponentType(
+        comm.rdma_compute_path,
         {"work": _PLAN},
         {"done": _ACK},
-        {"tx": _BANDWIDTH, "fabric": _BANDWIDTH, "rx": _BANDWIDTH, "sm": ("flow", "FLOP/ns")},
+        {"tx": _BANDWIDTH, "fabric": _BANDWIDTH, "rx": _BANDWIDTH, "compute": _COMPUTE},
         ("transfer",),
     )
     kv_xfer = ComponentType(
-        comm_ops.kv_transfer,
+        comm.kv_transfer,
         {"work": _COMM},
         {"done": _COMM},
         {
@@ -274,6 +317,7 @@ def inference_cards():
         },
         ("transfer",),
     )
+
     endpoints = ("src", "dst", "phase")
     endpoint_specs = {
         "src": "int>=0: source rank index in the collective topology.",
@@ -281,7 +325,7 @@ def inference_cards():
         "phase": "nonempty str (e.g. 'dispatch' or 'combine'): collective phase label.",
     }
     expert_specs = {
-        "rank": "int>=0: local GPU rank handled by this stage.",
+        "rank": "int>=0: local device rank handled by this stage.",
         "flops_per_token": "int>=1 FLOP: compute work per routed token.",
         "weight_bytes": "int>=1 B: expert weight read size charged once per active expert.",
         "streams": "int>=1 (default 1): concurrent FIFO device streams.",
@@ -322,17 +366,25 @@ def inference_cards():
         "algo": "'ring' (default, 2*(N-1)/N) | 'tree' (2) | 'flat' (N-1).",
         "alpha_ns": "int>=0 (default 0): fixed startup latency per collective op in ns.",
         "bw_curve": (
-            "list[[bytes>=0, rate_B_per_ns>=1]] (default []): optional piecewise-linear "
-            "bus-bandwidth cap by message size; empty uses full link capacity."
+            "list[[bytes>=0, eff_pct in 1..100]] (default []): optional piecewise-linear "
+            "bus-bandwidth efficiency curve by message size; empty uses full link capacity."
         ),
         "stage": "nonempty str (default 'all_reduce'): span stage label.",
     }
+
     return {
-        "operator_source@1": Card(
-            source,
-            "workload",
-            ("operator_arrivals",),
-            "Externally supplied id, FLOP and byte counts.",
+        # 1. Operator layer
+        "roofline_op@1": Card(
+            kernel,
+            "operator",
+            ("roofline", "fifo_streams"),
+            "Coupled compute and memory bandwidth constraints for each operator_work@1 job.",
+            ("streams", "stage"),
+            param_specs={
+                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
+                "stage": "nonempty str (default 'compute'): span stage label.",
+            },
+            layer="operator",
         ),
         "expert_work@1": Card(
             project,
@@ -341,80 +393,13 @@ def inference_cards():
             "Charge weights once per active expert per batch.",
             _PARAMS[:-1],
             param_specs={k: expert_specs[k] for k in _PARAMS[:-1]},
-        ),
-        "topk_router@1": Card(
-            routing_type,
-            "routing",
-            ("distinct_topk", "score_routing", "placement"),
-            "Token scores or deterministic cyclic routing. Zero routing time.",
-            ("ranks", "placement", "top_k", "hot"),
-            param_specs={
-                "ranks": "int>=1: total number of EP ranks.",
-                "placement": "list[int] of expert_id -> owner rank index.",
-                "top_k": "int>=1: distinct experts selected per token.",
-                "hot": "list[int] (default []): optional expert IDs prioritized during cyclic routing.",
-            },
-        ),
-        "barrier@1": Card(
-            barrier,
-            "collective",
-            ("fanin", "fanout", "full_barrier"),
-            "All coordinates including empty paths must acknowledge each batch.",
-            ("ranks", "phase"),
-            param_specs={
-                "ranks": "int>=1: number of ranks synchronizing at this barrier.",
-                "phase": "nonempty str: phase tag emitted after all ranks acknowledge.",
-            },
-        ),
-        "loopback@1": Card(
-            path(),
-            "collective",
-            ("local_bypass",),
-            "Same rank, no communication.",
-            endpoints,
-            param_specs=endpoint_specs,
-        ),
-        "p2p_link@1": Card(
-            path("link"),
-            "collective",
-            ("one_hop",),
-            "One shared bandwidth budget.",
-            endpoints,
-            param_specs=endpoint_specs,
-        ),
-        "rdma_path@1": Card(
-            path("tx", "fabric", "rx"),
-            "collective",
-            ("coupled_path",),
-            "Concurrent sender, fabric and receiver demands. No packet queues.",
-            endpoints,
-            param_specs=endpoint_specs,
-        ),
-        "rate_control@1": Card(control, "control", ("capacity_change",), "One controlled link."),
-        "host_thread@1": Card(
-            thread,
-            "stream",
-            ("host_submit",),
-            "One FIFO thread on a shared CPU. Fixed cycles per operator.",
-            ("cycles",),
-            param_specs={"cycles": "int>=1: host CPU cycles consumed per submitted operator."},
-        ),
-        "roofline_op@1": Card(
-            kernel,
-            "operator",
-            ("roofline", "fifo_streams"),
-            "Coupled FLOP and bandwidth constraints for each operator.",
-            ("streams", "stage"),
-            param_specs={
-                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
-                "stage": "nonempty str (default 'compute'): span stage label.",
-            },
+            layer="operator",
         ),
         "expert_stage@1": Card(
             stage,
             "expert_stage",
             ("roofline", "fifo_streams"),
-            "Immediate submission. Shared FLOP and byte budgets.",
+            "Immediate submission. Shared compute FLOP and memory byte budgets.",
             _PARAMS,
             Expansion(
                 "host_submit",
@@ -423,7 +408,354 @@ def inference_cards():
                 _host_expansion,
             ),
             param_specs=expert_specs,
+            layer="operator",
         ),
+        "attention_op@1": Card(
+            attention,
+            "serving_operator",
+            ("hybrid_batch_roofline", "two_regime_attention", "launch_overhead", "fifo_streams"),
+            "Coarse prefill quadratic + decode KV-scan roofline with optional fixed launch overhead.",
+            (
+                "flops_per_token",
+                "attention_flops_per_kv_token",
+                "weight_bytes",
+                "kv_bytes_per_token",
+                "launch_overhead_ns",
+                "streams",
+                "stage",
+            ),
+            param_specs={
+                "flops_per_token": "int>=1 FLOP: dense/FFN FLOPs per prefill or decode token.",
+                "attention_flops_per_kv_token": (
+                    "int>=0 FLOP: attention FLOPs per (query_token * kv_token) interaction."
+                ),
+                "weight_bytes": "int>=1 B: model weights read once per step.",
+                "kv_bytes_per_token": "int>=1 B: KV bytes read/written per active KV token.",
+                "launch_overhead_ns": "int>=0 (default 0): fixed pre-compute launch span in ns.",
+                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
+                "stage": "nonempty str (default 'attention'): compute span stage label.",
+            },
+            layer="operator",
+        ),
+        "curve_op@1": Card(
+            curve,
+            "serving_operator",
+            ("empirical_curve", "piecewise_linear", "fifo_streams"),
+            (
+                "Piecewise-linear additive latency table mapped onto a shared compute flow: "
+                "solo_ns = base_ns + interp(prefill_points, prefill) + "
+                "interp(decode_points, decode) + interp(kv_points, total_kv). "
+                "Empty table or x=0 contributes 0; 0<x<=x0 scales linearly from origin (or returns y0 "
+                "if x0==0); x>x_last extrapolates with the last segment slope."
+            ),
+            (
+                "ref_compute_rate",
+                "base_ns",
+                "prefill_points",
+                "decode_points",
+                "kv_points",
+                "streams",
+                "stage",
+            ),
+            param_specs={
+                "ref_compute_rate": "int>=1 FLOP/ns: reference compute rate scaling solo_ns into Flow work.",
+                "base_ns": "int>=0 (default 0): constant per-step baseline latency in ns.",
+                "prefill_points": (
+                    "list[[prefill_tokens>=0, ns>=0]] (default []): strictly increasing x, "
+                    "nondecreasing ns; x=0 contributes 0."
+                ),
+                "decode_points": (
+                    "list[[decode_tokens>=0, ns>=0]] (default []): strictly increasing x, "
+                    "nondecreasing ns; x=0 contributes 0."
+                ),
+                "kv_points": (
+                    "list[[total_kv_tokens>=0, ns>=0]] (default []): strictly increasing x, "
+                    "nondecreasing ns; x=0 contributes 0."
+                ),
+                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
+                "stage": "nonempty str (default 'compute'): span stage label.",
+            },
+            layer="operator",
+        ),
+        "gemm_op@1": Card(
+            gemm,
+            "serving_operator",
+            ("roofline", "quantized_gemm", "batch_pipeline", "fifo_streams"),
+            (
+                "First-principles quantized dense GEMM / projection / dense-FFN / LM-head roofline "
+                "passing batch@1 downstream via next (fanout=True). Binds shared compute and memory."
+            ),
+            (
+                "in_features",
+                "out_features",
+                "layers",
+                "matrices",
+                "weight_bits",
+                "act_bits",
+                "precision_mult",
+                "mfu_bps",
+                "mbu_bps",
+                "token_mode",
+                "streams",
+                "stage",
+            ),
+            param_specs={
+                "in_features": "int>=1: input matrix K dimension.",
+                "out_features": "int>=1: output matrix N dimension.",
+                "layers": "int>=1 (default 1): number of identical layers aggregated in this op.",
+                "matrices": "int>=1 (default 1): matrices per layer (e.g. 3 for SwiGLU dense MLP).",
+                "weight_bits": (
+                    "int>=1 or 'p/q' rational (default 16): bits per weight including scale metadata "
+                    "(e.g. 16 BF16, 8 FP8/INT8, '9/2' NVFP4, '17/4' MXFP4, '33/8' W4A16-g128)."
+                ),
+                "act_bits": "int>=1 or 'p/q' rational (default 16): bits per activation element.",
+                "precision_mult": (
+                    "int>=1 or 'p/q' rational (default 1): peak compute ratio vs bound compute flow."
+                ),
+                "mfu_bps": "int in 1..10000 (default 10000): achievable compute utilization in bps.",
+                "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
+                "token_mode": (
+                    "'all' (default) | 'prefill_only' | 'decode_only' | 'active_seqs' "
+                    "(use 'active_seqs' for lm_head projecting 1 logit per active sequence)."
+                ),
+                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
+                "stage": "nonempty str (default 'gemm'): span stage label.",
+            },
+            layer="operator",
+        ),
+        "gqa_attention_op@1": Card(
+            gqa_attn,
+            "serving_operator",
+            (
+                "roofline",
+                "gqa_attention",
+                "separate_qk_pv_precision",
+                "spec_verify_kv_reuse",
+                "batch_pipeline",
+                "fifo_streams",
+            ),
+            (
+                "First-principles MHA/GQA/QSA attention roofline with causal prefill, decode KV scan, "
+                "shared-KV speculative verification FLOP scaling, and independent QK^T vs PV precision."
+            ),
+            (
+                "num_q_heads",
+                "num_kv_heads",
+                "head_dim",
+                "layers",
+                "kv_bits",
+                "act_bits",
+                "qk_precision_mult",
+                "pv_precision_mult",
+                "mfu_bps",
+                "mbu_bps",
+                "streams",
+                "stage",
+            ),
+            param_specs={
+                "num_q_heads": "int>=1: query attention heads per device.",
+                "num_kv_heads": "int>=1 (<= num_q_heads): key/value heads per device.",
+                "head_dim": "int>=1: per-head dimension.",
+                "layers": "int>=1 (default 1): number of full-attention layers represented.",
+                "kv_bits": "int>=1 or 'p/q' rational (default 16): bits per KV element.",
+                "act_bits": "int>=1 or 'p/q' rational (default 16): bits per Q/O activation element.",
+                "qk_precision_mult": "int>=1 or 'p/q' rational (default 1): peak compute ratio for QK^T.",
+                "pv_precision_mult": "int>=1 or 'p/q' rational (default 1): peak compute ratio for PV.",
+                "mfu_bps": "int in 1..10000 (default 10000): achievable compute utilization in bps.",
+                "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
+                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
+                "stage": "nonempty str (default 'gqa_attention'): span stage label.",
+            },
+            layer="operator",
+        ),
+        "linear_attn_op@1": Card(
+            linear_attn,
+            "serving_operator",
+            (
+                "roofline",
+                "linear_attention_o1_state",
+                "gated_deltanet",
+                "chunkwise_prefill",
+                "batch_pipeline",
+                "fifo_streams",
+            ),
+            (
+                "First-principles Gated DeltaNet / Mamba linear-attention operator with O(1) recurrent "
+                "state memory round-trip per active sequence and chunkwise prefill FLOPs."
+            ),
+            (
+                "num_k_heads",
+                "num_v_heads",
+                "key_head_dim",
+                "value_head_dim",
+                "layers",
+                "chunk_size",
+                "state_bits",
+                "act_bits",
+                "conv_kernel",
+                "precision_mult",
+                "mfu_bps",
+                "mbu_bps",
+                "streams",
+                "stage",
+            ),
+            param_specs={
+                "num_k_heads": "int>=1: linear key/query heads per device.",
+                "num_v_heads": "int>=1: linear value/state heads per device.",
+                "key_head_dim": "int>=1: per-head key dimension d_k.",
+                "value_head_dim": "int>=1: per-head value dimension d_v.",
+                "layers": "int>=1 (default 1): number of linear-attention layers represented.",
+                "chunk_size": "int>=1 (default 64): chunkwise prefill block size C.",
+                "state_bits": "int>=1 or 'p/q' rational (default 32): bits per recurrent state element.",
+                "act_bits": "int>=1 or 'p/q' rational (default 16): bits per Q/K/V/O activation element.",
+                "conv_kernel": "int>=0 (default 4): short causal depthwise conv1d kernel width.",
+                "precision_mult": "int>=1 or 'p/q' rational (default 1): peak compute ratio vs compute flow.",
+                "mfu_bps": "int in 1..10000 (default 10000): achievable compute utilization in bps.",
+                "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
+                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
+                "stage": "nonempty str (default 'linear_attn'): span stage label.",
+            },
+            layer="operator",
+        ),
+        "grouped_moe_op@1": Card(
+            grouped_moe,
+            "serving_operator",
+            (
+                "roofline",
+                "sparse_moe",
+                "coupon_collector_occupancy",
+                "shared_expert",
+                "routing_skew",
+                "batch_pipeline",
+                "fifo_streams",
+            ),
+            (
+                "First-principles sparse MoE + shared-expert roofline. Estimates unique active "
+                "experts from coupon-collector occupancy with routing_skew_bps interpolation."
+            ),
+            (
+                "hidden_size",
+                "moe_intermediate_size",
+                "num_experts",
+                "top_k",
+                "shared_intermediate_size",
+                "matrices_per_expert",
+                "layers",
+                "weight_bits",
+                "act_bits",
+                "routing_skew_bps",
+                "precision_mult",
+                "mfu_bps",
+                "mbu_bps",
+                "streams",
+                "stage",
+            ),
+            param_specs={
+                "hidden_size": "int>=1: model hidden dimension H.",
+                "moe_intermediate_size": "int>=1: per-expert FFN intermediate width.",
+                "num_experts": "int>=1: local routed experts residing on this device.",
+                "top_k": "int>=1 (<= num_experts): routed experts activated per token.",
+                "shared_intermediate_size": (
+                    "int>=0 (default 0): permanently active shared-expert intermediate width."
+                ),
+                "matrices_per_expert": "int>=1 (default 3): weight matrices per expert (3 for SwiGLU).",
+                "layers": "int>=1 (default 1): number of MoE layers represented.",
+                "weight_bits": "int>=1 or 'p/q' rational (default 16): bits per expert weight.",
+                "act_bits": "int>=1 or 'p/q' rational (default 16): bits per activation element.",
+                "routing_skew_bps": (
+                    "int in 0..10000 (default 0): 0 = uniform coupon collector across num_experts; "
+                    "10000 = maximally skewed (every token hits the same top_k hot experts)."
+                ),
+                "precision_mult": "int>=1 or 'p/q' rational (default 1): peak compute ratio vs compute flow.",
+                "mfu_bps": "int in 1..10000 (default 10000): achievable compute utilization in bps.",
+                "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
+                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
+                "stage": "nonempty str (default 'grouped_moe'): span stage label.",
+            },
+            layer="operator",
+        ),
+        "elementwise_op@1": Card(
+            elementwise,
+            "serving_operator",
+            ("roofline", "memory_bound_elementwise", "batch_pipeline", "fifo_streams"),
+            (
+                "Memory-bandwidth-bound elementwise stage (RMSNorm, RoPE, residual add, SwiGLU, "
+                "dynamic quantize/dequantize) forwarding batch@1 via next."
+            ),
+            ("bytes_per_token", "layers", "mbu_bps", "streams", "stage"),
+            param_specs={
+                "bytes_per_token": "int>=1 B: total memory read+write bytes per token per layer.",
+                "layers": "int>=1 (default 1): number of layers represented.",
+                "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
+                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
+                "stage": "nonempty str (default 'elementwise'): span stage label.",
+            },
+            layer="operator",
+        ),
+        "batch_join@1": Card(
+            b_join,
+            "serving_operator",
+            ("fanin", "fanout", "batch_pipeline"),
+            "Synchronize parallel batch@1 operator branches before forwarding a single batch@1.",
+            ("branches",),
+            param_specs={"branches": "int>=1 (default 2): parallel batch@1 branches to join."},
+            layer="operator",
+        ),
+        "step_finish@1": Card(
+            s_finish,
+            "serving_operator",
+            ("fanin", "batch_pipeline", "step_receipt"),
+            "Terminate a batch@1 operator pipeline and emit step_done@1 back to the batcher.",
+            ("branches",),
+            param_specs={
+                "branches": "int>=1 (default 1): batch@1 branches required to finish the step."
+            },
+            layer="operator",
+        ),
+        # 2. Thread & execution-stream layer
+        "host_thread@1": Card(
+            thread,
+            "stream",
+            ("host_submit",),
+            "One FIFO thread on a shared host CPU. Fixed cycles per submitted operator.",
+            ("cycles",),
+            param_specs={"cycles": "int>=1: host CPU cycles consumed per submitted operator."},
+            layer="execution",
+        ),
+        "launch_overhead_op@1": Card(
+            launch_oh,
+            "stream",
+            ("eager_launch_overhead", "graph_replay", "batch_pipeline"),
+            (
+                "Mode-aware kernel launch stage: applies graph_replay_ns when device graph captures "
+                "the step (decode<=graph_max_tokens, or prefill if graph_prefill=True), else "
+                "kernels_per_step * eager_per_kernel_ns, plus fixed_host_ns."
+            ),
+            (
+                "kernels_per_step",
+                "eager_per_kernel_ns",
+                "graph_replay_ns",
+                "graph_max_tokens",
+                "graph_prefill",
+                "fixed_host_ns",
+                "stage",
+            ),
+            param_specs={
+                "kernels_per_step": "int>=1: total device kernels launched per forward pass in eager mode.",
+                "eager_per_kernel_ns": "int>=0 (default 5000): host-to-device launch latency per kernel (ns).",
+                "graph_replay_ns": "int>=0 (default 2000): device graph single-replay launch latency (ns).",
+                "graph_max_tokens": (
+                    "int>=0 (default 0): max step tokens captured by device graph (0 disables graphs)."
+                ),
+                "graph_prefill": (
+                    "bool (default False): whether steps with prefill>0 can use piecewise graphs."
+                ),
+                "fixed_host_ns": "int>=0 (default 0): constant per-step host scheduler/sampler overhead (ns).",
+                "stage": "nonempty str (default 'launch'): span stage label.",
+            },
+            layer="execution",
+        ),
+        # 4. Device layer (local schedulers & caches)
         "continuous_batcher@1": Card(
             batcher,
             "scheduler",
@@ -438,6 +770,7 @@ def inference_cards():
             "Unified token-budget scheduler backed by a kernel KV page pool. Zero host CPU cost.",
             batcher_needs,
             param_specs=batcher_specs,
+            layer="device",
         ),
         "serving_batcher@1": Card(
             serving_sched,
@@ -455,6 +788,7 @@ def inference_cards():
             "Composable continuous batcher with fan-in request arrivals and fan-out completion receipts.",
             batcher_needs,
             param_specs=batcher_specs,
+            layer="device",
         ),
         "cached_serving_batcher@1": Card(
             cached_sched,
@@ -484,12 +818,164 @@ def inference_cards():
                     "with full page-aligned prompt+generated context when a request completes."
                 ),
             },
+            layer="device",
+        ),
+        "prefix_cache@1": Card(
+            p_cache,
+            "cache",
+            (
+                "l1_prefix_cache",
+                "nonblocking_probe",
+                "lease_protected_eviction",
+                "on_demand_evict",
+            ),
+            (
+                "Single-tier L1 device prefix cache (RadixCache) sharing cache_op@1/cache_slice@1 "
+                "ports with tiered_cache@1 without requiring L2 pools or host links."
+            ),
+            layer="device",
+        ),
+        "tiered_cache@1": Card(
+            t_cache,
+            "cache",
+            (
+                "l1_l2_hierarchy",
+                "nonblocking_probe",
+                "blocking_restore",
+                "lease_protected_eviction",
+            ),
+            "Two-tier SlotCache over kernel L1/L2 page pools with restore, write_through and write_back.",
+            ("write_policy", "restore_overhead_ns", "evict_overhead_ns"),
+            param_specs={
+                "write_policy": "'write_back' (default) | 'write_through' | 'none'.",
+                "restore_overhead_ns": "int>=0 (default 0): fixed setup latency before L2->L1 restore.",
+                "evict_overhead_ns": "int>=0 (default 0): fixed setup latency before L1->L2 write-back.",
+            },
+            layer="device",
+        ),
+        # 6. Communication & collective layer
+        "topk_router@1": Card(
+            routing_type,
+            "routing",
+            ("distinct_topk", "score_routing", "placement"),
+            "Token scores or deterministic cyclic routing. Zero routing time.",
+            ("ranks", "placement", "top_k", "hot"),
+            param_specs={
+                "ranks": "int>=1: total number of EP ranks.",
+                "placement": "list[int] of expert_id -> owner rank index.",
+                "top_k": "int>=1: distinct experts selected per token.",
+                "hot": "list[int] (default []): optional expert IDs prioritized during cyclic routing.",
+            },
+            layer="comm",
+        ),
+        "barrier@1": Card(
+            barrier,
+            "collective",
+            ("fanin", "fanout", "full_barrier"),
+            "All coordinates including empty paths must acknowledge each batch.",
+            ("ranks", "phase"),
+            param_specs={
+                "ranks": "int>=1: number of ranks synchronizing at this barrier.",
+                "phase": "nonempty str: phase tag emitted after all ranks acknowledge.",
+            },
+            layer="comm",
+        ),
+        "loopback@1": Card(
+            path(),
+            "collective",
+            ("local_bypass",),
+            "Same rank, no communication.",
+            endpoints,
+            param_specs=endpoint_specs,
+            layer="comm",
+        ),
+        "p2p_link@1": Card(
+            path("link"),
+            "collective",
+            ("one_hop",),
+            "One shared bandwidth budget.",
+            endpoints,
+            param_specs=endpoint_specs,
+            layer="comm",
+        ),
+        "rdma_path@1": Card(
+            path("tx", "fabric", "rx"),
+            "collective",
+            ("coupled_path",),
+            "Concurrent sender, fabric and receiver demands. No packet queues.",
+            endpoints,
+            param_specs=endpoint_specs,
+            layer="comm",
+        ),
+        "all_reduce@1": Card(
+            allreduce,
+            "collective",
+            ("all_reduce", "alpha_beta", "size_efficiency_curve"),
+            "Collective AllReduce with ring/tree/flat factor, startup alpha and piecewise busbw curve.",
+            ("ranks", "algo", "alpha_ns", "bw_curve", "stage"),
+            param_specs=allreduce_specs,
+            layer="comm",
+        ),
+        "all_reduce_compute@1": Card(
+            allreduce_compute,
+            "collective",
+            ("all_reduce", "alpha_beta", "size_efficiency_curve", "compute_contention"),
+            "Collective AllReduce that also consumes device compute capacity while transmitting.",
+            ("ranks", "algo", "alpha_ns", "bw_curve", "stage", "compute_flops_per_byte"),
+            param_specs={
+                **allreduce_specs,
+                "compute_flops_per_byte": (
+                    "int>=1 FLOP/B: device compute demand coupled with every transferred byte."
+                ),
+            },
+            layer="comm",
+        ),
+        "rdma_compute_path@1": Card(
+            rdma_compute,
+            "collective",
+            ("coupled_path", "alpha_beta", "compute_contention"),
+            "Coupled RDMA path with optional startup alpha and device compute contention (e.g. DeepEP).",
+            ("src", "dst", "phase", "alpha_ns", "compute_flops_per_byte"),
+            param_specs={
+                **endpoint_specs,
+                "alpha_ns": "int>=0 (default 0): fixed startup latency per transfer in ns.",
+                "compute_flops_per_byte": (
+                    "int>=0 (default 0) FLOP/B: compute demand coupled per byte (0 disables contention)."
+                ),
+            },
+            layer="comm",
+        ),
+        "kv_transfer@1": Card(
+            kv_xfer,
+            "collective",
+            ("coupled_path", "lease_backpressure", "pd_transfer"),
+            "Coupled 3-hop RDMA KV transfer holding a kernel kv_pool lease until completion.",
+            ("bytes_per_page", "alpha_ns", "stage"),
+            param_specs={
+                "bytes_per_page": "int>=1 B: bytes per kv_pool page held while transfer is in flight.",
+                "alpha_ns": "int>=0 (default 0): fixed startup latency per KV transfer in ns.",
+                "stage": "nonempty str (default 'kv_transfer'): span stage label.",
+            },
+            layer="comm",
+        ),
+        # 7. Network & cluster control layer
+        "rate_control@1": Card(
+            control, "control", ("capacity_change",), "One controlled link.", layer="cluster"
+        ),
+        # Cross-cutting workload sources & drivers
+        "operator_source@1": Card(
+            source,
+            "workload",
+            ("operator_arrivals",),
+            "Externally supplied id, FLOP and byte counts.",
+            layer="workload",
         ),
         "request_source@1": Card(
             req_src,
             "workload",
             ("trace_replay", "slo_tracking"),
             "Exact external request@1 trace driver feeding serving_batcher@1.",
+            layer="workload",
         ),
         "open_workload@1": Card(
             open_src,
@@ -515,6 +1001,7 @@ def inference_cards():
                     "empty emits ''."
                 ),
             },
+            layer="workload",
         ),
         "closed_loop_source@1": Card(
             closed_src,
@@ -549,160 +1036,20 @@ def inference_cards():
                 "seed": "int>=0 (default 0): RNG seed for think_jitter_ns.",
                 "stage": "nonempty str (default 'think'): span stage label for client think intervals.",
             },
-        ),
-        "attention_op@1": Card(
-            attention,
-            "serving_operator",
-            ("hybrid_batch_roofline", "two_regime_attention", "launch_overhead", "fifo_streams"),
-            "Prefill quadratic + decode KV-scan roofline with optional fixed launch overhead.",
-            (
-                "flops_per_token",
-                "attention_flops_per_kv_token",
-                "weight_bytes",
-                "kv_bytes_per_token",
-                "launch_overhead_ns",
-                "streams",
-                "stage",
-            ),
-            param_specs={
-                "flops_per_token": "int>=1 FLOP: dense/FFN FLOPs per prefill or decode token.",
-                "attention_flops_per_kv_token": (
-                    "int>=0 FLOP: attention FLOPs per (query_token * kv_token) interaction."
-                ),
-                "weight_bytes": "int>=1 B: model weights read once per step.",
-                "kv_bytes_per_token": "int>=1 B: KV bytes read/written per active KV token.",
-                "launch_overhead_ns": "int>=0 (default 0): fixed pre-compute launch span in ns.",
-                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
-                "stage": "nonempty str (default 'attention'): compute span stage label.",
-            },
-        ),
-        "curve_op@1": Card(
-            curve,
-            "serving_operator",
-            ("empirical_curve", "piecewise_linear", "fifo_streams"),
-            (
-                "Piecewise-linear additive latency table mapped onto a shared SM flow: "
-                "solo_ns = base_ns + interp(prefill_points, prefill) + "
-                "interp(decode_points, decode) + interp(kv_points, total_kv). "
-                "Empty table or x=0 contributes 0; 0<x<=x0 scales linearly from origin (or returns y0 "
-                "if x0==0); x>x_last extrapolates with the last segment slope."
-            ),
-            (
-                "ref_sm_rate",
-                "base_ns",
-                "prefill_points",
-                "decode_points",
-                "kv_points",
-                "streams",
-                "stage",
-            ),
-            param_specs={
-                "ref_sm_rate": "int>=1 FLOP/ns: reference SM rate scaling solo_ns into Flow work.",
-                "base_ns": "int>=0 (default 0): constant per-step baseline latency in ns.",
-                "prefill_points": (
-                    "list[[prefill_tokens>=0, ns>=0]] (default []): strictly increasing x, "
-                    "nondecreasing ns; x=0 contributes 0."
-                ),
-                "decode_points": (
-                    "list[[decode_tokens>=0, ns>=0]] (default []): strictly increasing x, "
-                    "nondecreasing ns; x=0 contributes 0."
-                ),
-                "kv_points": (
-                    "list[[total_kv_tokens>=0, ns>=0]] (default []): strictly increasing x, "
-                    "nondecreasing ns; x=0 contributes 0."
-                ),
-                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
-                "stage": "nonempty str (default 'compute'): span stage label.",
-            },
+            layer="workload",
         ),
         "cache_driver@1": Card(
             cache_drv,
             "workload",
             ("cache_arrivals",),
-            "External workload driver and result collector for tiered_cache@1.",
-        ),
-        "prefix_cache@1": Card(
-            p_cache,
-            "cache",
-            (
-                "l1_prefix_cache",
-                "nonblocking_probe",
-                "lease_protected_eviction",
-                "on_demand_evict",
-            ),
-            (
-                "Single-tier GPU L1 prefix cache (RadixCache) sharing cache_op@1/cache_slice@1 "
-                "ports with tiered_cache@1 without requiring L2 pools or PCIe links."
-            ),
-        ),
-        "tiered_cache@1": Card(
-            t_cache,
-            "cache",
-            (
-                "l1_l2_hierarchy",
-                "nonblocking_probe",
-                "blocking_restore",
-                "lease_protected_eviction",
-            ),
-            "Two-tier SlotCache over kernel L1/L2 page pools with restore, write_through and write_back.",
-            ("write_policy", "restore_overhead_ns", "evict_overhead_ns"),
-            param_specs={
-                "write_policy": "'write_back' (default) | 'write_through' | 'none'.",
-                "restore_overhead_ns": "int>=0 (default 0): fixed setup latency before L2->L1 restore.",
-                "evict_overhead_ns": "int>=0 (default 0): fixed setup latency before L1->L2 write-back.",
-            },
+            "External workload driver and result collector for prefix_cache@1 / tiered_cache@1.",
+            layer="workload",
         ),
         "comm_driver@1": Card(
             comm_drv,
             "workload",
             ("comm_arrivals",),
             "External workload driver and completion collector for comm_op@1.",
-        ),
-        "all_reduce@1": Card(
-            allreduce,
-            "collective",
-            ("all_reduce", "alpha_beta", "size_efficiency_curve"),
-            "Collective AllReduce with ring/tree/flat factor, startup alpha and piecewise busbw curve.",
-            ("ranks", "algo", "alpha_ns", "bw_curve", "stage"),
-            param_specs=allreduce_specs,
-        ),
-        "all_reduce_sm@1": Card(
-            allreduce_sm,
-            "collective",
-            ("all_reduce", "alpha_beta", "size_efficiency_curve", "sm_contention"),
-            "Collective AllReduce that also consumes GPU SM capacity while transmitting.",
-            ("ranks", "algo", "alpha_ns", "bw_curve", "stage", "sm_flops_per_byte"),
-            param_specs={
-                **allreduce_specs,
-                "sm_flops_per_byte": (
-                    "int>=1 FLOP/B: SM demand coupled with every transferred byte during comm."
-                ),
-            },
-        ),
-        "rdma_sm_path@1": Card(
-            rdma_sm,
-            "collective",
-            ("coupled_path", "alpha_beta", "sm_contention"),
-            "Coupled RDMA path with optional startup alpha and GPU SM contention (e.g. DeepEP).",
-            ("src", "dst", "phase", "alpha_ns", "sm_flops_per_byte"),
-            param_specs={
-                **endpoint_specs,
-                "alpha_ns": "int>=0 (default 0): fixed startup latency per transfer in ns.",
-                "sm_flops_per_byte": (
-                    "int>=0 (default 0) FLOP/B: SM demand coupled per byte (0 disables SM contention)."
-                ),
-            },
-        ),
-        "kv_transfer@1": Card(
-            kv_xfer,
-            "collective",
-            ("coupled_path", "lease_backpressure", "pd_transfer"),
-            "Coupled 3-hop RDMA KV transfer holding a kernel kv_pool lease until completion.",
-            ("bytes_per_page", "alpha_ns", "stage"),
-            param_specs={
-                "bytes_per_page": "int>=1 B: bytes per kv_pool page held while transfer is in flight.",
-                "alpha_ns": "int>=0 (default 0): fixed startup latency per KV transfer in ns.",
-                "stage": "nonempty str (default 'kv_transfer'): span stage label.",
-            },
+            layer="workload",
         ),
     }

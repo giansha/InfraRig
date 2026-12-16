@@ -1,6 +1,6 @@
 """Composable transfer and compute callbacks. State maps each expected reply to its job."""
 
-from infragym.components.admission import validate_job
+from .admission import validate_job
 from infragym.core.capacity import Acquire, Allocate, Borrow, Granted, ObjectRef, Release, Retire
 from infragym.core.events import Await, DataReady, Emit, Finished, Fixed, Message, Publish, Start
 from infragym.core.rates import Flow

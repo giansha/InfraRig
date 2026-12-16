@@ -1,0 +1,28 @@
+"""Operator-level runtime components (GEMM, Attention, Linear Attn, MoE, Elementwise, Curves)."""
+
+from .attention import attention_op, gqa_attention_op
+from .curves import curve_op
+from .elementwise import elementwise_op
+from .gemm import gemm_op
+from .linear_attn import linear_attn_op
+from .moe import expert_stage, expert_work, grouped_moe_op, project
+from .pipeline import batch_join, step_finish
+from .roofline import roofline, roofline_op, validate_work
+
+__all__ = [
+    "attention_op",
+    "batch_join",
+    "curve_op",
+    "elementwise_op",
+    "expert_stage",
+    "expert_work",
+    "gemm_op",
+    "gqa_attention_op",
+    "grouped_moe_op",
+    "linear_attn_op",
+    "project",
+    "roofline",
+    "roofline_op",
+    "step_finish",
+    "validate_work",
+]

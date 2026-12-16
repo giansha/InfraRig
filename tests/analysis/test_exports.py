@@ -15,17 +15,17 @@ from infragym.analysis import (
     export_perfetto_trace,
     export_profile_svg,
 )
-from infragym.library import GPU, Workspace, gpu, replay, subsystem
+from infragym.library import GPU, Workspace, device, replay, subsystem
 from infragym.library.blocks import host_thread, operator_source, roofline_op
 from infragym.library.runner import replay_with_artifacts
 
 
 def test_workspace_compile_preserves_nested_subsystem_hierarchy_and_exposed_ports():
     @subsystem
-    def worker(w, host, card):
+    def worker(w, host, dev):
         src = w.add("src", operator_source())
         cpu = w.add("cpu", host_thread(host, cycles=2), scope="host")
-        op = w.add("op", roofline_op(card.sm, card.hbm), scope="gpu0")
+        op = w.add("op", roofline_op(dev.compute(), dev.memory()), scope="gpu0")
         w.connect(src["send"], cpu["work"])
         w.connect(cpu["submitted"], op["work"])
         w.connect(op["done"], src["result"])
@@ -34,8 +34,8 @@ def test_workspace_compile_preserves_nested_subsystem_hierarchy_and_exposed_port
     @subsystem
     def node(w):
         host = w.flow("host", "cycle/ns", 2)
-        card = w.add("card", gpu(GPU(sm=4, hbm=16)))
-        return w.add("lane", worker(host, card))
+        dev = w.add("card", device(GPU(compute=4, memory=16)))
+        return w.add("lane", worker(host, dev))
 
     w = Workspace()
     ports = w.add("n0", node())
@@ -48,9 +48,9 @@ def test_workspace_compile_preserves_nested_subsystem_hierarchy_and_exposed_port
     assert hier["n0"]["parent"] is None
     assert hier["n0"]["subsystems"] == ["n0/card", "n0/lane"]
     assert hier["n0"]["resources"] == ["n0/host"]
-    assert hier["n0/card"]["template"] == "gpu"
+    assert hier["n0/card"]["template"] == "device"
     assert hier["n0/card"]["parent"] == "n0"
-    assert hier["n0/card"]["resources"] == ["n0/card/hbm", "n0/card/sm"]
+    assert hier["n0/card"]["resources"] == ["n0/card/compute", "n0/card/memory"]
     assert hier["n0/lane"]["template"] == "worker"
     assert hier["n0/lane"]["components"] == ["n0/lane/cpu", "n0/lane/op", "n0/lane/src"]
     assert hier["n0/lane"]["exposed"] == {"in": "n0/lane/src.arrive"}

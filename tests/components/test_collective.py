@@ -15,7 +15,7 @@ class Plan(NamedTuple):
 
 
 def _path(src, dst, phase="dispatch", links=()):
-    from infragym.components.collective import path
+    from infragym.components.comm.collective import path
 
     params = {"phase": phase, "src": src, "dst": dst}
     resources = {f"r{i}": name for i, name in enumerate(links)}
@@ -23,7 +23,7 @@ def _path(src, dst, phase="dispatch", links=()):
 
 
 def test_concurrent_batches_share_all_hops_and_recompute_after_link_change():
-    from infragym.components.collective import control
+    from infragym.components.comm.collective import control
 
     flows = {"tx": 8, "fabric": 12, "rx": 4}
     sim = g.Simulation(flows=flows)
@@ -78,7 +78,7 @@ def test_invalid_path_bindings(src, dst, links):
 
 
 def _barrier(phase="dispatch", sources=("aa", "ab", "ba", "bb")):
-    from infragym.components.collective import barrier
+    from infragym.components.comm.collective import barrier
 
     return barrier(g.Binding("join", {"phase": phase, "ranks": 2}, {}, {"ack": sources}, {}))
 
@@ -88,7 +88,7 @@ def _ack(src, dst, batch="a", phase="dispatch"):
 
 
 def test_all_pairs_are_required_per_batch_even_when_zero_or_local():
-    from infragym.components.collective import barrier_report
+    from infragym.components.comm.collective import barrier_report
 
     react = _barrier()
     state = None
@@ -143,7 +143,7 @@ def test_reject_impossible_barrier_at_assembly():
 
 
 def test_control_supports_zero_capacity_but_not_invalid_rates():
-    from infragym.components.collective import control
+    from infragym.components.comm.collective import control
 
     react = control(g.Binding("fault", {}, {"link": "nic"}, {}, {}))
     assert react(None, g.Message("capacity", 0), None) == (None, (g.SetCapacity("nic", 0),))

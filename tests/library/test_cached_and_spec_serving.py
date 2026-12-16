@@ -9,7 +9,7 @@ import pytest
 
 from infragym import Model
 from infragym.core.schedulers import HeapScheduler, SimPyScheduler
-from infragym.library import GPU, Workspace, describe, gpu, replay
+from infragym.library import GPU, Workspace, describe, device, replay
 from infragym.library.blocks import (
     attention_op,
     cached_serving_batcher,
@@ -45,7 +45,7 @@ def test_fcfs_policy_preserves_arrival_order_between_running_prefill_and_decode(
     # - fcfs respects arrival order: gives r_early 1 decode token first, then 7 tokens to r_late.
     def run_policy(policy: str):
         w = Workspace(stages=["compute"])
-        card = w.add("gpu0", gpu(GPU(sm=100, hbm=100)))
+        dev = w.add("gpu0", device(GPU(compute=100, memory=100)))
         kv = w.pool("kv", "page", 32)
         src = w.add("src", request_source())
         sched = w.add(
@@ -60,7 +60,7 @@ def test_fcfs_policy_preserves_arrival_order_between_running_prefill_and_decode(
             ),
             scope="gpu0",
         )
-        op = w.add("op", curve_op(card.sm, ref_sm_rate=100, base_ns=10), scope="gpu0")
+        op = w.add("op", curve_op(dev.compute(), ref_compute_rate=100, base_ns=10), scope="gpu0")
         w.connect(src["send"], sched["arrive"])
         w.connect(sched["dispatch"], op["work"])
         w.connect(op["done"], sched["step_done"])
@@ -83,7 +83,7 @@ def test_cached_serving_batcher_with_prefix_cache_skips_prefill_and_grows_multit
     #   After Turn 2 completes (168+8=176 -> 11 pages), cache upgrades key to 11 pages (176 tokens).
     # - Turn 3: prompt=176+32=208 -> hits 11 pages (176 cached), prefills only 32 new tokens!
     w = Workspace(stages=["think", "compute"])
-    card = w.add("gpu0", gpu(GPU(sm=100, hbm=100)))
+    dev = w.add("gpu0", device(GPU(compute=100, memory=100)))
     kv = w.pool("kv", "page", 24)
     clients = w.add(
         "clients",
@@ -106,8 +106,8 @@ def test_cached_serving_batcher_with_prefix_cache_skips_prefill_and_grows_multit
     op = w.add(
         "op",
         curve_op(
-            card.sm,
-            ref_sm_rate=100,
+            dev.compute(),
+            ref_compute_rate=100,
             prefill_points=[[1, 10]],
             decode_points=[[1, 1]],
             stage="compute",
@@ -143,7 +143,7 @@ def test_cached_batcher_evicts_idle_prefix_blocks_on_shared_kv_pool_pressure():
     # r1 (prompt=96, gen=2 -> caches 6 pages in prefix_cache).
     # r2 (different prefix, prompt=96, gen=2 -> needs 6 pages, only 2 free -> must trigger evict!).
     w = Workspace(stages=["compute"])
-    card = w.add("gpu0", gpu(GPU(sm=100, hbm=100)))
+    dev = w.add("gpu0", device(GPU(compute=100, memory=100)))
     kv = w.pool("kv", "page", 8)
     src = w.add("src", request_source())
     cache = w.add("radix", prefix_cache(kv), scope="gpu0")
@@ -152,7 +152,7 @@ def test_cached_batcher_evicts_idle_prefix_blocks_on_shared_kv_pool_pressure():
         cached_serving_batcher(kv, max_num_batched_tokens=128, max_num_seqs=2, page_size=16),
         scope="gpu0",
     )
-    op = w.add("op", curve_op(card.sm, ref_sm_rate=100, base_ns=10), scope="gpu0")
+    op = w.add("op", curve_op(dev.compute(), ref_compute_rate=100, base_ns=10), scope="gpu0")
     w.connect(src["send"], sched["arrive"])
     w.connect(sched["completed"], src["done"])
     w.connect(sched["cache_req"], cache["request"])
@@ -179,7 +179,7 @@ def test_cached_serving_batcher_with_tiered_cache_hicache_l2_restore_and_cli(tmp
         stages=["compute", "restore_setup", "restore", "write_through"],
         overlap=["compute", "restore"],
     )
-    card = w.add("gpu0", gpu(GPU(sm=100, hbm=100)))
+    dev = w.add("gpu0", device(GPU(compute=100, memory=100)))
     l1_kv = w.pool("kv_l1", "page", 6)  # holds 4 cached pages + 2 incremental pages
     l2_host = w.pool("kv_l2", "page", 16)
     pcie = w.flow("pcie", "B/ns", 10)
@@ -209,8 +209,8 @@ def test_cached_serving_batcher_with_tiered_cache_hicache_l2_restore_and_cli(tmp
     op = w.add(
         "op",
         curve_op(
-            card.sm,
-            ref_sm_rate=100,
+            dev.compute(),
+            ref_compute_rate=100,
             prefill_points=[[1, 10]],
             decode_points=[[1, 1]],
             stage="compute",
@@ -256,7 +256,7 @@ def test_speculative_decoding_speedup_and_high_concurrency_crossover():
     # High concurrency (compute-bound): verifying 4*N tokens saturates SM FLOPs and flips slower.
     def run_serving(concurrency: int, spec_draft: int, weights: list[int]):
         w = Workspace(stages=["attention"])
-        card = w.add("gpu0", gpu(GPU(sm=100, hbm=100)))
+        dev = w.add("gpu0", device(GPU(compute=100, memory=100)))
         kv = w.pool("kv", "page", 256)
         src = w.add("src", request_source())
         sched = w.add(
@@ -279,8 +279,8 @@ def test_speculative_decoding_speedup_and_high_concurrency_crossover():
         op = w.add(
             "op",
             attention_op(
-                card.sm,
-                card.hbm,
+                dev.compute("attention"),
+                dev.memory(),
                 flops_per_token=1_000,
                 attention_flops_per_kv_token=0,
                 weight_bytes=10_000,
@@ -315,7 +315,7 @@ def test_speculative_decoding_speedup_and_high_concurrency_crossover():
 def test_cached_and_spec_serving_heap_simpy_equivalence():
     pytest.importorskip("simpy")
     w = Workspace(stages=["think", "compute"])
-    card = w.add("gpu0", gpu(GPU(sm=100, hbm=100)))
+    dev = w.add("gpu0", device(GPU(compute=100, memory=100)))
     kv = w.pool("kv", "page", 32)
     clients = w.add("clients", closed_loop_source(accumulate_context=True, stage="think"))
     cache = w.add("radix", prefix_cache(kv), scope="gpu0")
@@ -336,8 +336,8 @@ def test_cached_and_spec_serving_heap_simpy_equivalence():
     op = w.add(
         "op",
         curve_op(
-            card.sm,
-            ref_sm_rate=100,
+            dev.compute(),
+            ref_compute_rate=100,
             base_ns=5,
             prefill_points=[[1, 10]],
             decode_points=[[1, 2], [8, 12]],

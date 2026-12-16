@@ -1,9 +1,8 @@
-"""Reusable simulation callbacks and private state helpers."""
+"""Reusable layered simulation components: operators, execution, device, comm, workloads."""
 
-from .admission import AdmissionState, admission, validate_job
-from .cache import Entry, SlotCache
-from .stages import compute, staging
-from .stream import StreamQueue
+from . import comm, device, execution, operators, workloads
+from .device import AdmissionState, Entry, SlotCache, admission, compute, staging, validate_job
+from .execution import StreamQueue
 
 __all__ = [
     "AdmissionState",
@@ -11,7 +10,12 @@ __all__ = [
     "SlotCache",
     "StreamQueue",
     "admission",
+    "comm",
     "compute",
+    "device",
+    "execution",
+    "operators",
     "staging",
     "validate_job",
+    "workloads",
 ]

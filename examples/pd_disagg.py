@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from infragym.library import GPU, GPUNode, Workspace, gpu_node, replay
+from infragym.library import GPU, NodeSpec, Workspace, node, replay
 from infragym.library.blocks import (
     attention_op,
     comm_driver,
@@ -15,12 +15,12 @@ from infragym.library.blocks import (
 
 def build(*, case: str = "pd_healthy"):
     """Compare colocated serving vs disaggregated Prefill/Decode + RDMA KV transfer degradation."""
-    gpu_spec = GPU(sm=1000, hbm=2000)
-    node_spec = GPUNode(cards=(gpu_spec,), local=400, tx=50, rx=50, host=4)
+    gpu_spec = GPU(compute=1000, memory=2000)
+    node_spec = NodeSpec(devices=(gpu_spec,), local=400, tx=50, rx=50, host=4)
 
     if case == "colocated":
         w = Workspace(stages=["launch", "attention"])
-        n0 = w.add("n0", gpu_node(node_spec))
+        n0 = w.add("n0", node(node_spec))
         kv = w.pool("kv", "page", 128)
         sched = w.add(
             "serving",
@@ -37,8 +37,8 @@ def build(*, case: str = "pd_healthy"):
         op = w.add(
             "op",
             attention_op(
-                n0.cards[0].sm,
-                n0.cards[0].hbm,
+                n0.devices[0].compute("attention"),
+                n0.devices[0].memory(),
                 flops_per_token=2000,
                 attention_flops_per_kv_token=64,
                 weight_bytes=20000,
@@ -57,8 +57,8 @@ def build(*, case: str = "pd_healthy"):
         raise ValueError(f"unknown case {case!r}")
 
     w = Workspace(stages=["launch", "attention", "alpha", "kv_transfer"])
-    p_node = w.add("prefill_node", gpu_node(node_spec))
-    d_node = w.add("decode_node", gpu_node(node_spec))
+    p_node = w.add("prefill_node", node(node_spec))
+    d_node = w.add("decode_node", node(node_spec))
     fabric = w.flow("fabric", "B/ns", 80)
 
     p_kv = w.pool("p_kv", "page", 128)
@@ -73,8 +73,8 @@ def build(*, case: str = "pd_healthy"):
     p_op = w.add(
         "p_op",
         attention_op(
-            p_node.cards[0].sm,
-            p_node.cards[0].hbm,
+            p_node.devices[0].compute("attention"),
+            p_node.devices[0].memory(),
             flops_per_token=2000,
             attention_flops_per_kv_token=64,
             weight_bytes=20000,
@@ -94,8 +94,8 @@ def build(*, case: str = "pd_healthy"):
     d_op = w.add(
         "d_op",
         attention_op(
-            d_node.cards[0].sm,
-            d_node.cards[0].hbm,
+            d_node.devices[0].compute("attention"),
+            d_node.devices[0].memory(),
             flops_per_token=2000,
             attention_flops_per_kv_token=64,
             weight_bytes=20000,

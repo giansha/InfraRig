@@ -5,7 +5,7 @@ from fractions import Fraction
 import pytest
 
 import infragym as g
-from infragym.components.admission import admission, validate_job
+from infragym.components.device.admission import admission, validate_job
 
 
 def model(*, feedback=True, **settings):

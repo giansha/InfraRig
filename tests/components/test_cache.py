@@ -3,7 +3,7 @@
 import pytest
 
 import infragym as g
-from infragym.components.cache import Entry, SlotCache
+from infragym.components.device.cache import Entry, SlotCache
 
 REF = g.ObjectRef("host", 0, 1)
 

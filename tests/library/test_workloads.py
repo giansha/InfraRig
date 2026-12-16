@@ -9,7 +9,7 @@ import pytest
 
 from infragym import Model
 from infragym.core.schedulers import HeapScheduler, SimPyScheduler
-from infragym.library import GPU, Workspace, describe, gpu, replay
+from infragym.library import GPU, Workspace, describe, device, replay
 from infragym.library.blocks import (
     attention_op,
     closed_loop_source,
@@ -39,7 +39,7 @@ def test_catalog_exposes_composable_batcher_and_workload_sources():
 def test_closed_loop_context_accumulation_clamping_and_think_spans():
     def run_case(*, accumulate: bool, max_ctx: int):
         w = Workspace(stages=["think", "compute"])
-        card = w.add("gpu0", gpu(GPU(sm=100, hbm=100)))
+        dev = w.add("gpu0", device(GPU(compute=100, memory=100)))
         kv = w.pool("kv", "page", 64)
         clients = w.add(
             "clients",
@@ -58,7 +58,7 @@ def test_closed_loop_context_accumulation_clamping_and_think_spans():
         )
         op = w.add(
             "op",
-            curve_op(card.sm, ref_sm_rate=100, base_ns=10, prefill_points=[[64, 64]]),
+            curve_op(dev.compute(), ref_compute_rate=100, base_ns=10, prefill_points=[[64, 64]]),
             scope="gpu0",
         )
         w.connect(clients["send"], sched["arrive"])
@@ -85,7 +85,7 @@ def test_closed_loop_context_accumulation_clamping_and_think_spans():
 def test_closed_loop_think_jitter_is_bounded_and_deterministic():
     def run_with_seed(seed: int):
         w = Workspace(stages=["think", "compute"])
-        card = w.add("gpu0", gpu(GPU(sm=100, hbm=100)))
+        dev = w.add("gpu0", device(GPU(compute=100, memory=100)))
         kv = w.pool("kv", "page", 32)
         clients = w.add(
             "clients",
@@ -102,7 +102,7 @@ def test_closed_loop_think_jitter_is_bounded_and_deterministic():
             serving_batcher(kv, max_num_batched_tokens=64, max_num_seqs=4, page_size=16),
             scope="gpu0",
         )
-        op = w.add("op", curve_op(card.sm, ref_sm_rate=100, base_ns=10), scope="gpu0")
+        op = w.add("op", curve_op(dev.compute(), ref_compute_rate=100, base_ns=10), scope="gpu0")
         w.connect(clients["send"], sched["arrive"])
         w.connect(sched["dispatch"], op["work"])
         w.connect(op["done"], sched["step_done"])
@@ -124,7 +124,7 @@ def test_closed_loop_think_jitter_is_bounded_and_deterministic():
 
 def test_mixed_open_tidal_closed_loop_and_trace_sources_with_session_timeout_rate(tmp_path):
     w = Workspace(stages=["think", "launch", "attention"])
-    card = w.add("gpu0", gpu(GPU(sm=1000, hbm=2000)))
+    dev = w.add("gpu0", device(GPU(compute=1000, memory=2000)))
     kv = w.pool("kv", "page", 128)
 
     bg = w.add(
@@ -165,8 +165,8 @@ def test_mixed_open_tidal_closed_loop_and_trace_sources_with_session_timeout_rat
     op = w.add(
         "op",
         attention_op(
-            card.sm,
-            card.hbm,
+            dev.compute("attention"),
+            dev.memory(),
             flops_per_token=2000,
             attention_flops_per_kv_token=64,
             weight_bytes=10000,
@@ -226,7 +226,7 @@ def test_mixed_open_tidal_closed_loop_and_trace_sources_with_session_timeout_rat
 def test_workloads_heap_simpy_equivalence():
     pytest.importorskip("simpy")
     w = Workspace(stages=["think", "compute"])
-    card = w.add("gpu0", gpu(GPU(sm=100, hbm=200)))
+    dev = w.add("gpu0", device(GPU(compute=100, memory=200)))
     kv = w.pool("kv", "page", 64)
     bg = w.add(
         "bg",
@@ -253,7 +253,11 @@ def test_workloads_heap_simpy_equivalence():
         serving_batcher(kv, max_num_batched_tokens=64, max_num_seqs=4, page_size=16),
         scope="gpu0",
     )
-    op = w.add("op", curve_op(card.sm, ref_sm_rate=100, base_ns=10, stage="compute"), scope="gpu0")
+    op = w.add(
+        "op",
+        curve_op(dev.compute(), ref_compute_rate=100, base_ns=10, stage="compute"),
+        scope="gpu0",
+    )
     for src in (bg, agents):
         w.connect(src["send"], sched["arrive"])
         w.connect(sched["completed"], src["done"])
@@ -268,7 +272,7 @@ def test_workloads_heap_simpy_equivalence():
 def test_open_workload_poisson_and_constant_modes_and_validation():
     for mode in ("constant", "poisson"):
         w = Workspace()
-        card = w.add("gpu0", gpu(GPU(sm=100, hbm=100)))
+        dev = w.add("gpu0", device(GPU(compute=100, memory=100)))
         kv = w.pool("kv", "page", 32)
         src = w.add(
             "src",
@@ -281,7 +285,7 @@ def test_open_workload_poisson_and_constant_modes_and_validation():
             ),
         )
         sched = w.add("sched", serving_batcher(kv, max_num_batched_tokens=64, max_num_seqs=8))
-        op = w.add("op", curve_op(card.sm, ref_sm_rate=100, base_ns=5))
+        op = w.add("op", curve_op(dev.compute(), ref_compute_rate=100, base_ns=5))
         w.connect(src["send"], sched["arrive"])
         w.connect(sched["completed"], src["done"])
         w.connect(sched["dispatch"], op["work"])
@@ -292,11 +296,11 @@ def test_open_workload_poisson_and_constant_modes_and_validation():
 
     # Invalid phases/profiles rejected at compile time.
     w_bad = Workspace()
-    card = w_bad.add("gpu0", gpu(GPU(sm=100, hbm=100)))
+    dev = w_bad.add("gpu0", device(GPU(compute=100, memory=100)))
     kv = w_bad.pool("kv", "page", 8)
     src = w_bad.add("src", open_workload(mode="phases", phases=[], profiles=[[1, 16, 2, 64, 0]]))
     sched = w_bad.add("sched", serving_batcher(kv, max_num_batched_tokens=32, max_num_seqs=4))
-    op = w_bad.add("op", curve_op(card.sm, ref_sm_rate=100, base_ns=5))
+    op = w_bad.add("op", curve_op(dev.compute(), ref_compute_rate=100, base_ns=5))
     w_bad.connect(src["send"], sched["arrive"])
     w_bad.connect(sched["completed"], src["done"])
     w_bad.connect(sched["dispatch"], op["work"])

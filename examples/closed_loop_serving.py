@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from infragym.library import GPU, Workspace, gpu, replay
+from infragym.library import GPU, Workspace, device, replay
 from infragym.library.blocks import (
     attention_op,
     cached_serving_batcher,
@@ -21,7 +21,7 @@ def build(
     with_cache_and_spec: bool = False,
 ):
     w = Workspace(stages=["think", "launch", "attention"])
-    card = w.add("gpu0", gpu(GPU(sm=1000, hbm=2000)))
+    dev = w.add("gpu0", device(GPU(compute=1000, memory=2000)))
     kv = w.pool("kv_pool", "page", 128)
 
     agents = w.add(
@@ -70,8 +70,8 @@ def build(
     op = w.add(
         "op",
         attention_op(
-            card.sm,
-            card.hbm,
+            dev.compute("attention"),
+            dev.memory(),
             flops_per_token=2000,
             attention_flops_per_kv_token=64,
             weight_bytes=20000,

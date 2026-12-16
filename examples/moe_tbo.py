@@ -3,26 +3,31 @@
 import argparse
 from pathlib import Path
 
-from infragym.library import GPU, Workspace, gpu, replay
-from infragym.library.blocks import all_reduce_sm, comm_driver, operator_source, roofline_op
+from infragym.library import GPU, Workspace, device, replay
+from infragym.library.blocks import (
+    all_reduce_compute,
+    comm_driver,
+    operator_source,
+    roofline_op,
+)
 
 
 def build(
     *,
     mode: str = "tbo",
     batch_scale: str = "large",
-    sm_flops_per_byte: int = 1000,
+    compute_flops_per_byte: int = 1000,
     alpha_ns: int = 110,
 ):
-    """Compare sequential vs two-batch overlap on shared GPU SM + RDMA fabric.
+    """Compare sequential vs two-batch overlap on shared device compute + RDMA fabric.
 
     Synthetic parameters illustrating Evidence Card E-04:
     - Large batch: TBO overlaps micro-batch compute with RDMA comm -> lower latency.
-    - Small batch with SM contention + alpha: TBO pays 2*alpha and slows compute -> reversal!
-    - Small batch with 0 SM contention (low-latency pure RDMA): removes compute slowdown.
+    - Small batch with compute contention + alpha: TBO pays 2*alpha and slows compute -> reversal!
+    - Small batch with 0 compute contention (low-latency pure RDMA): removes compute slowdown.
     """
     w = Workspace(stages=["alpha", "compute", "all_reduce"], overlap=["compute", "all_reduce"])
-    card = w.add("gpu0", gpu(GPU(sm=100_000, hbm=10_000)))
+    dev = w.add("gpu0", device(GPU(compute=100_000, memory=10_000)))
     rdma = w.flow("rdma", "B/ns", 50)
 
     if batch_scale == "large":
@@ -33,17 +38,19 @@ def build(
         raise ValueError(f"unknown batch_scale {batch_scale!r}")
 
     osrc = w.add("osrc", operator_source())
-    op = w.add("op", roofline_op(card.sm, card.hbm, streams=1, stage="compute"), scope="gpu0")
+    op = w.add(
+        "op", roofline_op(dev.compute(), dev.memory(), streams=1, stage="compute"), scope="gpu0"
+    )
     csrc = w.add("csrc", comm_driver())
     comm = w.add(
         "comm",
-        all_reduce_sm(
+        all_reduce_compute(
             rdma,
-            card.sm,
+            dev.compute(),
             ranks=2,
             algo="flat",
             alpha_ns=alpha_ns,
-            sm_flops_per_byte=sm_flops_per_byte,
+            compute_flops_per_byte=compute_flops_per_byte,
         ),
         scope="gpu0",
     )
@@ -81,8 +88,8 @@ def main():
         ("small_tbo_ht", "tbo", "small", 1000),
         ("small_tbo_ll0sm", "tbo", "small", 0),
     ]
-    for label, mode, scale, sm_fpb in scenarios:
-        model = build(mode=mode, batch_scale=scale, sm_flops_per_byte=sm_fpb)
+    for label, mode, scale, c_fpb in scenarios:
+        model = build(mode=mode, batch_scale=scale, compute_flops_per_byte=c_fpb)
         if args.save_model and label == "large_tbo_ht":
             model.save(args.save_model)
         out = replay(model)

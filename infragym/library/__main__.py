@@ -5,6 +5,7 @@ import json
 import sys
 
 from . import describe, templates
+from .definitions import LAYERS
 
 
 def main(argv=None):
@@ -12,7 +13,13 @@ def main(argv=None):
     parser.add_argument(
         "block",
         nargs="?",
-        help="Optional block type (e.g. curve_op@1 or curve_op) to inspect in detail",
+        help="Optional block type (e.g. grouped_moe_op@1 or open_workload) to inspect in detail",
+    )
+    parser.add_argument(
+        "--layer",
+        choices=LAYERS,
+        default=None,
+        help="Filter catalog blocks by structural scale layer",
     )
     parser.add_argument("--templates", action="store_true", help="List full graph builders")
     args = parser.parse_args(argv)
@@ -20,6 +27,8 @@ def main(argv=None):
         data = templates()
     else:
         catalog = describe()
+        if args.layer is not None:
+            catalog = {k: v for k, v in catalog.items() if v["layer"] == args.layer}
         if args.block is None:
             data = catalog
         elif args.block in catalog:

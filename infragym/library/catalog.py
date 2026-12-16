@@ -5,8 +5,8 @@ from dataclasses import replace
 from fractions import Fraction
 
 from infragym.assembly import ComponentType, Model, Port
-from infragym.components.overlap import overlap_window, validate_window
-from infragym.components.sequence import pair_sequence
+from infragym.components.execution.overlap import overlap_window, validate_window
+from infragym.components.execution.sequence import pair_sequence
 from infragym.pipeline import components as pipeline_components
 
 from .definitions import Card
@@ -118,6 +118,7 @@ def _cards():
                     "[id, prepare_ns, bytes, compute_ns]] pairs; durations accept int>=0 or 'p/q'."
                 ),
             },
+            layer="execution",
         ),
         "admission@1": Card(
             replace(base["admission@1"], finish=_admission_report),
@@ -126,18 +127,28 @@ def _cards():
             "Finite window.",
             ("window",),
             param_specs={"window": "int>=1: maximum concurrent admitted jobs in flight."},
+            layer="device",
         ),
         "staging@1": Card(
             base["staging@1"],
             "staging",
             ("shared_link", "visibility"),
             "Bounded slots with consumption acknowledgement.",
+            layer="device",
         ),
         "compute@1": Card(
-            base["compute@1"], "compute", ("engine_leases",), "Fixed cost after visibility."
+            base["compute@1"],
+            "compute",
+            ("engine_leases",),
+            "Fixed cost after visibility.",
+            layer="device",
         ),
         "fork_join@1": Card(
-            _window(), "overlap", common, limit + "All compute eligible immediately."
+            _window(),
+            "overlap",
+            common,
+            limit + "All compute eligible immediately.",
+            layer="execution",
         ),
         "submit_tail@1": Card(
             _window("tail_ns"),
@@ -150,6 +161,7 @@ def _cards():
                     "int>=1 or exact 'p/q' ns: compute suffix launched after host preparation."
                 ),
             },
+            layer="execution",
         ),
         "submit_burst@1": Card(
             _window("segments_ns"),
@@ -163,6 +175,7 @@ def _cards():
                     "host preparation; entries accept int or exact 'p/q' ns."
                 ),
             },
+            layer="execution",
         ),
     }
 
@@ -183,6 +196,7 @@ def describe():
 
     return {
         name: dict(
+            layer=card.layer,
             family=card.family,
             provides=card.provides,
             needs=card.needs,

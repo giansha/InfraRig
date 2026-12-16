@@ -5,10 +5,10 @@ from pathlib import Path
 
 from infragym.library import (
     GPU,
-    GPUNode,
+    NodeSpec,
     TokenBatch,
     Workspace,
-    gpu_node,
+    node,
     replay,
     subsystem,
 )
@@ -54,13 +54,15 @@ def exchange(w, phase, incoming, owners, fabric):
 
 
 @subsystem
-def submitted_expert(w, card, host, cycles, streams, **params):
+def submitted_expert(w, dev, host, cycles, streams, **params):
     """An optional local replacement with the same work and done ports."""
     owner = f"gpu{params['rank']}"
     projection = w.add("project", expert_work(**params), scope=owner)
     cpu = w.add("thread", host_thread(host, cycles=cycles), scope=host.name)
     op = w.add(
-        "device", roofline_op(card.sm, card.hbm, streams=streams, stage="expert_gemm"), scope=owner
+        "device",
+        roofline_op(dev.compute("moe"), dev.memory(), streams=streams, stage="expert_gemm"),
+        scope=owner,
     )
     w.connect(projection["launch"], cpu["work"])
     w.connect(cpu["submitted"], op["work"])
@@ -95,24 +97,22 @@ def assemble(
         stages=["dispatch", "submit", "expert_gemm", "combine"],
         overlap=[["dispatch", "combine"], "expert_gemm"],
     )
-    machines = [w.add(f"n{i}", gpu_node(node)) for i, node in enumerate(nodes)]
-    cards = [card for node in machines for card in node.cards]
-    owners = [node for node in machines for _ in node.cards]
+    machines = [w.add(f"n{i}", node(spec)) for i, spec in enumerate(nodes)]
+    devices = [dev for m in machines for dev in m.devices]
+    owners = [m for m in machines for _ in m.devices]
     shared = w.flow("fabric", "B/ns", fabric)
-    ranks = len(cards)
+    ranks = len(devices)
 
     router = w.add("router", topk_router(ranks=ranks, placement=placement, top_k=top_k, hot=hot))
     dispatched = w.add("dispatch", exchange("dispatch", router["routed"], owners, shared))
 
     computed = w.add("expert_gemm", barrier("expert_gemm", ranks), scope="control")
-    for rank, card in enumerate(cards):
+    for rank, dev in enumerate(devices):
         params = dict(rank=rank, flops_per_token=flops_per_token, weight_bytes=weight_bytes)
         if submit_cycles and rank in submit_cycles:
-            stage = submitted_expert(
-                card, owners[rank].host, submit_cycles[rank], streams, **params
-            )
+            stage = submitted_expert(dev, owners[rank].host, submit_cycles[rank], streams, **params)
         else:
-            stage = expert_stage(card.sm, card.hbm, streams=streams, **params)
+            stage = expert_stage(dev.compute("moe"), dev.memory(), streams=streams, **params)
         worker = w.add(f"gpu{rank}", stage)
         w.connect(dispatched, worker["work"])
         w.connect(worker["done"], computed["ack"])
@@ -135,8 +135,8 @@ def assemble(
 def build(case):
     if case not in CASES:
         raise ValueError("unknown scenario")
-    gpu = GPU(sm=100_000, hbm=3_000)
-    node = GPUNode(cards=(gpu, gpu), local=400, tx=50, rx=50, host=4)
+    gpu_spec = GPU(compute=100_000, memory=3_000)
+    machine_spec = NodeSpec(devices=(gpu_spec, gpu_spec), local=400, tx=50, rx=50, host=4)
     batches = [TokenBatch("b0", (64, 64, 64, 64), 4096)]
     if case == "burst":
         batches.extend(
@@ -146,7 +146,7 @@ def build(case):
             ]
         )
     return assemble(
-        [node, node],
+        [machine_spec, machine_spec],
         fabric=80,
         placement=(0, 1, 2, 3, 0, 1, 2, 3),
         top_k=2,

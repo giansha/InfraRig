@@ -56,11 +56,16 @@ def _exposed(value):
     if isinstance(value, (Endpoint, Resource, Actor)):
         return value.name
     if isinstance(value, dict):
-        return {str(k): _exposed(v) for k, v in value.items()}
+        items = {str(k): v for k, raw in value.items() if (v := _exposed(raw)) is not None}
+        return items or None
     if isinstance(value, (list, tuple)):
-        return [_exposed(v) for v in value]
+        items = [v for raw in value if (v := _exposed(raw)) is not None]
+        return items or None
     if is_dataclass(value) and not isinstance(value, type):
-        return {f.name: _exposed(getattr(value, f.name)) for f in fields(value)}
+        items = {
+            f.name: v for f in fields(value) if (v := _exposed(getattr(value, f.name))) is not None
+        }
+        return items or None
     return None
 
 

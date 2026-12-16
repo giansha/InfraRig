@@ -440,8 +440,8 @@
     },
     "gpu0": {
       "bind": {
-        "hbm": "n0/gpu0/hbm",
-        "sm": "n0/gpu0/sm"
+        "compute": "n0/gpu0/compute",
+        "memory": "n0/gpu0/memory"
       },
       "params": {
         "flops_per_token": 4000000,
@@ -454,8 +454,8 @@
     },
     "gpu1": {
       "bind": {
-        "hbm": "n0/gpu1/hbm",
-        "sm": "n0/gpu1/sm"
+        "compute": "n0/gpu1/compute",
+        "memory": "n0/gpu1/memory"
       },
       "params": {
         "flops_per_token": 4000000,
@@ -468,8 +468,8 @@
     },
     "gpu2": {
       "bind": {
-        "hbm": "n1/gpu0/hbm",
-        "sm": "n1/gpu0/sm"
+        "compute": "n1/gpu0/compute",
+        "memory": "n1/gpu0/memory"
       },
       "params": {
         "flops_per_token": 4000000,
@@ -482,8 +482,8 @@
     },
     "gpu3": {
       "bind": {
-        "hbm": "n1/gpu1/hbm",
-        "sm": "n1/gpu1/sm"
+        "compute": "n1/gpu1/compute",
+        "memory": "n1/gpu1/memory"
       },
       "params": {
         "flops_per_token": 4000000,
@@ -1073,14 +1073,22 @@
       "n0": {
         "components": [],
         "exposed": {
-          "cards": [
+          "devices": [
             {
-              "hbm": "n0/gpu0/hbm",
-              "sm": "n0/gpu0/sm"
+              "compute_units": {
+                "compute": "n0/gpu0/compute"
+              },
+              "memory_tiers": {
+                "memory": "n0/gpu0/memory"
+              }
             },
             {
-              "hbm": "n0/gpu1/hbm",
-              "sm": "n0/gpu1/sm"
+              "compute_units": {
+                "compute": "n0/gpu1/compute"
+              },
+              "memory_tiers": {
+                "memory": "n0/gpu1/memory"
+              }
             }
           ],
           "host": "n0/host",
@@ -1099,47 +1107,63 @@
           "n0/gpu0",
           "n0/gpu1"
         ],
-        "template": "gpu_node"
+        "template": "node"
       },
       "n0/gpu0": {
         "components": [],
         "exposed": {
-          "hbm": "n0/gpu0/hbm",
-          "sm": "n0/gpu0/sm"
+          "compute_units": {
+            "compute": "n0/gpu0/compute"
+          },
+          "memory_tiers": {
+            "memory": "n0/gpu0/memory"
+          }
         },
         "parent": "n0",
         "resources": [
-          "n0/gpu0/hbm",
-          "n0/gpu0/sm"
+          "n0/gpu0/compute",
+          "n0/gpu0/memory"
         ],
         "subsystems": [],
-        "template": "gpu"
+        "template": "device"
       },
       "n0/gpu1": {
         "components": [],
         "exposed": {
-          "hbm": "n0/gpu1/hbm",
-          "sm": "n0/gpu1/sm"
+          "compute_units": {
+            "compute": "n0/gpu1/compute"
+          },
+          "memory_tiers": {
+            "memory": "n0/gpu1/memory"
+          }
         },
         "parent": "n0",
         "resources": [
-          "n0/gpu1/hbm",
-          "n0/gpu1/sm"
+          "n0/gpu1/compute",
+          "n0/gpu1/memory"
         ],
         "subsystems": [],
-        "template": "gpu"
+        "template": "device"
       },
       "n1": {
         "components": [],
         "exposed": {
-          "cards": [
+          "devices": [
             {
-              "hbm": "n1/gpu0/hbm",
-              "sm": "n1/gpu0/sm"
+              "compute_units": {
+                "compute": "n1/gpu0/compute"
+              },
+              "memory_tiers": {
+                "memory": "n1/gpu0/memory"
+              }
             },
             {
-              "hbm": "n1/gpu1/hbm",
-              "sm": "n1/gpu1/sm"
+              "compute_units": {
+                "compute": "n1/gpu1/compute"
+              },
+              "memory_tiers": {
+                "memory": "n1/gpu1/memory"
+              }
             }
           ],
           "host": "n1/host",
@@ -1158,35 +1182,43 @@
           "n1/gpu0",
           "n1/gpu1"
         ],
-        "template": "gpu_node"
+        "template": "node"
       },
       "n1/gpu0": {
         "components": [],
         "exposed": {
-          "hbm": "n1/gpu0/hbm",
-          "sm": "n1/gpu0/sm"
+          "compute_units": {
+            "compute": "n1/gpu0/compute"
+          },
+          "memory_tiers": {
+            "memory": "n1/gpu0/memory"
+          }
         },
         "parent": "n1",
         "resources": [
-          "n1/gpu0/hbm",
-          "n1/gpu0/sm"
+          "n1/gpu0/compute",
+          "n1/gpu0/memory"
         ],
         "subsystems": [],
-        "template": "gpu"
+        "template": "device"
       },
       "n1/gpu1": {
         "components": [],
         "exposed": {
-          "hbm": "n1/gpu1/hbm",
-          "sm": "n1/gpu1/sm"
+          "compute_units": {
+            "compute": "n1/gpu1/compute"
+          },
+          "memory_tiers": {
+            "memory": "n1/gpu1/memory"
+          }
         },
         "parent": "n1",
         "resources": [
-          "n1/gpu1/hbm",
-          "n1/gpu1/sm"
+          "n1/gpu1/compute",
+          "n1/gpu1/memory"
         ],
         "subsystems": [],
-        "template": "gpu"
+        "template": "device"
       }
     }
   },
@@ -1196,25 +1228,25 @@
       "kind": "flow",
       "unit": "B/ns"
     },
-    "n0/gpu0/hbm": {
-      "capacity": 3000,
-      "kind": "flow",
-      "unit": "B/ns"
-    },
-    "n0/gpu0/sm": {
+    "n0/gpu0/compute": {
       "capacity": 100000,
       "kind": "flow",
       "unit": "FLOP/ns"
     },
-    "n0/gpu1/hbm": {
+    "n0/gpu0/memory": {
       "capacity": 3000,
       "kind": "flow",
       "unit": "B/ns"
     },
-    "n0/gpu1/sm": {
+    "n0/gpu1/compute": {
       "capacity": 100000,
       "kind": "flow",
       "unit": "FLOP/ns"
+    },
+    "n0/gpu1/memory": {
+      "capacity": 3000,
+      "kind": "flow",
+      "unit": "B/ns"
     },
     "n0/host": {
       "capacity": 4,
@@ -1236,25 +1268,25 @@
       "kind": "flow",
       "unit": "B/ns"
     },
-    "n1/gpu0/hbm": {
-      "capacity": 3000,
-      "kind": "flow",
-      "unit": "B/ns"
-    },
-    "n1/gpu0/sm": {
+    "n1/gpu0/compute": {
       "capacity": 100000,
       "kind": "flow",
       "unit": "FLOP/ns"
     },
-    "n1/gpu1/hbm": {
+    "n1/gpu0/memory": {
       "capacity": 3000,
       "kind": "flow",
       "unit": "B/ns"
     },
-    "n1/gpu1/sm": {
+    "n1/gpu1/compute": {
       "capacity": 100000,
       "kind": "flow",
       "unit": "FLOP/ns"
+    },
+    "n1/gpu1/memory": {
+      "capacity": 3000,
+      "kind": "flow",
+      "unit": "B/ns"
     },
     "n1/host": {
       "capacity": 4,

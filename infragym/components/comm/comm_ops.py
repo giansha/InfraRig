@@ -1,4 +1,4 @@
-"""Collective communication, alpha-beta bandwidth curves, SM contention and KV transfers."""
+"""Collective communication, alpha-beta bandwidth curves, compute contention and KV transfers."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from infragym.core.capacity import Acquire, Allocate, Granted, Release, Retire
 from infragym.core.events import Emit, Finished, Fixed, Message, Start
 from infragym.core.rates import Flow
 
-from .stream import StreamQueue
+from infragym.components.execution.stream import StreamQueue
 
 
 def _id_str(value) -> bool:
@@ -85,15 +85,15 @@ def _make_comm_flow(
     effective_bytes: Fraction,
     links: tuple[str, ...],
     *,
-    sm: str | None = None,
-    sm_flops_per_byte: int = 0,
+    compute: str | None = None,
+    compute_flops_per_byte: int = 0,
 ) -> Flow:
     demands: list[tuple[str, int | Fraction]] = [(link, 1) for link in links]
     weight: int | Fraction = 1
-    if sm is not None and sm_flops_per_byte > 0:
-        demands.append((sm, sm_flops_per_byte))
-        # Normalize weight to SM units so SM saturation shares fairly with compute flows.
-        weight = Fraction(1, sm_flops_per_byte)
+    if compute is not None and compute_flops_per_byte > 0:
+        demands.append((compute, compute_flops_per_byte))
+        # Normalize weight to compute units so saturation shares fairly with compute flows.
+        weight = Fraction(1, compute_flops_per_byte)
     return Flow(effective_bytes, tuple(demands), weight=weight)
 
 
@@ -128,10 +128,10 @@ def comm_driver_report(state, params: dict) -> dict:
     return {"completed_ns": done}
 
 
-def _build_all_reduce(ctx: Binding, *, with_sm: bool):
+def _build_all_reduce(ctx: Binding, *, with_compute: bool):
     expected = {"ranks", "algo", "alpha_ns", "bw_curve", "stage"}
-    if with_sm:
-        expected = expected | {"sm_flops_per_byte"}
+    if with_compute:
+        expected = expected | {"compute_flops_per_byte"}
     p = ctx.params
     if (
         p.keys() != expected
@@ -139,7 +139,7 @@ def _build_all_reduce(ctx: Binding, *, with_sm: bool):
         or p["algo"] not in ("ring", "tree", "flat")
         or not _nonneg_int(p["alpha_ns"])
         or not _valid_stage(p["stage"])
-        or (with_sm and not _nonneg_int(p["sm_flops_per_byte"]))
+        or (with_compute and not _nonneg_int(p["compute_flops_per_byte"]))
     ):
         raise ValueError("invalid all_reduce parameters")
 
@@ -149,8 +149,8 @@ def _build_all_reduce(ctx: Binding, *, with_sm: bool):
     curve = _validate_bw_curve(p["bw_curve"])
     stage = p["stage"]
     link = ctx.resources["link"]
-    sm = ctx.resources["sm"] if with_sm else None
-    sm_fpb = p["sm_flops_per_byte"] if with_sm else 0
+    compute = ctx.resources["compute"] if with_compute else None
+    compute_fpb = p["compute_flops_per_byte"] if with_compute else 0
 
     def react(state, event, view):
         queue, jobs = state or (StreamQueue(), {})
@@ -169,13 +169,17 @@ def _build_all_reduce(ctx: Binding, *, with_sm: bool):
                     jobs[alpha_id] = (event.payload, True)
                 else:
                     xfer_id = f"{view.actor}:{op_id}:{stage}"
-                    flow = _make_comm_flow(eff_bytes, (link,), sm=sm, sm_flops_per_byte=sm_fpb)
+                    flow = _make_comm_flow(
+                        eff_bytes, (link,), compute=compute, compute_flops_per_byte=compute_fpb
+                    )
                     jobs[alpha_id] = (event.payload, False)
                     jobs[xfer_id] = (event.payload, True)
                     queue = queue.submit(Start(xfer_id, flow, correlation_ids=(op_id,)))
             else:
                 xfer_id = f"{view.actor}:{op_id}:{stage}"
-                flow = _make_comm_flow(eff_bytes, (link,), sm=sm, sm_flops_per_byte=sm_fpb)
+                flow = _make_comm_flow(
+                    eff_bytes, (link,), compute=compute, compute_flops_per_byte=compute_fpb
+                )
                 jobs[xfer_id] = (event.payload, True)
                 queue = queue.submit(Start(xfer_id, flow, correlation_ids=(op_id,)))
         elif isinstance(event, Finished) and event.outcome == "COMPLETED":
@@ -196,17 +200,17 @@ def _build_all_reduce(ctx: Binding, *, with_sm: bool):
 
 def all_reduce(ctx: Binding):
     """Collective AllReduce with alpha startup latency and size-dependent bus efficiency."""
-    return _build_all_reduce(ctx, with_sm=False)
+    return _build_all_reduce(ctx, with_compute=False)
 
 
-def all_reduce_sm(ctx: Binding):
-    """Collective AllReduce that also contends on GPU SM capacity while transmitting."""
-    return _build_all_reduce(ctx, with_sm=True)
+def all_reduce_compute(ctx: Binding):
+    """Collective AllReduce that also contends on device compute capacity while transmitting."""
+    return _build_all_reduce(ctx, with_compute=True)
 
 
-def rdma_sm_path(ctx: Binding):
-    """Directed RDMA path for routed_plan@1 with optional alpha latency and GPU SM contention."""
-    expected = {"src", "dst", "phase", "alpha_ns", "sm_flops_per_byte"}
+def rdma_compute_path(ctx: Binding):
+    """Directed RDMA path for routed_plan@1 with optional alpha latency and compute contention."""
+    expected = {"src", "dst", "phase", "alpha_ns", "compute_flops_per_byte"}
     p = ctx.params
     if (
         p.keys() != expected
@@ -215,17 +219,17 @@ def rdma_sm_path(ctx: Binding):
         or not _nonneg_int(p["dst"])
         or p["src"] == p["dst"]
         or not _nonneg_int(p["alpha_ns"])
-        or not _nonneg_int(p["sm_flops_per_byte"])
+        or not _nonneg_int(p["compute_flops_per_byte"])
     ):
-        raise ValueError("invalid rdma_sm_path parameters")
+        raise ValueError("invalid rdma_compute_path parameters")
 
     src, dst, phase = p["src"], p["dst"], p["phase"]
     alpha_ns = p["alpha_ns"]
-    sm_fpb = p["sm_flops_per_byte"]
+    compute_fpb = p["compute_flops_per_byte"]
     links = (ctx.resources["tx"], ctx.resources["fabric"], ctx.resources["rx"])
     if len(set(links)) != 3:
-        raise ValueError("rdma_sm_path needs distinct tx, fabric and rx links")
-    sm = ctx.resources["sm"]
+        raise ValueError("rdma_compute_path needs distinct tx, fabric and rx links")
+    compute = ctx.resources["compute"]
 
     def react(state, event, view):
         pending = dict(state or ())
@@ -252,7 +256,9 @@ def rdma_sm_path(ctx: Binding):
             if name in pending:
                 raise ValueError("duplicate transfer for batch")
             pending[name] = ("xfer", plan, size_bytes)
-            flow = _make_comm_flow(size_bytes, links, sm=sm, sm_flops_per_byte=sm_fpb)
+            flow = _make_comm_flow(
+                size_bytes, links, compute=compute, compute_flops_per_byte=compute_fpb
+            )
             return pending, (Start(name, flow, correlation_ids=(plan.batch_id,)),)
 
         if (
@@ -264,11 +270,13 @@ def rdma_sm_path(ctx: Binding):
             if kind == "alpha":
                 name = f"{ctx.actor}:{plan.batch_id}:{phase}"
                 pending[name] = ("xfer", plan, size_bytes)
-                flow = _make_comm_flow(size_bytes, links, sm=sm, sm_flops_per_byte=sm_fpb)
+                flow = _make_comm_flow(
+                    size_bytes, links, compute=compute, compute_flops_per_byte=compute_fpb
+                )
                 return pending, (Start(name, flow, correlation_ids=(plan.batch_id,)),)
             return (pending or None), (Emit("done", (plan, phase, src, dst)),)
 
-        raise RuntimeError(f"unexpected rdma_sm_path event for {ctx.actor}: {event!r}")
+        raise RuntimeError(f"unexpected rdma_compute_path event for {ctx.actor}: {event!r}")
 
     return react
 

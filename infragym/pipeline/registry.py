@@ -3,8 +3,8 @@
 from dataclasses import replace
 
 from infragym.assembly import Binding, ComponentType, Port
-from infragym.components.admission import admission, validate_job
-from infragym.components.stages import compute, staging
+from infragym.components.device.admission import admission, validate_job
+from infragym.components.device.stages import compute, staging
 
 _JOB = Port("job@1", "id,ns,B,ns", validate=validate_job)
 _CREDIT = Port("credit@1", "id")

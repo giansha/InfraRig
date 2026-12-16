@@ -9,7 +9,7 @@ import pytest
 
 from infragym import Model
 from infragym.core.schedulers import HeapScheduler, SimPyScheduler
-from infragym.library import GPU, Workspace, describe, gpu, replay
+from infragym.library import GPU, Workspace, describe, device, replay
 from infragym.library.blocks import attention_op, continuous_batcher, curve_op
 
 
@@ -24,11 +24,11 @@ def _serving_workspace(
     policy="decode_first",
     use_curve=False,
     launch_overhead_ns=0,
-    sm_rate=100,
-    hbm_rate=100,
+    compute_rate=100,
+    memory_rate=100,
 ):
     w = Workspace(stages=["launch", "attention", "compute"])
-    card = w.add("gpu0", gpu(GPU(sm=sm_rate, hbm=hbm_rate)))
+    dev = w.add("gpu0", device(GPU(compute=compute_rate, memory=memory_rate)))
     kv_pool = w.pool("kv_pool", "page", kv_pages)
     sched = w.add(
         "scheduler",
@@ -46,8 +46,8 @@ def _serving_workspace(
         op = w.add(
             "op",
             curve_op(
-                card.sm,
-                ref_sm_rate=sm_rate,
+                dev.compute(),
+                ref_compute_rate=compute_rate,
                 base_ns=10,
                 prefill_points=[[16, 160], [64, 640]],
                 decode_points=[[1, 20], [4, 80]],
@@ -59,8 +59,8 @@ def _serving_workspace(
         op = w.add(
             "op",
             attention_op(
-                card.sm,
-                card.hbm,
+                dev.compute("attention"),
+                dev.memory(),
                 flops_per_token=100,
                 attention_flops_per_kv_token=10,
                 weight_bytes=500,
@@ -191,7 +191,7 @@ def test_two_batchers_sharing_one_kv_pool_arbitrate_without_deadlock():
     w = Workspace()
     kv_pool = w.pool("shared_kv", "page", 2)
     for name in ("a", "b"):
-        card = w.add(f"gpu_{name}", gpu(GPU(sm=100, hbm=100)))
+        dev = w.add(f"gpu_{name}", device(GPU(compute=100, memory=100)))
         sched = w.add(
             f"sched_{name}",
             continuous_batcher(kv_pool, max_num_batched_tokens=16, max_num_seqs=2, page_size=4),
@@ -199,7 +199,7 @@ def test_two_batchers_sharing_one_kv_pool_arbitrate_without_deadlock():
         )
         op = w.add(
             f"op_{name}",
-            curve_op(card.sm, ref_sm_rate=100, base_ns=10, prefill_points=[[8, 40]]),
+            curve_op(dev.compute(), ref_compute_rate=100, base_ns=10, prefill_points=[[8, 40]]),
             scope=f"gpu_{name}",
         )
         w.connect(sched["dispatch"], op["work"])
@@ -236,7 +236,7 @@ def test_curve_op_exact_interpolation_extrapolation_and_sm_contention():
     # Dynamic SM contention: two curve_op instances sharing one GPU SM run concurrently at t=0.
     # Each has solo_ns=430, so sharing 100% SM 50/50 makes both finish at 860 ns!
     w = Workspace()
-    card = w.add("gpu0", gpu(GPU(sm=100, hbm=100)))
+    dev = w.add("gpu0", device(GPU(compute=100, memory=100)))
     for i in (0, 1):
         kv = w.pool(f"kv{i}", "page", 16)
         sched = w.add(
@@ -247,8 +247,8 @@ def test_curve_op_exact_interpolation_extrapolation_and_sm_contention():
         op = w.add(
             f"op{i}",
             curve_op(
-                card.sm,
-                ref_sm_rate=100,
+                dev.compute(),
+                ref_compute_rate=100,
                 base_ns=10,
                 prefill_points=[[16, 160], [64, 640]],
                 kv_points=[[64, 32], [256, 128]],
@@ -316,10 +316,12 @@ def test_validation_rejects_impossible_kv_and_bad_curve_tables():
 
     # Non-monotonic curve points rejected at compile time.
     w = Workspace()
-    card = w.add("gpu0", gpu(GPU(sm=100, hbm=100)))
+    dev = w.add("gpu0", device(GPU(compute=100, memory=100)))
     kv = w.pool("kv", "page", 8)
     s = w.add("s", continuous_batcher(kv, max_num_batched_tokens=16, max_num_seqs=2))
-    op = w.add("op", curve_op(card.sm, ref_sm_rate=100, prefill_points=[[16, 100], [16, 200]]))
+    op = w.add(
+        "op", curve_op(dev.compute(), ref_compute_rate=100, prefill_points=[[16, 100], [16, 200]])
+    )
     w.connect(s["dispatch"], op["work"])
     w.connect(op["done"], s["step_done"])
     with pytest.raises(ValueError, match="strictly increasing"):

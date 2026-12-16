@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 
 from infragym.assembly import Binding
-from infragym.components.cache import SlotCache
+from .cache import SlotCache
 from infragym.core.capacity import (
     Acquire,
     Allocate,
