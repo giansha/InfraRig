@@ -6,11 +6,7 @@
 
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo.svg">
-  <img src="docs/assets/logo.svg" alt="InfraRig" width="360">
-</picture>
+<img src="docs/assets/logo.svg" alt="InfraRig" width="360">
 
 <h3>Discrete-Event Simulation, Bottleneck Attribution, and Tuning Workbench for LLM Inference Infrastructure</h3>
 
