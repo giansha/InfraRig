@@ -1,0 +1,192 @@
+<div align="center">
+
+[中文](../zh/MODEL_LIBRARY.md) | English
+
+</div>
+
+# Multi-Scale Standard Model Library & Local Refinement
+
+InfraRig follows a **Python Workspace + Composable Blocks + `@subsystem` Decorator + Compiled Assembly** architecture: the runtime package owns stable block semantics, heterogeneous hardware resource templates (`device` / `node` / `gpu` / `gpu_node`), namespace isolation, and static contract checking, while engineers and AI agents own system topologies, expert placement, communication routing, workload drivers, and selective refinement inside standalone Python workspaces. Framework versions, calibration bundles, and validity bounds live alongside experiments or user workspaces rather than being hardcoded into the catalog.
+
+See [Workspace Guide](WORKSPACE.md) for wiring, export, and calibration workflows, and [Roadmap](ROADMAP.md) for version progression.
+
+## Start from a User Workspace
+
+Responsibilities split cleanly between the standard library and user workspaces (see the [Workspace Guide diagram](WORKSPACE.md#design-pattern-and-responsibility-boundaries)):
+
+- **Standard Model Library Owns**: Versioned blocks in `infrarig.library` and `infrarig.library.blocks` (operators, execution streams, device scheduling & caches, communication & cluster control, traffic sources), heterogeneous hardware specs (`DeviceSpec`, `GPU`, `NPU`, `TPU`, `NodeSpec`, `device`, `node`), pure-data quantization & architecture derivation (`DType`, `QuantPolicy`, `ModelArch`, `derive_layer_params`), microbenchmark store & planners (`CalibrationStore`, `BenchPlan`, `build_bench_plan`, `run_microbench`), `Workspace` / `@subsystem` compilation, static validation, `refine` / `expand` refinement, and the unified CLI replay runner.
+- **User Workspace Owns**: End-to-end topology, device counts and hardware parameters, expert placement and routing logic, `@subsystem` internal wiring, mixed-fidelity expansion choices, workload/fault schedules, and isolated custom behaviors via `Workspace(extra=...)`.
+
+Run `python -m infrarig.library` to inspect all **46** registered blocks, layer assignments (`layer`), and parameter schemas (`param_specs`); filter by layer with `python -m infrarig.library --layer operator`; inspect single blocks with `python -m infrarig.library <block>` (e.g. `python -m infrarig.library grouped_moe_op@1` or `open_workload`); or list templates with `python -m infrarig.library --templates` (`device@1`, `node@1`, `gpu@1`, `gpu_node@1`, `paired_windows@1`). Copy [operator_stream.py](../../examples/operator_stream.py), [moe_ep.py](../../examples/moe_ep.py), [hybrid_moe_serving.py](../../examples/hybrid_moe_serving.py), [continuous_batching.py](../../examples/continuous_batching.py), [closed_loop_serving.py](../../examples/closed_loop_serving.py), [tiered_kv_cache.py](../../examples/tiered_kv_cache.py), [moe_tbo.py](../../examples/moe_tbo.py), or [pd_disagg.py](../../examples/pd_disagg.py) into an empty external directory to customize and run immediately.
+
+The catalog is structured across 7 architectural layers supporting **zero-measurement prior derivation + optional microbenchmark calibration + Roofline ceiling analysis**:
+- **Heterogeneous Hardware (Sub-Device / Device / Node)**: [infrarig/library/hardware](../../infrarig/library/hardware) defines sub-device primitives (`ComputeUnitSpec` / `MemoryTierSpec` / `DispatchSpec`), abstract base `DeviceSpec` and `NodeSpec`, and built-in `GPU` (unified `compute` contention), `NPU` (decoupled Cube + Vector), and `TPU` (MXU + VPU + compiled low-launch overhead), supporting heterogeneous multi-accelerator nodes.
+- **Vendor-Neutral DTypes & Architecture Derivation**: [infrarig/library/quant.py](../../infrarig/library/quant.py) provides extensible `DType` (`FP32` / `FP16` / `BF16` / `FP8` / `INT8` / `NVFP4("9/2")` / `MXFP4("17/4")` / `W4A16_G128("33/8")`) and `QuantPolicy` / `QuantRule` (`QuantPolicy.from_hf_config()` parses `compressed-tensors` / `modelopt` / `fp8` / `awq` / `gptq` `quantization_config` and `ignore` rules); [infrarig/library/arch.py](../../infrarig/library/arch.py) adds `ModelArch.from_hf_config` (`attn_output_gate` / `output_gate_type` plus sliding-window/sparse indexer geometry), `EfficiencySpec.roofline()`, and `derive_layer_params()` (automatically splitting mixed-precision `shared_ffn` layers) for any `DeviceSpec`.
+- **Reusable Operator Microbenchmark Store**: [infrarig/library/calibration.py](../../infrarig/library/calibration.py) exposes `CalibrationStore`, `BenchPlan`, `build_bench_plan()`, `run_microbench()`, `make_pytorch_runner()`, and CLI (`python -m infrarig.library.calibration inspect|run`), embedding matched CSV anchors as calibrated `Flow` schedules while seamlessly falling back to analytical Roofline formulas on misses.
+- **Layered Operator & System Blocks**: Operator blocks `gemm_op@1`, `gqa_attention_op@1` (`kv_budget` sparse window & `kv_stride` compressed indexer), `linear_attn_op@1` (GDN/Mamba $O(1)$ state), `grouped_moe_op@1` (Coupon Collector + shared experts + routing skew), `elementwise_op@1`, `attention_op@1`, `curve_op@1`, `roofline_op@1`, `expert_stage@1`, `expert_work@1`, `batch_join@1`, `step_finish@1` (binding vendor-neutral `compute` / `memory` roles); execution blocks `host_thread@1`, `request_ingress@1` (HTTP/tokenizer/IPC frontend stream), `launch_overhead_op@1` (`prefill_fixed_host_ns` / `decode_fixed_host_ns` + Eager/Graph launch) and window pipeline blocks; device blocks `continuous_batcher@1` / `serving_batcher@1` / `cached_serving_batcher@1` / `spec_serving_batcher@1` (two-phase Draft + Target Verify speculative decoding), `state_pool_gate@1` (recurrent state-slot pool admission & prefix checkpoint flag), `prefix_cache@1` / `tiered_cache@1`, `admission@1` / `staging@1` / `compute@1`; communication blocks `topk_router@1`, `barrier@1`, `p2p_link@1`, `rdma_path@1`, `rdma_compute_path@1`, `all_reduce@1`, `all_reduce_compute@1`, `kv_transfer@1`, `batch_transfer_op@1` (step-level offload/embedding transfers sharing physical link contention with `tiered_cache`); cluster control `rate_control@1`; configurable workloads `open_workload@1`, `closed_loop_source@1`, `request_source@1`, `operator_source@1`, `cache_driver@1`, `comm_driver@1`.
+
+## Local Refinement & Fixed-Duration Pipeline Example
+
+Run `python -m infrarig.library` inside a project checkout or installed wheel environment to emit the versioned JSON catalog listing ports, units, resource roles, cost ownership, expressible behaviors, parameters, and assumptions. Both `describe()` and `components()` read the single registry in [catalog.py](../../infrarig/library/catalog.py).
+
+The synthetic example below shares one physical egress bus where segment one loads data and segment two overlaps computing with initiating the next transfer. Moving `3 ns` of `next` compute after host submission preserves total compute work; a third variant expands launch gaps between compute bursts:
+
+```python
+from infrarig.analysis import summarize
+from infrarig.library import components, paired_windows, refine
+
+coarse = paired_windows(
+    [[["load", 7, 8, 0], ["next", 9, 8, 6]]],
+    workers=("load", "next"), link="bus", capacity=2,
+)
+tail = refine(coarse, "next", {"post_submit_compute"}, {"tail_ns": 3})
+burst = refine(tail, "next", {"launch_gaps"}, {"segments_ns": [[1, 1]] * 3})
+for model in (coarse, tail, burst):
+    run = model.build(components()).run()
+    assert run.reason == "Completed" and run.states["driver"] == 2
+    print(run.now, summarize(run.spans)["overlap_ns"])
+```
+
+The outputs are `24 0`, `24 3`, and `26 2` (`ns`). Calling `model.save(path)` emits a compliant [Schema v1 Model document](ARCHITECTURE_V01.md#11-model-json-manifest-format) that replays standalone via `Model.load(path).build(components()).run()` without custom engines.
+
+> **Granularity Distinction**: `job@1` / `overlap` fixed-duration pipeline templates (one in-flight job per worker instance) suit prefetch/launch window alignment studies; dynamic serving and operator-attribution blocks accept token counts, expert routing scores, batch shapes, and FLOP/byte demands directly.
+
+## Three Orthogonal Dimensions of the Multi-Scale Library
+
+The standard library separates *what topology is built*, *how finely a region is modeled*, and *where parameters come from* into three independent axes.
+
+### 1. Structural Scale
+
+Inference systems span operators through multi-node cluster fabrics. Library blocks compose hierarchically while permitting threads, streams, and transfers to bind across levels to unique shared hardware resources; any contended physical accelerator or memory pool must map to a single unique physical identity after compilation.
+
+| Structural Layer | Standard Modeling Objects | Key Physical Identity & Shared Contention |
+|---|---|---|
+| Operator | GEMM / GroupGEMM, Attention (Prefill / Decode), MoE experts, Quant/Dequant, empirical cost curves | FLOPs, mandatory memory bytes (`B`), kernel path & shape efficiency |
+| Thread & Execution Stream | Host prep threads, async submit queues, device streams, cross-stream dependencies | In-stream FIFO order, concurrent in-flight windows, host submission vs device start partial order |
+| Sub-Device | Compute engines / shares, HBM capacity pools & bandwidth, Copy Engines | Intra-device compute, memory bandwidth, and DMA engine contention across streams |
+| Device | Accelerator instances, paged KV cache, expert weight cache, recurrent state slots, batch scheduler | Capacity budgets, cache hit/reload/eviction, in-flight read/write lease lifecycles |
+| Node | CPU / NUMA, pinned & pageable Host DRAM pools, PCIe root complex, NVLink/PCIe interconnects, RDMA NIC | Host staging bandwidth, shared PCIe uplinks or shared NIC egress across devices |
+| Comm & Collectives | P2P transfers, async KV moves, AllToAll (EP Dispatch / Combine), AllReduce (TP) | Coupled multi-hop rate caps, fanout sharding & multi-source synchronization barriers |
+| Network & Cluster | Switch ports / spine-leaf bandwidth, cross-instance routers, delayed load snapshots, fault/throttle controllers | Hotspot port congestion, stale load views, link throttling, instance failure & timeout rerouting |
+
+### 2. Behavioral Fidelity
+
+One structural object may offer multiple coarse-to-fine block variants, allowing one system graph to mix fidelity per subsystem. For example, an accelerator can be modeled via:
+
+- **Whole-device throughput or piecewise serving curves**: ideal for fast cluster ratio sweeps or coarse routing checks.
+- **Stage-level compute & transfer blocks**: distinguishes Prefill, Decode, and data movement while omitting sub-device launch mechanics.
+- **Coupled Roofline compute & memory-bandwidth models**: derives dynamic FLOP and byte demands from runtime batch geometry via coupled `Flow` constraints.
+- **Multi-stream, Copy Engine & cache-lease models**: expands host preparation, async submission, copy streams, kernel tails/launch gaps, and `SlotCache` leases to isolate missing overlap, staging stalls, or cache reload contention.
+
+### 3. Evidence & Validity Bounds
+
+Identical wiring topologies bind parameter sets from distinct provenance tiers: analytical hardware peaks, per-op microbenchmarks, end-to-end calibration curves, or explicit exploratory assumptions. When migrating across hardware, engine releases, or concurrency regimes, component structures and port contracts transfer cleanly while bandwidths, fixed launch latencies, efficiency factors, and overlap conditions must be re-verified and labeled with provenance.
+
+## Domain Ports & Message Contracts
+
+To let downstream operators, caches, and interconnects derive resource demands dynamically from runtime batching, sequence length, and expert routing, the library layers domain-specific port contracts atop base `job@1` tokens. External JSON payloads carry serializable scalars and tuples without executable code; `ObjectRef` identities and leases are always minted by the simulation kernel.
+
+| Port Contract | Status | Core Payload Fields | Purpose & Boundaries |
+|---|---|---|---|
+| `token_batch@1` | Implemented | `(id, tokens_by_rank, B, scores?)` | Submits batch ID, per-source-rank token counts, bytes per activation, and optional per-token expert scores to router |
+| `routed_plan@1` | Implemented | `(id, B, placement, counts, traffic, load, assignments, phase)` | Carries expert placement, source-to-expert and source-to-rank count matrices, and phase name (`fanout=True`) |
+| `collective_ack@1` | Implemented | `(plan, phase, src, dst)` | Coordinate-checked completion notice returned to barriers (`fanin=True`) by links or expert stages |
+| `operator_work@1` | Implemented | `(id, FLOP, B)` | Passes scalar FLOP and memory-byte work between host submission threads and `roofline_op` |
+| `capacity@1` | Implemented | `B/ns` | Dynamically adjusts effective rate of a controlled `flow` resource at runtime via `rate_control@1` |
+| `request@1` | Implemented | `(req_id, prompt_tokens, max_new_tokens, prefix_key, kv_bytes_per_token, slo_ns)` | Submits inference requests from static schedules or open/closed sources to batchers |
+| `request_done@1` | Implemented | `(req_id, prompt_tokens, generated_tokens, prefix_key, first_token_ns, completed_ns)` | Fanned-out completion receipt driving next closed-loop turns, `state_pool_gate@1` release, end-to-end TTFT, and SLO accounting |
+| `session@1` | Implemented | `(session_id, turns, base_prompt, new_prompt_per_turn, max_new_tokens, think_time_ns, prefix_key, kv_bytes_per_token, slo_ns)` | Injects multi-turn conversational or agent sessions into `closed_loop_source@1` |
+| `batch@1` | Implemented | `(batch_id, prefill_tokens, decode_tokens, cached_tokens, active_seqs, total_kv_tokens)` | Unified hybrid batch token combining chunked prefill + decode work for downstream operators |
+| `step_done@1` | Implemented | `(batch_id, status)` | Step completion status (`ok` / `preempted` / `failed`), advancing request progress and releasing finished KV leases |
+| `cache_op@1` | Implemented | `(op_id, action, key, units, bytes)` | Dispatches `get` / `put` / `probe` / `pin` / `unpin` / `evict` commands to `prefix_cache@1` or `tiered_cache@1` |
+| `cache_slice@1` | Implemented | `(op_id, key, outcome, units, transferred_bytes, ref, version)` | Cache hit/reload/lease return carrying kernel-issued `ref` to prevent reading unready blocks |
+| `comm_op@1` | Implemented | `(op_id, bytes)` | Submits byte-level collective or P2P KV transfer work to `all_reduce*` and `kv_transfer@1` |
+| `job@1` / `credit@1` / `handoff@1` / `consumed@1` | Implemented | `(id, prepare_ns, bytes, compute_ns)`, etc. | Drives bounded staging pipelines and paired two-phase asynchronous window templates |
+
+## Component Families & Multi-GPU MoE Composition Baseline
+
+`infrarig/library` separates layered components and hardware templates cleanly without hardcoding application topologies inside the runtime package:
+
+| Layer (`layer`) | Code Subpackage (`components/` & `library/blocks/`) | Delivered Blocks & Abstractions (**46** Registered Blocks) | Port & Resource Binding Notes |
+|---|---|---|---|
+| **1. Operator** (`operator`) | `operators/` | `gemm_op@1`, `gqa_attention_op@1` (`kv_budget`/`kv_stride`), `linear_attn_op@1`, `grouped_moe_op@1`, `elementwise_op@1`, `batch_join@1`, `step_finish@1`, `roofline_op@1`, `attention_op@1`, `curve_op@1`, `expert_stage@1`, `expert_work@1` | Uniformly bind vendor-neutral `compute` (`FLOP/ns`) and `memory` (`B/ns`); chainable/parallel operators forward `work (batch@1) -> next (batch@1, fanout=True)`, scaling `compute` via `precision_mult` |
+| **2. Thread & Stream** (`execution`) | `execution/` | `request_ingress@1` (HTTP/tokenizer/IPC host stream), `launch_overhead_op@1` (Eager vs Device Graph + phase host fixed cost), `host_thread@1`, `fork_join@1`, `submit_tail@1`, `submit_burst@1`, `pair_sequence@1` | Built on [StreamQueue](../../infrarig/components/execution/stream.py) for FIFO ordering, launch overheads, and shared host cycles |
+| **3. Sub-Device & 4. Device** (`device`) | `library/hardware/` + `device/` | Sub-device `ComputeUnitSpec` / `MemoryTierSpec` / `DispatchSpec`; `DeviceSpec` ABC, `GPU`, `NPU`, `TPU`; `continuous_batcher@1`, `serving_batcher@1`, `cached_serving_batcher@1`, `spec_serving_batcher@1` (Draft + Verify), `state_pool_gate@1`, `prefix_cache@1`, `tiered_cache@1`, `admission@1`, `staging@1`, `compute@1` | Encapsulates [SlotCache](../../infrarig/components/device/cache.py) and fixed state-pool leases; `DevicePorts.compute(op_kind)` routes operators to shared `compute` (GPU), `cube`/`vector` (NPU), or `mxu`/`vpu` (TPU) |
+| **5. Node** | `library/hardware/` | `NodeSpec` / `node@1` (homogeneous & heterogeneous multi-device), `gpu_node@1` | Mounts node device collections, intra-node `local`, `tx`/`rx` NIC directions, and `host` CPU flow |
+| **6. Comm & Collectives** (`comm`) | `comm/` | `topk_router@1`, `barrier@1`, `loopback@1`, `p2p_link@1`, `rdma_path@1`, `rdma_compute_path@1`, `all_reduce@1`, `all_reduce_compute@1`, `kv_transfer@1`, `batch_transfer_op@1` | Supports $\alpha$-$\beta$ piecewise bus curves, optional reduction `compute` contention, `kv_pool` backpressure, and per-step `batch@1` H2D/D2H transfers; topologies stay in user workspaces ([moe_ep.py](../../examples/moe_ep.py), [moe_tbo.py](../../examples/moe_tbo.py), [pd_disagg.py](../../examples/pd_disagg.py)) |
+| **7. Network & Cluster** (`cluster`) | `cluster/` | `rate_control@1` (dynamic runtime bandwidth degradation/fault injection) | Extensible toward switch ports, cross-instance routers, and delayed load snapshots |
+| **Cross-Cutting: Workloads** (`workload`) | `workloads/` | `open_workload@1`, `closed_loop_source@1`, `request_source@1`, `operator_source@1`, `cache_driver@1`, `comm_driver@1` | Multiple workload sources fan into `serving_batcher@1` / `cached_serving_batcher@1` (`fanin`) and claim completions via `fanout` |
+| **Pure-Data Derivation & Calibration** | `library/quant.py` + `library/arch.py` + `library/calibration.py` | `DType`, `QuantRule`, `QuantPolicy` (`from_hf_config`), `EfficiencySpec` (`roofline()`), `ParallelSpec`, `ModelArch` (`from_hf_config`), `derive_layer_params()`, `CalibrationStore`, `BenchPlan`, `build_bench_plan()`, `run_microbench()`, `make_pytorch_runner()` | Never constructs a `Workspace` or topology; lazily loads per-hardware/backend/layer CSV benchmarks into calibrated `Flow` rates with automatic geometric Roofline fallback |
+
+### Complex Parameter Schema Reference (Full Specs via `python -m infrarig.library <block>`)
+
+| Block | Parameter | Schema & Boundary Semantics |
+|---|---|---|
+| Operator blocks (`gemm_op@1` / `gqa_attention_op@1` / `linear_attn_op@1` / `grouped_moe_op@1` / `elementwise_op@1`) | `weight_bits` / `kv_bits` / `precision_mult` / `mfu_bps` / `mbu_bps` / `calib_points` | Bit-widths & precision multipliers accept positive ints or rational strings `'p/q'` (e.g. `NVFP4='9/2'`, `MXFP4='17/4'`, `W4A16_G128='33/8'`); `mfu_bps` / `mbu_bps` in `1..10000` bps; `routing_skew_bps` in `0..10000` bps; optional `calib_points` + `calib_ref_compute_rate` / `calib_ref_memory_rate` store single-layer anchors (1D `[[tokens, ns]]`, phased 1D `[[phase, tokens, ns]]`, or 2D `[[phase, tokens, kv_len, ns]]`) scaling calibrated `Flow` demands while preserving multi-stream contention and Roofline extrapolation |
+| `launch_overhead_op@1` | `graph_max_tokens` / `graph_max_seqs` / `graph_prefill` / `prefill_fixed_host_ns` / `decode_fixed_host_ns` | Uses `graph_replay_ns` when `graph_max_tokens > 0` and/or `graph_max_seqs > 0` (supporting speculative `bs*(k+1)` graphs) is satisfied alongside `(prefill == 0 or graph_prefill)`, else `kernels_per_step * eager_per_kernel_ns`; adds shared `fixed_host_ns` plus phase-specific `prefill_fixed_host_ns` / `decode_fixed_host_ns` |
+| `request_ingress@1` / `batch_transfer_op@1` | `fixed_cycles` / `cycles_per_token` / `max_worker_rate` / `bytes_per_token` | `request_ingress@1` charges `fixed_cycles + cycles_per_token * prompt_tokens` to host `compute` upstream of scheduling with per-thread `max_worker_rate` cap (capping single requests at 1 core while saturating/contending under concurrency); `batch_transfer_op@1` charges `fixed_bytes + bytes_per_token * n_tokens + bytes_per_seq * active_seqs` (plus optional `alpha_ns`) over a shared link per `batch@1` step |
+| `spec_serving_batcher@1` / `state_pool_gate@1` | `spec_draft_steps` / `slots_per_req` / `allow_prefix_cache` | `spec_serving_batcher@1` runs `spec_draft_steps` draft rounds via `draft_dispatch` / `draft_done` (`1` = block/MTP-1, `k` = `k`-step autoregressive EAGLE) before target `dispatch` verification; `state_pool_gate@1` acquires `slots_per_req` from `state_pool` and strips `prefix_key` when `allow_prefix_cache=False` |
+| `open_workload@1` | `profiles` | Non-empty `[[weight>=1, prompt_tokens>=1, max_new_tokens>=1, kv_bytes_per_token>=1, slo_ns>=0], ...]` deterministically sampled by weight |
+| `open_workload@1` | `phases` | Non-decreasing phase windows `[[start_ns>=0, interval_ns>=1, count>=1], ...]` for `mode="phases"` |
+| `closed_loop_source@1` | External `session@1` | `[session_id, turns>=1, base_prompt>=1, new_prompt_per_turn>=0, max_new_tokens>=1, think_time_ns>=0, prefix_key, kv_bytes_per_token>=1, slo_ns>=0]` |
+| `curve_op@1` | `ref_compute_rate` / `*_points` | Empirical table proxy: `[[x>=0, ns>=0], ...]` (strictly increasing `x`, non-decreasing `ns`); `solo_ns = base_ns + interp(prefill) + interp(decode) + interp(total_kv)` where empty tables or `x=0` contribute `0`, `0 < x <= x0` scales from origin (or `y0` if `x0==0`), and `x > x_last` extrapolates via terminal slope |
+| `continuous_batcher@1` / `serving_batcher@1` / `cached_serving_batcher@1` | `policy` / `spec_draft_tokens` / `spec_accept_weights` | `policy` supports `'decode_first' \| 'prefill_first' \| 'fcfs'`; `spec_draft_tokens=k>=1` submits up to `k+1` verification tokens per step and deterministically samples accepted tokens in `1..k+1` using `spec_accept_weights` (uniform if empty) and `seed` |
+
+### Multi-GPU MoE & Mixed-Granularity Wiring Diagram
+
+[examples/moe_ep.py](../../examples/moe_ep.py) wires multi-node EP purely inside a user workspace while expanding host submission threads selectively on `GPU 2`:
+
+```mermaid
+flowchart LR
+    R["topk_router@1<br/>fanout routing plan"] --> D["@subsystem exchange(dispatch)<br/>loopback / intra-node p2p / cross-node rdma + barrier"]
+
+    D --> G0["GPU 0 · expert_stage@1<br/>Coarse Roofline"]
+    D --> G1["GPU 1 · expert_stage@1<br/>Coarse Roofline"]
+
+    subgraph GPU2["GPU 2 · @subsystem submitted_expert"]
+        P["expert_work@1"] --> H["host_thread@1"]
+        H --> OP["roofline_op@1"]
+    end
+
+    D --> P
+    D --> G3["GPU 3 · expert_stage@1<br/>Coarse Roofline"]
+
+    G0 --> C["@subsystem exchange(combine)<br/>reverse paths + barrier fanin"]
+    G1 --> C
+    OP --> C
+    G3 --> C
+```
+
+Identical blocks compose single-device hybrid MoE, tiered caches, and long-context serving pipelines:
+
+- **Hybrid MoE & Operator Attribution**: Bind per-operator stages (`launch_overhead_op` → `elementwise_op` → `gemm_op` → `gqa_attention_op` / `linear_attn_op` → `grouped_moe_op` → `step_finish`) on a single `device`, adding `tiered_cache` and `batch_transfer_op` for host–device residency and H2D overlap ([hybrid_moe_serving.py](../../examples/hybrid_moe_serving.py)).
+- **Long-Context Serving & Hybrid State Pools**: Chain `request_ingress` and `state_pool_gate` ahead of `cached_serving_batcher` / `spec_serving_batcher`, wiring `prefix_cache` / `tiered_cache` and independent draft `@subsystem` graphs ([experiments](../../experiments)).
+
+## Hierarchical Subsystems, Local Expansion & Runtime Tooling
+
+### 1. Construction-Time `@subsystem` (`Workspace` + `@subsystem`)
+
+Wrap reusable, nestable subgraphs with isolated namespaces in `@subsystem`, expand them with `w.add(name, ...)`, and bind external shared resource handles explicitly. `Workspace.compile()` validates contracts and lowers nested nodes into stable paths (`gpu2/device`) inside standard `Model` JSON—requiring zero special engine extensions.
+
+### 2. Post-Export Refinement (`refine` & `infrarig.assembly.expand`)
+
+Programmatically refine exported `Model` JSON (e.g., expanding `expert_stage@1` into `expert_work@1 -> host_thread@1 -> roofline_op@1`) via `refine` or low-level `infrarig.assembly.expand` while checking three invariants statically:
+
+1. **Boundary Port Compatibility**: Mappings cover every original port, preserving `schema`, `unit`, pool identity, and `fanout`/`fanin` attributes while forwarding external link delays (`event.source` becomes the leaf child name).
+2. **Physical Resource Identity Conservation**: External shared resources keep pointing to identical physical IDs; newly introduced internal resources (`host`, `hbm`, staging pools) bind explicitly to their parent device/node without duplicating shared egress ports.
+3. **Cost Ownership Exactness**: Expanded child components take over parent `costs` cleanly—zero double counting, zero dropped obligations.
+
+### 3. Replay Boundaries, CLI, Scope Metrics & Diagnostic Exports
+
+- **Standard-Only vs Workspace Extensions**: Standard-block graphs compile to code-free JSON replayable anywhere via `python -m infrarig <model.json>` (or `infrarig`). Workspace-local `Workspace(extra=...)` behaviors never touch the global catalog and require bundling the trusted Python implementation alongside JSON.
+- **Scoped Busy & Overlap Analytics**: [intervals.py](../../infrarig/analysis/intervals.py) summarizes both graph-wide `global` concurrency and per-`scope` busy/overlap metrics across arbitrary domain stages in `Workspace(stages=..., overlap=...)`, preventing cross-device concurrency from registering as false single-GPU overlap.
+- **Hierarchy Metadata & L1 Exports**: `Workspace.compile()` saves `@subsystem` hierarchy trees and exposed ports in `metadata.hierarchy`; [trace_export.py](../../infrarig/analysis/trace_export.py) and [topology_export.py](../../infrarig/analysis/topology_export.py) expose `--export-trace`, `--export-mermaid`, `--export-dot`, `--export-svg`, and `--collapse`.
+
+## Agent Workflow
+
+1. **State the Question & Counterexamples**: Fix candidate configs, non-negotiable quality/resource constraints, target metrics (throughput, TTFT, TPOT, tail latency, or ranking), and acceptable decision regret. Partition calibration, diagnostic, and holdout sets before fitting and archive a coarse baseline.
+2. **Map Source & Topology inside a Standalone Workspace**: Map devices, threads, streams, barriers, cache pools, and routing in your workspace, separating source-permitted edges, configured edges, trace-observed edges, and untested hypotheses using correlation IDs rather than timestamp proximity.
+3. **Compose Standard Blocks & `@subsystem` First**: Query `python -m infrarig.library` and `--templates`, assemble an end-to-end running graph at coarse granularity first, validate physical identity uniqueness via `Workspace.compile()`, and then fill calibrated or exploratory parameters.
+4. **Localize Earliest Divergence by Scope**: Align request admission, cache hits, routing, host submission, device `Span`, and `Visibility` in `by_scope` reports. When observed behavior cannot structurally occur at current granularity, inspect boundary assumptions first.
+5. **Expand Selectively by Decision Sensitivity**: Test whether missing detail can alter target metrics or invert candidate rankings; keep proven decision-invariant regions coarse. When refining via `@subsystem` or `refine`/`expand`, confirm workload conservation, new parameter provenance, and interval growth overhead.
+6. **Isolate Extensions, Retain Competing Hypotheses & Score Holdouts**: Prototype missing mechanisms inside `Workspace(extra=...)` first and promote only after cross-system or counterexample validation. Freeze structure and params before evaluating holdout sets; report unseparated mechanisms if total error hides canceling sub-errors, and explicitly mark extrapolated assumptions plus decision-inversion bounds and minimal follow-up measurements when cluster traces are absent.

@@ -1,3 +1,9 @@
+<div align="center">
+
+中文 | [English](../en/CODE_OF_CONDUCT.md)
+
+</div>
+
 # InfraRig 协作行为准则
 
 本准则适用于讨论、开发、实验、评审和交接。无论改动来自工程师还是 Agent，均按[贡献指南](CONTRIBUTING.md)核验。

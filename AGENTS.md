@@ -1,7 +1,7 @@
 # InfraRig 仓库工作指引
 
-适用于本仓库全部目录。先读[贡献指南](docs/CONTRIBUTING.md)和[协作行为准则](docs/CODE_OF_CONDUCT.md)。工程师与 Agent 采用同一套验收标准。
+适用于本仓库全部目录。先读[贡献指南](docs/zh/CONTRIBUTING.md)和[协作行为准则](docs/zh/CODE_OF_CONDUCT.md)。工程师与 Agent 采用同一套验收标准。
 
-- 开始时查看 Git 状态及相关差异，按[工程组织](docs/DEVELOPMENT.md)定位改动，保留其他协作者的工作区与未提交变更。
-- 建模前查阅[项目原理](docs/INFERENCE_SIMULATION_PRINCIPLES.md)、[工作区指南](docs/WORKSPACE.md)、[模型库规范](docs/MODEL_LIBRARY.md)与相关[离线实验](experiments)。优先在独立工作区组合标准组件与 `@subsystem`，缺失行为先经 `Workspace(extra=...)` 局部验证，用可观察偏差解释每次局部细化。涉及执行语义或 Model JSON 契约时对照[核心契约](docs/ARCHITECTURE_V01.md)。
-- 按[验证范围](docs/CONTRIBUTING.md#按改动范围验证)运行检查，交接时明确区分实测、预测、未验证项及重跑入口。规划方向查阅[路线图](docs/ROADMAP.md)。
+- 开始时查看 Git 状态及相关差异，按[工程组织](docs/zh/DEVELOPMENT.md)定位改动，保留其他协作者的工作区与未提交变更。
+- 建模前查阅[项目原理](docs/zh/INFERENCE_SIMULATION_PRINCIPLES.md)、[工作区指南](docs/zh/WORKSPACE.md)、[模型库规范](docs/zh/MODEL_LIBRARY.md)与相关[离线实验](experiments)。优先在独立工作区组合标准组件与 `@subsystem`，缺失行为先经 `Workspace(extra=...)` 局部验证，用可观察偏差解释每次局部细化。涉及执行语义或 Model JSON 契约时对照[核心契约](docs/zh/ARCHITECTURE_V01.md)。
+- 按[验证范围](docs/zh/CONTRIBUTING.md#按改动范围验证)运行检查，交接时明确区分实测、预测、未验证项及重跑入口。规划方向查阅[路线图](docs/zh/ROADMAP.md)。

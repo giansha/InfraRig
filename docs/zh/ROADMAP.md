@@ -1,3 +1,9 @@
+<div align="center">
+
+中文 | [English](../en/ROADMAP.md)
+
+</div>
+
 # InfraRig 研究与开发路线
 
 InfraRig 致力于让工程师与 Agent 面对陌生的推理系统时，能够从硬件规格、模型结构、源码与有限观测出发，构建可独立运行和复核的离散事件仿真模型，定位关键路径与资源争用瓶颈，并评估候选调度与架构方案的收益边界。仿真能力既覆盖稳态吞吐与首 token 延迟，也覆盖请求突发、多轮闭环、长短请求并发、链路降级与容灾切换等瞬变过程。
@@ -8,8 +14,8 @@ InfraRig 致力于让工程师与 Agent 面对陌生的推理系统时，能够�
 
 InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户工作区编译流水线：
 
-- **确定性内核与双后端验证**：基于 [v0.1 核心契约](ARCHITECTURE_V01.md) 实现 `HeapScheduler` 与 `SimPyScheduler` 双后端等价调度、精确有理数速率求解（含 `Flow.max_rate` 单流封顶）、容量租约仲裁与延迟视图，通过 [C1–C9 最小反例](../tests/integration/test_minimal_counterexamples.py) 验证。
-- **7 层标准化模型目录**：[infrarig/library](../infrarig/library) 提供 **46** 个版本化标准积木与 **5** 个构图/硬件模板（覆盖 `operator`、`execution`、`device`、`comm`、`cluster`、`workload` 六大结构层级与 `node` 模板），全部支持 `python -m infrarig.library` 机器可读查询与 `--layer` 检索。
+- **确定性内核与双后端验证**：基于 [v0.1 核心契约](ARCHITECTURE_V01.md) 实现 `HeapScheduler` 与 `SimPyScheduler` 双后端等价调度、精确有理数速率求解（含 `Flow.max_rate` 单流封顶）、容量租约仲裁与延迟视图，通过 [C1–C9 最小反例](../../tests/integration/test_minimal_counterexamples.py) 验证。
+- **7 层标准化模型目录**：[infrarig/library](../../infrarig/library) 提供 **46** 个版本化标准积木与 **5** 个构图/硬件模板（覆盖 `operator`、`execution`、`device`、`comm`、`cluster`、`workload` 六大结构层级与 `node` 模板），全部支持 `python -m infrarig.library` 机器可读查询与 `--layer` 检索。
 - **第一性原理算子、异构硬件与微基准标定**：支持去厂商化的异构硬件抽象（`DeviceSpec`：`GPU` / `NPU` / `TPU` 及混部 `NodeSpec`）、可扩展量化策略（`DType` / `QuantPolicy.from_hf_config()`）、架构推导（`ModelArch` / `derive_layer_params()` / `EfficiencySpec.roofline()`）以及可复用的单层算子微基准标定存储与生成工具（`CalibrationStore` / `build_bench_plan` / `run_microbench`）。
 - **独立工作区与零代码导出**：工程师和 Agent 可在独立 Python 文件中使用 `Workspace`、`@subsystem` 与 `refine` / `expand` 混配粗细粒度拓扑并保留 `metadata.hierarchy`；编译产物可通过 `python -m infrarig <model.json>` 脱离原代码重放，并导出 Perfetto Trace JSON、可折叠分层 Mermaid / DOT 拓扑图与纯 SVG 泳道图（L1 可视化基础）。
 

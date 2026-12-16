@@ -1,8 +1,14 @@
+<div align="center">
+
+中文 | [English](../en/ARCHITECTURE_V01.md)
+
+</div>
+
 # InfraRig v0.1 核心语义与接口契约
 
 面向组件作者、仿真后端实现者和模型用户。核心承诺是**可替换性**：给定相同的模型、负载、初态、策略与随机输入，切换调度后端（`HeapScheduler` / `SimPyScheduler`），应得到完全相同的资源归属、工作进度、可见结果与决策。不同实现可以使用不同数量的内部事件达成等价外部行为。
 
-九组最小验收反例见[可执行用例](../tests/integration/test_minimal_counterexamples.py)，模型设计与可信度准则见[项目原理](INFERENCE_SIMULATION_PRINCIPLES.md)。各节中的“必须”限定本版语义契约，“参考规则”给出候选后端遵循的默认仲裁规则。
+九组最小验收反例见[可执行用例](../../tests/integration/test_minimal_counterexamples.py)，模型设计与可信度准则见[项目原理](INFERENCE_SIMULATION_PRINCIPLES.md)。各节中的“必须”限定本版语义契约，“参考规则”给出候选后端遵循的默认仲裁规则。
 
 ## 1. 谁负责什么
 
@@ -39,9 +45,10 @@ flowchart LR
     W -.-> O
 ~~~
 
+<a id="11-模型-json-manifest-格式"></a>
 ## 1.1 模型 JSON Manifest 格式（Schema v1）
 
-工作区经 `Workspace.compile()` 或手工装配生成的模型可保存为零代码 JSON 文档，供命令行 `python -m infrarig <model.json>` 在任意同版本环境独立重放。[装配器](../infrarig/assembly/model.py)仅解析标准组件类型、物理资源、端口连线、成本范围与外部输入，不执行任何来自 JSON 的动态导入或 Python 表达式。
+工作区经 `Workspace.compile()` 或手工装配生成的模型可保存为零代码 JSON 文档，供命令行 `python -m infrarig <model.json>` 在任意同版本环境独立重放。[装配器](../../infrarig/assembly/model.py)仅解析标准组件类型、物理资源、端口连线、成本范围与外部输入，不执行任何来自 JSON 的动态导入或 Python 表达式。
 
 | JSON 字段 | 说明 |
 |---|---|
@@ -53,7 +60,7 @@ flowchart LR
 | `inputs` | 外部到达事件列表，每项含 `at_ns`、`to` 与可序列化 `payload`；同刻同端口按数组顺序输入 |
 | `snapshots` | 可选延迟遥测快照数组，每项含 `source_id, source_epoch, key, version, sampled_at, delivered_at, value`，且须满足 `sampled_at <= delivered_at` |
 
-装配器在实例化前静态校验端口方向、载荷契约、单位、资源类型、池引用、必需连线与成本覆盖互斥性。非整数纳秒时间、工作量与速率在底层全部保持精确有理数运算（`int` / `Fraction`）；CLI 报告中的分数以字符串 `"p/q"` 输出。参考静态可重放与粒度对比示例见 [staging.json](../examples/staging.json) 与 [compare_granularity.py](../examples/compare_granularity.py)。
+装配器在实例化前静态校验端口方向、载荷契约、单位、资源类型、池引用、必需连线与成本覆盖互斥性。非整数纳秒时间、工作量与速率在底层全部保持精确有理数运算（`int` / `Fraction`）；CLI 报告中的分数以字符串 `"p/q"` 输出。参考静态可重放与粒度对比示例见 [staging.json](../../examples/staging.json) 与 [compare_granularity.py](../../examples/compare_granularity.py)。
 
 ## 2. 时间、因果与同刻执行
 
@@ -252,7 +259,7 @@ Record(event_id, logical_tag, subject_refs, cause_ids, correlation_ids,
 
 **偏序轨迹。** `Intent`、`Submission`、`Span`、`Visibility` 为可选标签。事件可以没有标签，一个操作可有多段执行，多个操作也可共享一次执行。区间使用左闭右开约定。实测记录注明时钟域、来源与不确定区间，未观测的边界保留未知。推断的边与实测关联分开记录。仿真器为重放给出的全序不能直接当成被测系统中的依赖边。
 
-例如基于真实 Nsight SQLite 的[轨迹核验](../review/trace_probe.py)中，42,540 次 H2D 有 41,922 次设备开始早于主机 API 返回。该采集支持两段区间重叠，不能唯一确定驱动内部的提交时刻。允许一条已知的调用区间与一个设备区间关联，同时让 `Submission` 保持未知。
+例如基于真实 Nsight SQLite 的[轨迹核验](../../review/trace_probe.py)中，42,540 次 H2D 有 41,922 次设备开始早于主机 API 返回。该采集支持两段区间重叠，不能唯一确定驱动内部的提交时刻。允许一条已知的调用区间与一个设备区间关联，同时让 `Submission` 保持未知。
 
 **观测不干扰执行。** 详细轨迹开关可以改变宿主机耗时与文件体积，但不能改变模型的虚拟时间、决策、随机输入、有效事件次序或终态。被测系统主动执行的查询、RPC 或计数采集若有代价，则属于模型内的工作。比较后端时只比第 7 节的语义输出，忽略内部唤醒、失效定时器和记录器自身的标识。
 
@@ -280,7 +287,7 @@ Record(event_id, logical_tag, subject_refs, cause_ids, correlation_ids,
 
 优先用 Python 建立清晰可读的参考语义。标准库堆直接按第 2 节排序键调度。SimPy 4.1.2 的 [Environment.schedule](https://simpy.readthedocs.io/en/stable/api_reference/simpy.core.html#simpy.core.Environment.schedule) 接受 `priority`，其内部使用 `(time, priority, eid, event)`。适配器将微步与阶段映射为优先级，确保同刻回调顺序与微步语义一致。
 
-调度器与速率求解器支持独立替换。[trace_probe.py](../review/trace_probe.py) 与 `SimGrid` 的 [线性约束模型](https://simgrid.org/doc/latest/Models.html)可用于独立基准与联合速率求解核对。性能优化须在保证上述全部语义不变量成立的前提下按实测热点推进。
+调度器与速率求解器支持独立替换。[trace_probe.py](../../review/trace_probe.py) 与 `SimGrid` 的 [线性约束模型](https://simgrid.org/doc/latest/Models.html)可用于独立基准与联合速率求解核对。性能优化须在保证上述全部语义不变量成立的前提下按实测热点推进。
 
 | 典型系统场景 | 应关联的行为 | 需要保留的证据边界 |
 |---|---|---|

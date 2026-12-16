@@ -1,9 +1,15 @@
 <div align="center">
 
+中文 | [English](./README_en.md)
+
+</div>
+
+<div align="center">
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo.svg">
-  <img src="docs/assets/logo.svg" alt="InfraRig" width="460">
+  <img src="docs/assets/logo.svg" alt="InfraRig" width="360">
 </picture>
 
 <h3>面向大模型推理基础设施的离散事件仿真、瓶颈归因与调优实验场</h3>
@@ -187,7 +193,7 @@ InfraRig/
 │   ├── analysis/      # 只读区间/作用域统计，Perfetto JSON / Mermaid / DOT / SVG 导出
 │   ├── library/       # 异构 DeviceSpec、DType/QuantPolicy、ModelArch、CalibrationStore、Workspace 与 46 积木目录
 │   └── pipeline/      # 内置有界暂存模型重放与策略替换
-├── docs/              # 项目原理、核心契约、模型库规范、工作区指南与开发规范
+├── docs/              # 中英双语文档（zh/ 与 en/）：项目原理、核心契约、模型库、工作区与开发规范（含 assets/）
 ├── examples/          # 独立可复制的 Python 工作区示例与 JSON 模型
 ├── experiments/       # 独立离线实验切片与研究核验包（不随运行库打包）
 ├── tests/             # 单元测试、C1–C9 反例回归、依赖边界与研究切片测试
@@ -199,13 +205,13 @@ InfraRig/
 
 | 文档 | 内容说明 |
 |---|---|
-| [工作区指南](docs/WORKSPACE.md) | 职责边界、`@subsystem` 封装、混合粒度、开/闭环流量配置与导出命令行手册 |
-| [模型库规范](docs/MODEL_LIBRARY.md) | 7 层标准组件、领域端口契约、算子参数语义与局部细化不变量 |
-| [核心契约](docs/ARCHITECTURE_V01.md) | 五阶段微步调度、租约与原地覆写规则、Schema v1 JSON 规范、C1–C9 最小反例 |
-| [项目原理](docs/INFERENCE_SIMULATION_PRINCIPLES.md) | 通用推理仿真理论框架、置信度与停止判据、跨架构迁移原理及参考文献 |
-| [工程组织](docs/DEVELOPMENT.md) | 目录职责、依赖方向约束、新增离线研究规范与验证/构建命令 |
-| [路线图](docs/ROADMAP.md) | 当前能力基线、版本演进规划与 L1/L2/L3 可视化工作台路线 |
-| [贡献指南](docs/CONTRIBUTING.md) · [行为准则](docs/CODE_OF_CONDUCT.md) | 验证标准、实测与预测区分要求、Git 提交流程与协作规范 |
+| [工作区指南](docs/zh/WORKSPACE.md) | 职责边界、`@subsystem` 封装、混合粒度、开/闭环流量配置与导出命令行手册 |
+| [模型库规范](docs/zh/MODEL_LIBRARY.md) | 7 层标准组件、领域端口契约、算子参数语义与局部细化不变量 |
+| [核心契约](docs/zh/ARCHITECTURE_V01.md) | 五阶段微步调度、租约与原地覆写规则、Schema v1 JSON 规范、C1–C9 最小反例 |
+| [项目原理](docs/zh/INFERENCE_SIMULATION_PRINCIPLES.md) | 通用推理仿真理论框架、置信度与停止判据、跨架构迁移原理及参考文献 |
+| [工程组织](docs/zh/DEVELOPMENT.md) | 目录职责、依赖方向约束、新增离线研究规范与验证/构建命令 |
+| [路线图](docs/zh/ROADMAP.md) | 当前能力基线、版本演进规划与 L1/L2/L3 可视化工作台路线 |
+| [贡献指南](docs/zh/CONTRIBUTING.md) · [行为准则](docs/zh/CODE_OF_CONDUCT.md) | 验证标准、实测与预测区分要求、Git 提交流程与协作规范 |
 
 ## 🧪 测试与开发验证
 

@@ -1,3 +1,9 @@
+<div align="center">
+
+中文 | [English](../en/INFERENCE_SIMULATION_PRINCIPLES.md)
+
+</div>
+
 # Agent 驱动的通用推理系统仿真平台
 
 ## 研究目标与基本立场
