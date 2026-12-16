@@ -5,9 +5,15 @@ import json
 from fractions import Fraction
 from pathlib import Path
 
+from infragym.analysis import (
+    export_dot,
+    export_mermaid,
+    export_profile_svg,
+    write_perfetto_trace,
+)
 from infragym.assembly import Model
 from infragym.core.schedulers import HeapScheduler, SimPyScheduler
-from infragym.library.runner import replay
+from infragym.library.runner import replay_with_artifacts
 from infragym.pipeline import BUILTINS, with_policy
 
 
@@ -25,6 +31,24 @@ def main():
     parser.add_argument(
         "--save-model", type=Path, help="write the effective manifest after success"
     )
+    parser.add_argument(
+        "--export-trace", type=Path, help="write Perfetto / Chrome Trace JSON to path"
+    )
+    parser.add_argument(
+        "--export-mermaid", type=Path, help="write hierarchical Mermaid flowchart to path"
+    )
+    parser.add_argument(
+        "--export-dot", type=Path, help="write hierarchical Graphviz DOT topology to path"
+    )
+    parser.add_argument(
+        "--export-svg", type=Path, help="write pure-SVG timeline swimlane chart to path"
+    )
+    parser.add_argument(
+        "--collapse",
+        action="append",
+        default=[],
+        help="collapse a @subsystem path in topology exports (repeatable)",
+    )
     args = parser.parse_args()
     try:
         model = Model.load(args.model)
@@ -35,9 +59,37 @@ def main():
             ):
                 raise ValueError("--policy requires an admission@1 component")
         scheduler = HeapScheduler if args.backend == "heap" else SimPyScheduler
-        report = replay(model, scheduler=scheduler)
+        artifacts = replay_with_artifacts(
+            model, scheduler=scheduler, trace=args.export_trace is not None
+        )
+        report = artifacts["report"]
         if args.save_model:
             model.save(args.save_model)
+        if args.export_trace:
+            write_perfetto_trace(
+                args.export_trace,
+                artifacts["result"].spans,
+                artifacts["scopes"],
+                trace_records=artifacts["trace"],
+                progress=artifacts["progress"],
+            )
+        if args.export_mermaid:
+            args.export_mermaid.write_text(
+                export_mermaid(model.document, collapse=args.collapse), encoding="utf-8"
+            )
+        if args.export_dot:
+            args.export_dot.write_text(
+                export_dot(model.document, collapse=args.collapse), encoding="utf-8"
+            )
+        if args.export_svg:
+            args.export_svg.write_text(
+                export_profile_svg(
+                    artifacts["result"].spans,
+                    artifacts["scopes"],
+                    title=args.model.name,
+                ),
+                encoding="utf-8",
+            )
     except (OSError, ValueError, RuntimeError, ImportError) as error:
         parser.error(str(error))
     print(json.dumps(report, default=_exact, indent=2, sort_keys=True))

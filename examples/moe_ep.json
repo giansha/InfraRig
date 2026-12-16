@@ -1016,7 +1016,179 @@
       "One MoE layer per batch",
       "Full barriers",
       "Transfer charged to expert rank"
-    ]
+    ],
+    "hierarchy": {
+      "combine": {
+        "components": [
+          "combine/0-0",
+          "combine/0-1",
+          "combine/0-2",
+          "combine/0-3",
+          "combine/1-0",
+          "combine/1-1",
+          "combine/1-2",
+          "combine/1-3",
+          "combine/2-0",
+          "combine/2-1",
+          "combine/2-2",
+          "combine/2-3",
+          "combine/3-0",
+          "combine/3-1",
+          "combine/3-2",
+          "combine/3-3",
+          "combine/join"
+        ],
+        "exposed": "combine/join.ready",
+        "parent": null,
+        "resources": [],
+        "subsystems": [],
+        "template": "exchange"
+      },
+      "dispatch": {
+        "components": [
+          "dispatch/0-0",
+          "dispatch/0-1",
+          "dispatch/0-2",
+          "dispatch/0-3",
+          "dispatch/1-0",
+          "dispatch/1-1",
+          "dispatch/1-2",
+          "dispatch/1-3",
+          "dispatch/2-0",
+          "dispatch/2-1",
+          "dispatch/2-2",
+          "dispatch/2-3",
+          "dispatch/3-0",
+          "dispatch/3-1",
+          "dispatch/3-2",
+          "dispatch/3-3",
+          "dispatch/join"
+        ],
+        "exposed": "dispatch/join.ready",
+        "parent": null,
+        "resources": [],
+        "subsystems": [],
+        "template": "exchange"
+      },
+      "n0": {
+        "components": [],
+        "exposed": {
+          "cards": [
+            {
+              "hbm": "n0/gpu0/hbm",
+              "sm": "n0/gpu0/sm"
+            },
+            {
+              "hbm": "n0/gpu1/hbm",
+              "sm": "n0/gpu1/sm"
+            }
+          ],
+          "host": "n0/host",
+          "local": "n0/local",
+          "rx": "n0/rx",
+          "tx": "n0/tx"
+        },
+        "parent": null,
+        "resources": [
+          "n0/host",
+          "n0/local",
+          "n0/rx",
+          "n0/tx"
+        ],
+        "subsystems": [
+          "n0/gpu0",
+          "n0/gpu1"
+        ],
+        "template": "gpu_node"
+      },
+      "n0/gpu0": {
+        "components": [],
+        "exposed": {
+          "hbm": "n0/gpu0/hbm",
+          "sm": "n0/gpu0/sm"
+        },
+        "parent": "n0",
+        "resources": [
+          "n0/gpu0/hbm",
+          "n0/gpu0/sm"
+        ],
+        "subsystems": [],
+        "template": "gpu"
+      },
+      "n0/gpu1": {
+        "components": [],
+        "exposed": {
+          "hbm": "n0/gpu1/hbm",
+          "sm": "n0/gpu1/sm"
+        },
+        "parent": "n0",
+        "resources": [
+          "n0/gpu1/hbm",
+          "n0/gpu1/sm"
+        ],
+        "subsystems": [],
+        "template": "gpu"
+      },
+      "n1": {
+        "components": [],
+        "exposed": {
+          "cards": [
+            {
+              "hbm": "n1/gpu0/hbm",
+              "sm": "n1/gpu0/sm"
+            },
+            {
+              "hbm": "n1/gpu1/hbm",
+              "sm": "n1/gpu1/sm"
+            }
+          ],
+          "host": "n1/host",
+          "local": "n1/local",
+          "rx": "n1/rx",
+          "tx": "n1/tx"
+        },
+        "parent": null,
+        "resources": [
+          "n1/host",
+          "n1/local",
+          "n1/rx",
+          "n1/tx"
+        ],
+        "subsystems": [
+          "n1/gpu0",
+          "n1/gpu1"
+        ],
+        "template": "gpu_node"
+      },
+      "n1/gpu0": {
+        "components": [],
+        "exposed": {
+          "hbm": "n1/gpu0/hbm",
+          "sm": "n1/gpu0/sm"
+        },
+        "parent": "n1",
+        "resources": [
+          "n1/gpu0/hbm",
+          "n1/gpu0/sm"
+        ],
+        "subsystems": [],
+        "template": "gpu"
+      },
+      "n1/gpu1": {
+        "components": [],
+        "exposed": {
+          "hbm": "n1/gpu1/hbm",
+          "sm": "n1/gpu1/sm"
+        },
+        "parent": "n1",
+        "resources": [
+          "n1/gpu1/hbm",
+          "n1/gpu1/sm"
+        ],
+        "subsystems": [],
+        "template": "gpu"
+      }
+    }
   },
   "resources": {
     "fabric": {

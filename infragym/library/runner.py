@@ -40,8 +40,17 @@ def replay(model: Model, *, scheduler=HeapScheduler) -> dict:
     return _run(model, components(), scheduler=scheduler)
 
 
+def replay_with_artifacts(model: Model, *, scheduler=HeapScheduler, trace: bool = False) -> dict:
+    """Run one graph and return report, raw spans, scopes and optional kernel trace."""
+    return _run_detailed(model, components(), scheduler=scheduler, trace=trace)
+
+
 def _run(model, registry, *, scheduler=HeapScheduler):
-    sim = model.build(registry, scheduler=scheduler)
+    return _run_detailed(model, registry, scheduler=scheduler, trace=False)["report"]
+
+
+def _run_detailed(model, registry, *, scheduler=HeapScheduler, trace: bool = False):
+    sim = model.build(registry, scheduler=scheduler, trace=trace)
     doc = model.document
     nodes, metadata = doc["components"], doc["metadata"]
     scopes, options = _selection(nodes, metadata)
@@ -49,7 +58,13 @@ def _run(model, registry, *, scheduler=HeapScheduler):
     if types <= pipeline_components().keys():
         report, result = run_staging(model, sim)
         if "analysis" not in metadata and len(set(scopes.values())) == 1:
-            return report
+            return {
+                "report": report,
+                "result": result,
+                "scopes": scopes,
+                "trace": tuple(sim.trace),
+                "progress": dict(sim.progress),
+            }
     else:
         result = sim.run()
         if result.reason != "Completed":
@@ -75,4 +90,10 @@ def _run(model, registry, *, scheduler=HeapScheduler):
         name: _totals(summary)
         for name, summary in summarize_by_scope(result.spans, scopes, **options).items()
     }
-    return report
+    return {
+        "report": report,
+        "result": result,
+        "scopes": scopes,
+        "trace": tuple(sim.trace),
+        "progress": dict(sim.progress),
+    }
