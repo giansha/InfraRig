@@ -81,6 +81,78 @@ def continuous_batcher(
     )
 
 
+def serving_batcher(
+    kv_pool,
+    *,
+    max_num_batched_tokens,
+    max_num_seqs,
+    page_size=16,
+    chunked_prefill=True,
+    policy="decode_first",
+    preemption="recompute",
+):
+    return Block(
+        "serving_batcher@1",
+        dict(
+            max_num_batched_tokens=max_num_batched_tokens,
+            max_num_seqs=max_num_seqs,
+            page_size=page_size,
+            chunked_prefill=chunked_prefill,
+            policy=policy,
+            preemption=preemption,
+        ),
+        {"kv_pool": kv_pool},
+    )
+
+
+def request_source():
+    return Block("request_source@1")
+
+
+def open_workload(
+    *,
+    mode="constant",
+    profiles,
+    count=0,
+    interval_ns=100,
+    phases=(),
+    prefix_pool=(),
+    seed=0,
+):
+    return Block(
+        "open_workload@1",
+        dict(
+            mode=mode,
+            seed=seed,
+            count=count,
+            interval_ns=interval_ns,
+            phases=[list(row) for row in phases],
+            profiles=[list(row) for row in profiles],
+            prefix_pool=list(prefix_pool),
+        ),
+    )
+
+
+def closed_loop_source(
+    *,
+    accumulate_context=True,
+    max_context_tokens=0,
+    think_jitter_ns=0,
+    seed=0,
+    stage="think",
+):
+    return Block(
+        "closed_loop_source@1",
+        dict(
+            accumulate_context=accumulate_context,
+            max_context_tokens=max_context_tokens,
+            think_jitter_ns=think_jitter_ns,
+            seed=seed,
+            stage=stage,
+        ),
+    )
+
+
 def attention_op(
     sm,
     hbm,

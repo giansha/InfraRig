@@ -64,6 +64,27 @@ def validate_step_done(payload) -> None:
         raise ValueError("expected (batch_id, 'ok'|'preempted'|'failed')")
 
 
+def validate_request_done(payload) -> None:
+    if (
+        not isinstance(payload, tuple)
+        or len(payload) != 6
+        or not _id_str(payload[0])
+        or not _pos_int(payload[1])
+        or not _pos_int(payload[2])
+        or not isinstance(payload[3], str)
+        or isinstance(payload[4], bool)
+        or not isinstance(payload[4], (int, Fraction))
+        or payload[4] < 0
+        or isinstance(payload[5], bool)
+        or not isinstance(payload[5], (int, Fraction))
+        or payload[5] < 0
+    ):
+        raise ValueError(
+            "expected (req_id, prompt_tokens>=1, generated_tokens>=1, "
+            "prefix_key, ttft_ns>=0, completed_ns>=0)"
+        )
+
+
 @dataclass(frozen=True, slots=True)
 class _Req:
     req_id: str
@@ -211,6 +232,15 @@ def _plan_entries(
 
 def continuous_batcher(ctx: Binding):
     """Unified token-budget batching scheduler backed by kernel capacity pools."""
+    return _build_batcher(ctx, emit_completed=False)
+
+
+def serving_batcher(ctx: Binding):
+    """Composable continuous batcher accepting internal request@1 streams and emitting completions."""
+    return _build_batcher(ctx, emit_completed=True)
+
+
+def _build_batcher(ctx: Binding, *, emit_completed: bool):
     expected = {
         "max_num_batched_tokens",
         "max_num_seqs",
@@ -441,6 +471,21 @@ def continuous_batcher(ctx: Binding):
 
                     if req.generated == req.max_new_tokens:
                         effects.extend(_release_effects(req))
+                        if emit_completed:
+                            assert req.first_token_ns is not None
+                            effects.append(
+                                Emit(
+                                    "completed",
+                                    (
+                                        req.req_id,
+                                        req.prompt_tokens,
+                                        req.generated,
+                                        req.prefix_key,
+                                        req.first_token_ns - req.arrival_ns,
+                                        view.now,
+                                    ),
+                                )
+                            )
                         completed[req.req_id] = replace(
                             req, completed_ns=view.now, allocs=(), held_pages=0
                         )

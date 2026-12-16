@@ -12,6 +12,7 @@ from infragym.components import (
     routing,
     serving_ops,
     tiered_cache,
+    workloads,
 )
 
 from .definitions import Card, Expansion
@@ -26,6 +27,19 @@ _REQUEST = Port(
     external=True,
     validate=batching.validate_request,
 )
+_INTERNAL_REQUEST = replace(_REQUEST, external=False)
+_REQUEST_DONE = Port(
+    "request_done@1",
+    "req_id,prompt_tokens,generated_tokens,prefix_key,ttft_ns,completed_ns",
+    validate=batching.validate_request_done,
+)
+_SESSION = Port(
+    "session@1",
+    "session_id,turns,base_prompt,new_prompt_per_turn,max_new_tokens,think_time_ns,prefix_key,kv_bytes_per_token,slo_ns",
+    external=True,
+    validate=workloads.validate_session,
+)
+_BEGIN = Port("begin@1", "signal", external=True)
 _BATCH = Port(
     "batch@1",
     "batch_id,prefill_tokens,decode_tokens,cached_tokens,active_seqs,total_kv_tokens",
@@ -139,6 +153,31 @@ def inference_cards():
         {"dispatch": _BATCH},
         {"kv_pool": ("pool", "page")},
         finish=batching.batcher_report,
+    )
+    serving_sched = ComponentType(
+        batching.serving_batcher,
+        {"arrive": replace(_INTERNAL_REQUEST, fanin=True), "step_done": _STEP_DONE},
+        {"dispatch": _BATCH, "completed": replace(_REQUEST_DONE, fanout=True)},
+        {"kv_pool": ("pool", "page")},
+        finish=batching.batcher_report,
+    )
+    req_src = ComponentType(
+        workloads.request_source,
+        {"arrive": _REQUEST, "done": _REQUEST_DONE},
+        {"send": _INTERNAL_REQUEST},
+        finish=workloads.request_source_report,
+    )
+    open_src = ComponentType(
+        workloads.open_workload,
+        {"begin": _BEGIN, "done": _REQUEST_DONE},
+        {"send": _INTERNAL_REQUEST},
+        finish=workloads.open_workload_report,
+    )
+    closed_src = ComponentType(
+        workloads.closed_loop_source,
+        {"arrive": _SESSION, "done": _REQUEST_DONE},
+        {"send": _INTERNAL_REQUEST},
+        finish=workloads.closed_loop_report,
     )
     attention = ComponentType(
         serving_ops.attention_op,
@@ -295,6 +334,54 @@ def inference_cards():
                 "policy",
                 "preemption",
             ),
+        ),
+        "serving_batcher@1": Card(
+            serving_sched,
+            "scheduler",
+            (
+                "unified_token_budget",
+                "decode_first",
+                "chunked_prefill",
+                "preemption_recompute",
+                "composable_sources",
+                "completion_feedback",
+            ),
+            "Composable continuous batcher with fan-in request arrivals and fan-out completion receipts.",
+            (
+                "max_num_batched_tokens",
+                "max_num_seqs",
+                "page_size",
+                "chunked_prefill",
+                "policy",
+                "preemption",
+            ),
+        ),
+        "request_source@1": Card(
+            req_src,
+            "workload",
+            ("trace_replay", "slo_tracking"),
+            "Exact external request@1 trace driver feeding serving_batcher@1.",
+        ),
+        "open_workload@1": Card(
+            open_src,
+            "workload",
+            ("open_loop", "constant_rate", "poisson_arrivals", "tidal_phases", "mixed_profiles"),
+            "Deterministic open-loop workload generator (constant, poisson or multi-phase tidal/burst).",
+            ("mode", "seed", "count", "interval_ns", "phases", "profiles", "prefix_pool"),
+        ),
+        "closed_loop_source@1": Card(
+            closed_src,
+            "workload",
+            (
+                "closed_loop",
+                "multi_turn_sessions",
+                "context_accumulation",
+                "context_clamping",
+                "jittered_think_spans",
+                "session_timeout_rate",
+            ),
+            "Closed-loop multi-turn / agentic session generator with think spans and per-session SLO metrics.",
+            ("accumulate_context", "max_context_tokens", "think_jitter_ns", "seed", "stage"),
         ),
         "attention_op@1": Card(
             attention,
