@@ -2,6 +2,46 @@
 
 **开发版 0.1.0.dev6。** 先从[算子流](../examples/operator_stream.py)或[四卡 MoE](../examples/moe_ep.py)复制一份 Python 文件。每份文件都只依赖已安装的 InfraGYM 和标准库，搬到空目录也能运行。文件较长时，把选路、硬件描述、负载等函数放进同目录的其他模块，由自己的入口导入。
 
+## 设计模式与职责边界
+
+InfraGYM 采用 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 编译式装配** 的建模方式。完整服务拓扑属于建模者，运行库不封装写死的集群模板（例如不提供内置的 `moe_ep_cluster()`），而是提供稳定的组件、硬件资源组、命名空间封装与契约校验。
+
+```mermaid
+flowchart TB
+    subgraph LIB["InfraGYM 标准模型库"]
+        A["算子与 Roofline"]
+        B["主机线程与设备流"]
+        C["GPU 与节点资源"]
+        D["Top-K 路由"]
+        E["链路与通信"]
+        F["屏障与控制"]
+    end
+
+    subgraph USER["用户工作区 · Python"]
+        G["用户定义的子系统 @subsystem"]
+        H["硬件实例与参数"]
+        I["拓扑连接与执行依赖"]
+        J["负载、策略与故障注入"]
+    end
+
+    LIB --> USER
+    USER --> K["Workspace.compile()"]
+    K --> L["装配与契约检查"]
+    L --> M["可保存的 Model JSON"]
+    M --> N["通用仿真内核"]
+    N --> O["轨迹与作用域分析"]
+```
+
+| 建模要素 | 标准模型库负责 | 用户工作区负责 |
+|---|---|---|
+| GPU | 算力、带宽资源及竞争语义 | GPU 型号、数量、效率参数 |
+| 算子 | Roofline 求解、工作量执行 | 算子形状、工作量与执行顺序 |
+| 线程 | FIFO、排队、并发执行 | 线程数量、任务分配、同步关系 |
+| 路由 | Top-K 选择与分片机制 | 专家放置、路由偏好、输入分数 |
+| 通信 | 多资源耦合、带宽竞争 | 网络拓扑、路径选择、通信顺序 |
+| 子系统 | 命名空间、实例化、契约检查 | 子系统内部组成及对外接口 |
+| 实验 | 仿真执行与统计工具 | 场景、负载、假设及评价指标 |
+
 ## 代码放在哪里
 
 | 要做的改动 | 放在哪里 | 例子 |
@@ -77,7 +117,29 @@ python -m infragym examples/moe_ep.json
 2. `assemble` 挂载两个独立的 `gpu_node` 实例。节点共享一条跨机 fabric，各自有独立发、收端口和节点内互连。路由、Dispatch 汇合、各卡计算、计算汇合、Combine 汇合和最终回执都在文件中接线。
 3. `path` 决定同卡直接回执、同节点走共享互连、跨节点同时消耗发送端、fabric 和接收端带宽。Combine 反向绑定端口。按专家分配计字节，同一 token 的两个目标专家即使同卡也不合并远端传输。
 4. `exchange` 复用同一段用户代码实例化 Dispatch 和 Combine。当前示例显式枚举两个方向各 R² 个路径，每批采用全局屏障。零流量路径仍需确认。同一批内的通信和计算按阶段串行，不同批次可并行。
-5. `submitted_expert` 展示在工作区细化算子。只给选中的 rank 接入主机提交队列和独立算子流，保留原本的 `work`、`done` 端口。修改这个函数即可改变子图。当需要对已经导出的模型做程序化替换时，`refine` 也提供标准展开，`infragym.assembly.expand` 支持显式子图映射。展开后消息来源为实际子组件名称。
+5. `submitted_expert` 展示在工作区混合使用不同粒度：同一工作区内只给选中的 `rank 2` 展开主机提交线程和独立 `roofline_op`，其余 rank 继续使用粗粒度的 `expert_stage`，对外统一保留 `work` 与 `done` 端口。修改这个函数即可改变子图。当需要对已经导出的模型做程序化替换时，`refine` 也提供标准展开，`infragym.assembly.expand` 支持显式子图映射。展开后消息来源为实际子组件名称。
+
+```mermaid
+flowchart LR
+    R["Top-K Router"] --> D["Dispatch"]
+
+    D --> G0["GPU 0 · 粗模型"]
+    D --> G1["GPU 1 · 粗模型"]
+
+    subgraph GPU2["GPU 2 · 用户自定义细模型"]
+        P["专家工作量"] --> H["Host Thread"]
+        H --> S["Device Stream"]
+        S --> OP["Roofline Op"]
+    end
+
+    D --> P
+    D --> G3["GPU 3 · 粗模型"]
+
+    G0 --> C["Combine"]
+    G1 --> C
+    OP --> C
+    G3 --> C
+```
 
 ### 如何读结果
 
@@ -96,3 +158,26 @@ python -m infragym examples/moe_ep.json
 CLI 的 `actor_reports.router.batches` 展示每批耗时、逐专家分配、源到专家和源到 rank 的矩阵。`global` 衡量整张图上的时间并发。`by_scope` 按工作区指定的归属分别统计。示例将同一笔通信归到专家侧一次，不能用这个统计量代替两端 NIC 的利用率。旧版单范围暂存示例保留原有输出。旧版 Strata JSON 的 CLI 结果为整轮原始仿真量，评分仍由实验端对每步加固定残差。
 
 **证据范围。** 数值来自合成的一层专家并行计算，尚未模拟完整生成服务、连续组批、KV 生命周期、真实路由算子耗时、分包协议或交换机队列。控制带宽只能说明速率变化，不包含故障判定、重路由和状态恢复。单卡真实轨迹与集群精度仍分别验收。
+
+## 独立工作区组织与 Agent 边界
+
+简单任务可以全部写在一个 Python 文件里（如 [operator_stream.py](../examples/operator_stream.py) 或 [moe_ep.py](../examples/moe_ep.py)）。面对复杂系统或由 Agent 持续迭代建模时，建议采用独立工作区目录：
+
+```text
+my_simulation/
+├── hardware.py          # 硬件规格与资源实例化
+├── routing.py           # 路由策略与专家放置
+├── communication.py     # 路径选择与通信拓扑
+├── subsystems.py        # 用户定义的 @subsystem 复合组件
+├── workload.py          # 请求、负载与故障注入
+├── model.py             # Workspace 完整系统装配
+├── experiment.py        # 对照场景与指标汇总
+└── models/
+    ├── baseline.json
+    └── refined.json
+```
+
+Agent 的默认操作边界是该独立工作区，不直接修改公共运行库。遇到标准组件无法表达的新运行时机制时，通过 `Workspace(extra=...)` 在工作区局部注册可信 `ComponentType`，避免污染公共注册表。需注意两类产物的重放边界：
+
+- **仅含标准组件的用户子图**：经 `Workspace.compile()` 完全展开为无代码 `Model` JSON，可脱离原工作区代码由 `infragym <model.json>` 在任意安装了同版本运行库的环境中独立重放。
+- **包含工作区自定义行为的模型**：JSON 仅保存类型名、连线与参数，独立重放时还需随附对应的可信 Python 组件实现与版本信息。
