@@ -3,13 +3,45 @@
 from dataclasses import replace
 
 from infragym.assembly import ComponentType, Port
-from infragym.components import collective, execution, operators, routing
+from infragym.components import (
+    batching,
+    collective,
+    comm_ops,
+    execution,
+    operators,
+    routing,
+    serving_ops,
+    tiered_cache,
+)
 
 from .definitions import Card, Expansion
 
 _PLAN = Port("routed_plan@1", "id,B,placement,counts,traffic,load,assignments,phase")
 _ACK = Port("collective_ack@1", "plan,phase,src,dst")
 _WORK = Port("operator_work@1", "id,FLOP,B", validate=execution.validate_work)
+_COMM = Port("comm_op@1", "op_id,bytes", validate=comm_ops.validate_comm_op)
+_REQUEST = Port(
+    "request@1",
+    "req_id,prompt_tokens,max_new_tokens,prefix_key,kv_bytes_per_token,slo_ns",
+    external=True,
+    validate=batching.validate_request,
+)
+_BATCH = Port(
+    "batch@1",
+    "batch_id,prefill_tokens,decode_tokens,cached_tokens,active_seqs,total_kv_tokens",
+    validate=batching.validate_batch,
+)
+_STEP_DONE = Port("step_done@1", "batch_id,status", validate=batching.validate_step_done)
+_CACHE_OP = Port(
+    "cache_op@1",
+    "op_id,action,key,units,bytes",
+    validate=tiered_cache.validate_cache_op,
+)
+_CACHE_SLICE = Port(
+    "cache_slice@1",
+    "op_id,key,outcome,units,transferred_bytes,ref,version",
+    validate=tiered_cache.validate_cache_slice,
+)
 _BANDWIDTH = ("flow", "B/ns")
 _DEVICE = {"sm": ("flow", "FLOP/ns"), "hbm": _BANDWIDTH}
 _PARAMS = ("rank", "flops_per_token", "weight_bytes", "streams")
@@ -101,6 +133,85 @@ def inference_cards():
         {"host": ("flow", "cycle/ns")},
         ("submit",),
     )
+    batcher = ComponentType(
+        batching.continuous_batcher,
+        {"arrive": _REQUEST, "step_done": _STEP_DONE},
+        {"dispatch": _BATCH},
+        {"kv_pool": ("pool", "page")},
+        finish=batching.batcher_report,
+    )
+    attention = ComponentType(
+        serving_ops.attention_op,
+        {"work": _BATCH},
+        {"done": _STEP_DONE},
+        _DEVICE,
+        ("compute",),
+    )
+    curve = ComponentType(
+        serving_ops.curve_op,
+        {"work": _BATCH},
+        {"done": _STEP_DONE},
+        {"sm": ("flow", "FLOP/ns")},
+        ("compute",),
+    )
+    cache_drv = ComponentType(
+        tiered_cache.cache_driver,
+        {"arrive": replace(_CACHE_OP, external=True), "result": _CACHE_SLICE},
+        {"request": _CACHE_OP},
+        finish=tiered_cache.driver_report,
+    )
+    t_cache = ComponentType(
+        tiered_cache.tiered_cache,
+        {"request": _CACHE_OP},
+        {"result": _CACHE_SLICE},
+        {
+            "l1_pool": ("pool", "page"),
+            "l2_pool": ("pool", "page"),
+            "restore_link": _BANDWIDTH,
+            "evict_link": _BANDWIDTH,
+        },
+        ("cache",),
+        finish=tiered_cache.cache_report,
+    )
+    comm_drv = ComponentType(
+        comm_ops.comm_driver,
+        {"arrive": replace(_COMM, external=True), "done": _COMM},
+        {"send": _COMM},
+        finish=comm_ops.comm_driver_report,
+    )
+    allreduce = ComponentType(
+        comm_ops.all_reduce,
+        {"work": _COMM},
+        {"done": _COMM},
+        {"link": _BANDWIDTH},
+        ("transfer",),
+    )
+    allreduce_sm = ComponentType(
+        comm_ops.all_reduce_sm,
+        {"work": _COMM},
+        {"done": _COMM},
+        {"link": _BANDWIDTH, "sm": ("flow", "FLOP/ns")},
+        ("transfer",),
+    )
+    rdma_sm = ComponentType(
+        comm_ops.rdma_sm_path,
+        {"work": _PLAN},
+        {"done": _ACK},
+        {"tx": _BANDWIDTH, "fabric": _BANDWIDTH, "rx": _BANDWIDTH, "sm": ("flow", "FLOP/ns")},
+        ("transfer",),
+    )
+    kv_xfer = ComponentType(
+        comm_ops.kv_transfer,
+        {"work": _COMM},
+        {"done": _COMM},
+        {
+            "tx": _BANDWIDTH,
+            "fabric": _BANDWIDTH,
+            "rx": _BANDWIDTH,
+            "kv_pool": ("pool", "page"),
+        },
+        ("transfer",),
+    )
     endpoints = ("src", "dst", "phase")
     return {
         "operator_source@1": Card(
@@ -170,5 +281,101 @@ def inference_cards():
                 ("expert_work@1", "host_thread@1", "roofline_op@1"),
                 _host_expansion,
             ),
+        ),
+        "continuous_batcher@1": Card(
+            batcher,
+            "scheduler",
+            ("unified_token_budget", "decode_first", "chunked_prefill", "preemption_recompute"),
+            "Unified token-budget scheduler backed by a kernel KV page pool. Zero host CPU cost.",
+            (
+                "max_num_batched_tokens",
+                "max_num_seqs",
+                "page_size",
+                "chunked_prefill",
+                "policy",
+                "preemption",
+            ),
+        ),
+        "attention_op@1": Card(
+            attention,
+            "serving_operator",
+            ("hybrid_batch_roofline", "two_regime_attention", "launch_overhead", "fifo_streams"),
+            "Prefill quadratic + decode KV-scan roofline with optional fixed launch overhead.",
+            (
+                "flops_per_token",
+                "attention_flops_per_kv_token",
+                "weight_bytes",
+                "kv_bytes_per_token",
+                "launch_overhead_ns",
+                "streams",
+                "stage",
+            ),
+        ),
+        "curve_op@1": Card(
+            curve,
+            "serving_operator",
+            ("empirical_curve", "piecewise_linear", "fifo_streams"),
+            "Piecewise-linear latency table mapped onto a shared SM flow for contention scaling.",
+            (
+                "ref_sm_rate",
+                "base_ns",
+                "prefill_points",
+                "decode_points",
+                "kv_points",
+                "streams",
+                "stage",
+            ),
+        ),
+        "cache_driver@1": Card(
+            cache_drv,
+            "workload",
+            ("cache_arrivals",),
+            "External workload driver and result collector for tiered_cache@1.",
+        ),
+        "tiered_cache@1": Card(
+            t_cache,
+            "cache",
+            (
+                "l1_l2_hierarchy",
+                "nonblocking_probe",
+                "blocking_restore",
+                "lease_protected_eviction",
+            ),
+            "Two-tier SlotCache over kernel L1/L2 page pools with restore, write_through and write_back.",
+            ("write_policy", "restore_overhead_ns", "evict_overhead_ns"),
+        ),
+        "comm_driver@1": Card(
+            comm_drv,
+            "workload",
+            ("comm_arrivals",),
+            "External workload driver and completion collector for comm_op@1.",
+        ),
+        "all_reduce@1": Card(
+            allreduce,
+            "collective",
+            ("all_reduce", "alpha_beta", "size_efficiency_curve"),
+            "Collective AllReduce with ring/tree/flat factor, startup alpha and piecewise busbw curve.",
+            ("ranks", "algo", "alpha_ns", "bw_curve", "stage"),
+        ),
+        "all_reduce_sm@1": Card(
+            allreduce_sm,
+            "collective",
+            ("all_reduce", "alpha_beta", "size_efficiency_curve", "sm_contention"),
+            "Collective AllReduce that also consumes GPU SM capacity while transmitting.",
+            ("ranks", "algo", "alpha_ns", "bw_curve", "stage", "sm_flops_per_byte"),
+        ),
+        "rdma_sm_path@1": Card(
+            rdma_sm,
+            "collective",
+            ("coupled_path", "alpha_beta", "sm_contention"),
+            "Coupled RDMA path with optional startup alpha and GPU SM contention (e.g. DeepEP).",
+            ("src", "dst", "phase", "alpha_ns", "sm_flops_per_byte"),
+        ),
+        "kv_transfer@1": Card(
+            kv_xfer,
+            "collective",
+            ("coupled_path", "lease_backpressure", "pd_transfer"),
+            "Coupled 3-hop RDMA KV transfer holding a kernel kv_pool lease until completion.",
+            ("bytes_per_page", "alpha_ns", "stage"),
         ),
     }
