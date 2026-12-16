@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 488 112" width="488" height="112" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 336 112" width="336" height="112" fill="none">
   <defs>
-    <linearGradient id="ir_word_light" x1="205" y1="24" x2="295" y2="70" gradientUnits="userSpaceOnUse">
+    <linearGradient id="ir_word_light" x1="205" y1="18" x2="318" y2="70" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#0EA5E9"/>
       <stop offset="100%" stop-color="#10B981"/>
     </linearGradient>
@@ -28,7 +28,8 @@
   <polyline points="78,74 54,74" stroke="#0284C7" stroke-width="2.1" stroke-linecap="round"/>
   <circle cx="54" cy="74" r="2.5" fill="#0284C7"/>
 
-  <!-- Wordmark + Exact Slogan -->
-  <text x="122" y="61" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" letter-spacing="-1.2" fill="#0F172A">Infra<tspan fill="url(#ir_word_light)">Rig</tspan></text>
-  <text x="124" y="84" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" letter-spacing="1.05" fill="#475569">MULTI-SCALE INFERENCE SYSTEM MODELING &amp; SIMULATION</text>
+  <!-- Wordmark + Width-Matched Two-Line Slogan -->
+  <text x="122" y="51" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="50" font-weight="800" letter-spacing="-0.8" fill="#0F172A">Infra<tspan fill="url(#ir_word_light)">Rig</tspan></text>
+  <text x="124" y="77" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.88" fill="#475569">MULTI-SCALE INFERENCE SYSTEM</text>
+  <text x="124" y="91" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.88" fill="#475569">MODELING &amp; SIMULATION</text>
 </svg>
