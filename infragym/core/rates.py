@@ -18,6 +18,7 @@ class Flow:
     remaining: Fraction | int
     demands: tuple[tuple[str, Fraction | int], ...]
     weight: Fraction | int = 1
+    max_rate: Fraction | int | None = None
 
     def __post_init__(self):
         work, weight = _quantity(self.remaining), _quantity(self.weight)
@@ -26,9 +27,13 @@ class Flow:
             raise ValueError("flow needs a positive weight and at least one positive demand")
         if len(dict(demands)) != len(demands):
             raise ValueError("duplicate resource in demands")
+        cap = None if self.max_rate is None else _quantity(self.max_rate)
+        if cap is not None and cap == 0:
+            raise ValueError("max_rate must be positive or None")
         object.__setattr__(self, "remaining", work)
         object.__setattr__(self, "weight", weight)
         object.__setattr__(self, "demands", tuple((r, c) for r, c in demands if c))
+        object.__setattr__(self, "max_rate", cap)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,12 +64,18 @@ class GlobalFractionRateSolver:
             for flow in active.values():
                 for resource, cost in flow.demands:
                     slopes[resource] = slopes.get(resource, 0) + cost * flow.weight
-            step = min(free[r] / slope for r, slope in slopes.items())
+            steps = [free[r] / slope for r, slope in slopes.items()]
+            for name, flow in active.items():
+                if flow.max_rate is not None:
+                    steps.append((flow.max_rate - rates[name]) / flow.weight)
+            step = min(steps)
             for r, slope in slopes.items():
                 free[r] -= step * slope
             for name, flow in list(active.items()):
                 rates[name] += step * flow.weight
-                if any(free[r] == 0 for r, _ in flow.demands):
+                if (flow.max_rate is not None and rates[name] == flow.max_rate) or any(
+                    free[r] == 0 for r, _ in flow.demands
+                ):
                     del active[name]
         return rates
 
@@ -75,6 +86,8 @@ def _checked(problem: RateProblem, rates: Mapping[str, Fraction]) -> dict[str, F
     checked = {key: _quantity(rate) for key, rate in rates.items()}
     slack = dict(problem.capacities)
     for name, flow in problem.flows.items():
+        if flow.max_rate is not None and checked[name] > flow.max_rate:
+            raise ValueError(f"rate solver exceeded max_rate for {name!r}")
         for r, cost in flow.demands:
             slack[r] -= cost * checked[name]
             if slack[r] < 0:

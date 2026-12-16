@@ -778,16 +778,22 @@ def inference_cards():
         "request_ingress@1": Card(
             ingress,
             "stream",
-            ("host_frontend", "tokenization", "api_ipc"),
+            ("host_frontend", "tokenization", "api_ipc", "per_worker_rate_cap"),
             (
                 "Host CPU request ingress stage on request@1 modeling HTTP/IPC fixed overhead plus "
-                "per-prompt-token tokenization cycles with concurrent worker threads."
+                "per-prompt-token tokenization cycles with concurrent worker threads and optional "
+                "per-worker rate cap (modeling multi-core aggregate host capacity with single-core workers)."
             ),
-            ("fixed_cycles", "cycles_per_token", "workers", "stage"),
+            ("fixed_cycles", "cycles_per_token", "workers", "max_worker_rate", "stage"),
             param_specs={
                 "fixed_cycles": "int>=0 (default 0): fixed host cycles per request (HTTP/ZMQ/dispatch).",
                 "cycles_per_token": "int>=0 (default 0): host cycles per prompt token (tokenization).",
                 "workers": "int>=1 (default 1): concurrent FIFO host frontend worker threads.",
+                "max_worker_rate": (
+                    "0 (default, unlimited) | positive int | 'p/q' rational (cycle/ns): per-worker "
+                    "rate cap so single-threaded workers cannot exceed one core while still contending "
+                    "on aggregate multi-core host capacity."
+                ),
                 "stage": "nonempty str (default 'ingress'): span stage label.",
             },
             layer="execution",

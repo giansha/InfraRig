@@ -35,6 +35,23 @@ class EfficiencySpec:
     lm_head_mfu_bps: int = 5000
     lm_head_mbu_bps: int = 7500
 
+    @classmethod
+    def roofline(cls) -> EfficiencySpec:
+        """100% MFU/MBU theoretical hardware roofline upper-bound preset."""
+        return cls(
+            gemm_mfu_bps=10_000,
+            gemm_mbu_bps=10_000,
+            attn_mfu_bps=10_000,
+            attn_mbu_bps=10_000,
+            linear_mfu_bps=10_000,
+            linear_mbu_bps=10_000,
+            moe_mfu_bps=10_000,
+            moe_mbu_bps=10_000,
+            elem_mbu_bps=10_000,
+            lm_head_mfu_bps=10_000,
+            lm_head_mbu_bps=10_000,
+        )
+
 
 @dataclass(frozen=True)
 class ParallelSpec:

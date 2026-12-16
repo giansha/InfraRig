@@ -18,6 +18,7 @@ from infragym.library import (
     GPU,
     NVFP4,
     DispatchSpec,
+    EfficiencySpec,
     ModelArch,
     QuantPolicy,
     QuantRule,
@@ -738,3 +739,102 @@ def test_full_composed_hybrid_spec_serving_heap_simpy_and_json_replay(tmp_path):
     pytest.importorskip("simpy")
     simpy_rep = replay(Model.load(path), scheduler=SimPyScheduler)
     assert simpy_rep == heap_rep
+
+
+def test_request_ingress_max_worker_rate_models_multicore_without_single_req_speedup():
+    def run_ingress(num_reqs: int, *, host_cap: int, workers: int, max_worker_rate: int | str):
+        w = Workspace()
+        host = w.flow("host_cpu", "cycle/ns", host_cap)
+        dev = w.add("gpu0", device(_trivial_gpu()))
+        kv = w.pool("kv", "page", 256)
+        src = w.add("client", request_source(), scope="client")
+        ing = w.add(
+            "ingress",
+            request_ingress(
+                host,
+                fixed_cycles=400,
+                cycles_per_token=0,
+                workers=workers,
+                max_worker_rate=max_worker_rate,
+            ),
+            scope="host",
+        )
+        sched = w.add(
+            "sched",
+            serving_batcher(kv, max_num_batched_tokens=512, max_num_seqs=16, page_size=16),
+            scope="gpu0",
+        )
+        op = w.add("op", curve_op(dev.compute(), ref_compute_rate=1_000, base_ns=10), scope="gpu0")
+        w.connect(src["send"], ing["arrive"])
+        w.connect(ing["forward"], sched["arrive"])
+        w.connect(sched["completed"], src["done"])
+        w.connect(sched["dispatch"], op["work"])
+        w.connect(op["done"], sched["step_done"])
+        for i in range(num_reqs):
+            w.send(0, src["arrive"], [f"r{i}", 16, 1, "", 64, 0])
+        model = w.compile()
+        return model, replay(model)
+
+    # 4-core CPU (16 cycle/ns aggregate), single-core worker cap = 4 cycle/ns -> 400 / 4 = 100 ns ingress.
+    _, rep_1 = run_ingress(1, host_cap=16, workers=4, max_worker_rate=4)
+    assert rep_1["actor_reports"]["sched"]["requests"]["r0"]["arrival_ns"] == 100
+    assert rep_1["actor_reports"]["client"]["requests"]["r0"]["ttft_ns"] == 110
+    assert rep_1["actor_reports"]["sched"]["requests"]["r0"]["ttft_ns"] == 10
+
+    # 2 simultaneous requests: both run on separate cores at 4 cycle/ns -> both finish ingress at exact 100 ns!
+    m_2, rep_2 = run_ingress(2, host_cap=16, workers=4, max_worker_rate=4)
+    assert rep_2["actor_reports"]["sched"]["requests"]["r0"]["arrival_ns"] == 100
+    assert rep_2["actor_reports"]["sched"]["requests"]["r1"]["arrival_ns"] == 100
+    assert rep_2["actor_reports"]["client"]["requests"]["r0"]["ttft_ns"] == 110
+    assert rep_2["actor_reports"]["client"]["requests"]["r1"]["ttft_ns"] == 120
+
+    # Oversubscribed (8 workers on 4-core 16 cycle/ns CPU): each gets 16 / 8 = 2 cycle/ns -> all finish ingress at 200 ns!
+    _, rep_8 = run_ingress(8, host_cap=16, workers=8, max_worker_rate=4)
+    assert all(
+        rep_8["actor_reports"]["sched"]["requests"][f"r{i}"]["arrival_ns"] == 200 for i in range(8)
+    )
+    assert rep_8["actor_reports"]["client"]["requests"]["r0"]["ttft_ns"] == 210
+
+    # Exact rational string cap ('8/3' cycle/ns -> 400 / (8/3) = 150 ns ingress).
+    _, rep_rat = run_ingress(1, host_cap=16, workers=4, max_worker_rate="8/3")
+    assert rep_rat["actor_reports"]["sched"]["requests"]["r0"]["arrival_ns"] == 150
+    assert rep_rat["actor_reports"]["client"]["requests"]["r0"]["ttft_ns"] == 160
+
+    # Heap vs SimPy exact parity.
+    pytest.importorskip("simpy")
+    assert replay(m_2, scheduler=SimPyScheduler) == rep_2
+
+
+def test_efficiency_spec_roofline_preset_sets_all_ops_to_10000_bps():
+    roof = EfficiencySpec.roofline()
+    for field_name in (
+        "gemm_mfu_bps",
+        "gemm_mbu_bps",
+        "attn_mfu_bps",
+        "attn_mbu_bps",
+        "linear_mfu_bps",
+        "linear_mbu_bps",
+        "moe_mfu_bps",
+        "moe_mbu_bps",
+        "elem_mbu_bps",
+        "lm_head_mfu_bps",
+        "lm_head_mbu_bps",
+    ):
+        assert getattr(roof, field_name) == 10_000
+
+    # Works identically for both full hybrid target and compact dense draft ModelArch.
+    draft_arch = ModelArch(
+        hidden_size=2048,
+        num_layers=2,
+        num_q_heads=16,
+        num_kv_heads=2,
+        head_dim=128,
+        intermediate_size=4096,
+    )
+    params = derive_layer_params(draft_arch, _trivial_gpu(), efficiency=roof)
+    assert params["full_proj"]["mfu_bps"] == 10_000
+    assert params["full_proj"]["mbu_bps"] == 10_000
+    assert params["gqa_attention"]["mfu_bps"] == 10_000
+    assert params["dense_ffn"]["mfu_bps"] == 10_000
+    assert params["elementwise"]["mbu_bps"] == 10_000
+    assert params["lm_head"]["mfu_bps"] == 10_000

@@ -13,6 +13,7 @@ def request_ingress(
     fixed_cycles=0,
     cycles_per_token=0,
     workers=1,
+    max_worker_rate=0,
     stage="ingress",
 ):
     return Block(
@@ -21,6 +22,7 @@ def request_ingress(
             fixed_cycles=fixed_cycles,
             cycles_per_token=cycles_per_token,
             workers=workers,
+            max_worker_rate=max_worker_rate,
             stage=stage,
         ),
         {"host": host},

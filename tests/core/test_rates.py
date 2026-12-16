@@ -178,3 +178,47 @@ def test_no_advance_with_unsettled_rates_or_across_a_completion():
     with pytest.raises(ValueError):
         net.advance(2)
     assert net.advance(1) == ("A",)
+
+
+def test_flow_max_rate_caps_single_activity_and_redistributes_unused_capacity():
+    # Single capped activity cannot exceed max_rate even when shared resource is larger.
+    net = FlowNetwork({"cpu": 16})
+    net.add("w0", Flow(40, (("cpu", 1),), max_rate=4))
+    net.solve()
+    assert net.rates == {"w0": 4}
+
+    # Two concurrent capped activities each run at full per-core max_rate (4 + 4 <= 16).
+    net.add("w1", Flow(40, (("cpu", 1),), max_rate=4))
+    net.solve()
+    assert net.rates == {"w0": 4, "w1": 4}
+
+    # Uncapped activity receives all remaining capacity (work-conserving: 16 - 8 = 8).
+    net.add("bulk", Flow(80, (("cpu", 1),)))
+    net.solve()
+    assert net.rates == {"w0": 4, "w1": 4, "bulk": 8}
+
+    # Aggregate oversubscription: 5 workers capped at 4 on 16-capacity host share 16/5 each.
+    over = FlowNetwork({"cpu": 16})
+    for i in range(5):
+        over.add(f"w{i}", Flow(32, (("cpu", 1),), max_rate=4))
+    over.solve()
+    assert all(r == Fraction(16, 5) for r in over.rates.values())
+
+    # Zero-capacity resource still pauses a capped flow cleanly.
+    paused = FlowNetwork({"cpu": 0})
+    paused.add("w0", Flow(10, (("cpu", 1),), max_rate=4))
+    assert paused.solve() == ()
+    assert paused.rates == {"w0": 0}
+
+    # Non-positive max_rate is rejected; solver exceeding max_rate is rejected.
+    with pytest.raises(ValueError, match="max_rate"):
+        Flow(10, (("cpu", 1),), max_rate=0)
+
+    class OverCapSolver:
+        def solve(self, problem):
+            return {"w0": Fraction(5)}
+
+    bad = FlowNetwork({"cpu": 16}, solver=OverCapSolver())
+    bad.add("w0", Flow(10, (("cpu", 1),), max_rate=4))
+    with pytest.raises(ValueError, match="max_rate"):
+        bad.solve()
