@@ -45,7 +45,7 @@ uv run --no-project --with pytest --with simpy==4.1.2 python -m pytest -q
 uv run --no-project --with simpy==4.1.2 python -m review.m1_sweep
 ```
 
-已有虚拟环境时，也可以用 `python -m pip install -e ".[test]"` 和 `python -m pytest -q`。只装 pytest 会跳过 SimPy 相关项。仅需库时使用 `python -m pip install .`，需要第二种调度器时使用 `python -m pip install ".[simpy]"`。安装后可直接用 `infragym examples/staging.json`。装配 API 可从包顶层导入 `Model / ComponentType / Port / Binding`。
+已有虚拟环境时，推荐先执行 `python -m pip install -e ".[test]"`（之后可在任意目录直接运行自己的工作区脚本 `python my_model.py`，也可用 `python -m pytest -q`；只装 pytest 会跳过 SimPy 相关项）。若未安装而直接在源码树子目录试跑脚本，请在仓库根目录使用 `python -m my_dir.my_model` 或设置 `PYTHONPATH=.`。仅需运行库时使用 `python -m pip install .`，需要第二种调度器时使用 `python -m pip install ".[simpy]"`。安装后可直接用 `infragym examples/staging.json`。装配 API 可从包顶层导入 `Model / ComponentType / Port / Binding`。
 
 ## 最小模型
 

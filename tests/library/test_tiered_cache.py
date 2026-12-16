@@ -192,7 +192,7 @@ def test_write_back_eviction_stall_vs_write_none():
     assert none_pol["actor_reports"]["cache"]["writebacks"] == 0
 
 
-def test_heap_simpy_equivalence_cli_replay_and_unreleased_pin_error(tmp_path):
+def test_cli_replay_and_unreleased_pin_error(tmp_path):
     ops = [
         (0, ["p1", "put", "k1", 2, 400]),
         (10, ["p2", "put", "k2", 2, 400]),
@@ -204,8 +204,7 @@ def test_heap_simpy_equivalence_cli_replay_and_unreleased_pin_error(tmp_path):
 
     loaded = Model.load(path)
     heap_out = replay(loaded, scheduler=HeapScheduler)
-    simpy_out = replay(loaded, scheduler=SimPyScheduler)
-    assert heap_out == simpy_out
+    assert heap_out["actor_reports"]["cache"]["l2_restores"] == 1
 
     cli_out = json.loads(
         subprocess.check_output([sys.executable, "-m", "infragym", str(path)], text=True)
@@ -221,3 +220,14 @@ def test_heap_simpy_equivalence_cli_replay_and_unreleased_pin_error(tmp_path):
     )
     with pytest.raises(RuntimeError, match="unreleased cache pins"):
         leaked.run()
+
+
+def test_tiered_cache_heap_simpy_equivalence():
+    pytest.importorskip("simpy")
+    ops = [
+        (0, ["p1", "put", "k1", 2, 400]),
+        (10, ["p2", "put", "k2", 2, 400]),
+        (100, ["g1", "get", "k1", 2, 400]),
+    ]
+    model = _cache_workspace(ops, l1_pages=2, l2_pages=4, write_policy="write_back").compile()
+    assert replay(model, scheduler=HeapScheduler) == replay(model, scheduler=SimPyScheduler)

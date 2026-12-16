@@ -112,8 +112,6 @@ def test_closed_loop_think_jitter_is_bounded_and_deterministic():
 
     m7 = run_with_seed(7)
     heap7 = replay(m7, scheduler=HeapScheduler)
-    simpy7 = replay(m7, scheduler=SimPyScheduler)
-    assert heap7 == simpy7
 
     think7 = heap7["actor_reports"]["clients"]["sessions"]["agent0"]["total_think_ns"]
     # 4 think intervals each in [60, 140] -> total in [240, 560].
@@ -197,8 +195,6 @@ def test_mixed_open_tidal_closed_loop_and_trace_sources_with_session_timeout_rat
 
     loaded = Model.load(path)
     heap_out = replay(loaded, scheduler=HeapScheduler)
-    simpy_out = replay(loaded, scheduler=SimPyScheduler)
-    assert heap_out == simpy_out
 
     bg_rep = heap_out["actor_reports"]["bg_open"]
     ag_rep = heap_out["actor_reports"]["agents"]
@@ -225,6 +221,48 @@ def test_mixed_open_tidal_closed_loop_and_trace_sources_with_session_timeout_rat
     trace_doc = json.loads(trace_path.read_text(encoding="utf-8"))
     cats = {e.get("cat") for e in trace_doc["traceEvents"] if e.get("ph") == "X"}
     assert {"think", "attention", "launch"} <= cats
+
+
+def test_workloads_heap_simpy_equivalence():
+    pytest.importorskip("simpy")
+    w = Workspace(stages=["think", "compute"])
+    card = w.add("gpu0", gpu(GPU(sm=100, hbm=200)))
+    kv = w.pool("kv", "page", 64)
+    bg = w.add(
+        "bg",
+        open_workload(
+            mode="phases",
+            phases=[[0, 20, 2], [80, 10, 2]],
+            profiles=[[1, 16, 2, 64, 1000]],
+            seed=7,
+        ),
+        scope="clients",
+    )
+    agents = w.add(
+        "agents",
+        closed_loop_source(
+            accumulate_context=True,
+            max_context_tokens=64,
+            think_jitter_ns=20,
+            seed=11,
+        ),
+        scope="clients",
+    )
+    sched = w.add(
+        "sched",
+        serving_batcher(kv, max_num_batched_tokens=64, max_num_seqs=4, page_size=16),
+        scope="gpu0",
+    )
+    op = w.add("op", curve_op(card.sm, ref_sm_rate=100, base_ns=10, stage="compute"), scope="gpu0")
+    for src in (bg, agents):
+        w.connect(src["send"], sched["arrive"])
+        w.connect(sched["completed"], src["done"])
+    w.connect(sched["dispatch"], op["work"])
+    w.connect(op["done"], sched["step_done"])
+    w.send(0, bg["begin"], 1)
+    w.send(0, agents["arrive"], ["a0", 3, 16, 8, 2, 60, "s0", 64, 500])
+    model = w.compile()
+    assert replay(model, scheduler=HeapScheduler) == replay(model, scheduler=SimPyScheduler)
 
 
 def test_open_workload_poisson_and_constant_modes_and_validation():

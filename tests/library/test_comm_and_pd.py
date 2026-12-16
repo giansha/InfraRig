@@ -211,8 +211,6 @@ def test_evidence_e05_kv_transfer_lease_backpressure_and_nic_degradation(tmp_pat
 
     loaded = Model.load(path)
     heap_out = replay(loaded, scheduler=HeapScheduler)
-    simpy_out = replay(loaded, scheduler=SimPyScheduler)
-    assert heap_out == simpy_out
     assert heap_out["actor_reports"]["drv"]["completed_ns"] == {
         "kv1": 110,
         "kv2": 320,
@@ -223,6 +221,30 @@ def test_evidence_e05_kv_transfer_lease_backpressure_and_nic_degradation(tmp_pat
         subprocess.check_output([sys.executable, "-m", "infragym", str(path)], text=True)
     )
     assert cli_out["actor_reports"]["drv"]["completed_ns"]["kv3"] == 530
+
+
+def test_kv_transfer_heap_simpy_equivalence():
+    pytest.importorskip("simpy")
+    w = Workspace()
+    tx = w.flow("tx", "B/ns", 50)
+    fabric = w.flow("fabric", "B/ns", 50)
+    rx = w.flow("rx", "B/ns", 20)
+    kv_pool = w.pool("pd_kv_buf", "page", 2)
+
+    drv = w.add("drv", comm_driver())
+    xfer = w.add(
+        "xfer",
+        kv_transfer(tx=tx, fabric=fabric, rx=rx, kv_pool=kv_pool, bytes_per_page=1000, alpha_ns=10),
+        scope="pd_link",
+    )
+    ctrl = w.add("fault", rate_control(rx))
+    w.connect(drv["send"], xfer["work"])
+    w.connect(xfer["done"], drv["done"])
+    for name in ("kv1", "kv2", "kv3"):
+        w.send(0, drv["arrive"], [name, 2000])
+    w.send(120, ctrl["capacity"], 10)
+    model = w.compile()
+    assert replay(model, scheduler=HeapScheduler) == replay(model, scheduler=SimPyScheduler)
 
 
 def test_validation_rejects_bad_comm_params_and_oversized_kv_transfer():

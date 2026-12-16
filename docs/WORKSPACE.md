@@ -2,6 +2,10 @@
 
 **开发版 0.1.0.dev6（含 P1 标准积木、P2 导出与可配置开环/闭环流量源）。** 先从[算子流](../examples/operator_stream.py)、[四卡 MoE](../examples/moe_ep.py)、[连续组批](../examples/continuous_batching.py)、[闭环多轮混部](../examples/closed_loop_serving.py)、[分层缓存](../examples/tiered_kv_cache.py)、[MoE TBO](../examples/moe_tbo.py)或[PD 分离](../examples/pd_disagg.py)复制一份 Python 文件。每份文件都只依赖已安装的 InfraGYM 和标准库，搬到空目录也能运行。文件较长时，把选路、硬件描述、负载等函数放进同目录的其他模块，由自己的入口导入。
 
+> **运行前提**：
+> - **推荐方式（任意目录直接 `python my_model.py`）**：先在仓库根目录以可编辑模式安装 `python -m pip install -e .`（或安装 `dist/` 中的 wheel）。
+> - **未安装时直接在源码树内试跑**：在仓库根目录用模块方式运行 `python -m my_dir.my_model`，或设置 `PYTHONPATH=.` 后再运行 `python my_dir/my_model.py`（直接运行子目录脚本时 Python 默认只把该子目录加入 `sys.path`，未安装会报 `ModuleNotFoundError: No module named 'infragym'`）。
+
 ## 设计模式与职责边界
 
 InfraGYM 采用 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 编译式装配** 的建模方式。完整服务拓扑属于建模者，运行库不封装写死的集群模板（例如不提供内置的 `moe_ep_cluster()`），而是提供稳定的组件、硬件资源组、命名空间封装与契约校验。
@@ -101,6 +105,7 @@ w.compile().save("my_model.json")
 
 ```powershell
 python -m infragym.library
+python -m infragym.library curve_op@1
 python -m infragym.library --templates
 python -m examples.operator_stream
 python -m examples.moe_ep
@@ -114,15 +119,16 @@ python -m infragym "$env:TEMP\my-ep.json"
 python -m infragym examples/moe_ep.json --export-trace "$env:TEMP\moe.perfetto.json" --export-mermaid "$env:TEMP\moe.mmd" --export-dot "$env:TEMP\moe.dot" --export-svg "$env:TEMP\moe.svg" --collapse dispatch --collapse combine
 ```
 
-### 配置开环、闭环多轮与混部流量源
+### 配置开环、闭环多轮、前缀缓存与投机解码
 
-除在构图期用 `w.send(at_ns, ...)` 静态排布到达时间表外，标准库现已内置三类可组合流量源，均可同时汇入 `serving_batcher@1`（`arrive` 支持 `fanin=True`，`completed` 支持 `fanout=True`，导出零代码 JSON 后在 CLI 与 Heap/SimPy 间保持逐比特确定性）：
+除在构图期用 `w.send(at_ns, ...)` 静态排布到达时间表外，标准库内置三类可组合流量源，均可同时汇入 `serving_batcher@1` 或 `cached_serving_batcher@1`（`arrive` 支持 `fanin=True`，`completed` 支持 `fanout=True`，导出零代码 JSON 后在 CLI 与 Heap/SimPy 间保持逐比特确定性）：
 
 - **`open_workload@1`（开环可配置源）**：由单个 `begin@1` 触发，支持 `mode="constant"`（恒定间隔）、`"poisson"`（固定种子泊松到达）和 `"phases"`（多阶段潮汐/突发窗口 `[[start_ns, interval_ns, count], ...]`），并按权重表 `profiles` 混合长短请求与前缀池。
 - **`closed_loop_source@1`（闭环多轮 / Agent 会话源）**：接收 `session@1`，收到 `request_done@1` 后等待带可配置随机抖动区间（`think_jitter_ns` + 固定 `seed`）的 `think_time_ns`（记入真实 `Span`，在 Perfetto / SVG 中直接展示“思考/工具调用 ↔ GPU 推理”闭环），再发下一轮；支持 `accumulate_context=True`（多轮上下文随历史增长）与 `max_context_tokens` 上限截断，并在结束报告中按会话统计 `slo_violations`、`session_timeout_rate` 与 `turn_timeout_rate`。
-- **`request_source@1`（精确 Trace 回放源）**：将外部 `w.send` 精确请求时间表接入 `serving_batcher@1`，可与上述开环/闭环源同时混部。
+- **`request_source@1`（精确 Trace 回放源）**：将外部 `w.send` 精确请求时间表接入调度器，可与上述开环/闭环源同时混部。
+- **前缀缓存与投机解码组合**：将 `serving_batcher` 替换为 `cached_serving_batcher` 并连接 `prefix_cache(kv_pool)`（纯 GPU RadixCache）或 `tiered_cache(l1_pool, l2_pool, pcie_link)`（GPU + Host HiCache），即可在标准组件层面自动完成前缀命中跳过 Prefill、共享 `kv_pool` 不双扣显存、显存紧张时按需驱逐空闲前缀、L2 阻塞回读与多轮上下文前缀递增更新；同时所有调度器均支持 `policy="fcfs"` 以及 `spec_draft_tokens` / `spec_accept_weights` / `seed` 投机解码建模（区分验证 token 成本与每步接受步长）。
 
-完整可运行混部示例见 [examples/closed_loop_serving.py](../examples/closed_loop_serving.py)。
+完整可运行混部及 RadixCache + 投机解码对照示例见 [examples/closed_loop_serving.py](../examples/closed_loop_serving.py)（含 `calm`、`mixed_burst`、`cached_spec` 三个情景）。
 
 ### 导出 Perfetto Trace、分层拓扑图与 SVG 时间线
 

@@ -262,7 +262,7 @@ def test_curve_op_exact_interpolation_extrapolation_and_sm_contention():
     assert contended["simulation_end_ns"] == 860
 
 
-def test_heap_simpy_equivalence_and_standalone_cli_replay(tmp_path):
+def test_standalone_cli_replay(tmp_path):
     w = _serving_workspace(
         requests=[
             (0, ["r1", 20, 3, "", 10, 1000]),
@@ -279,8 +279,6 @@ def test_heap_simpy_equivalence_and_standalone_cli_replay(tmp_path):
 
     loaded = Model.load(path)
     heap_out = replay(loaded, scheduler=HeapScheduler)
-    simpy_out = replay(loaded, scheduler=SimPyScheduler)
-    assert heap_out == simpy_out
 
     cli_raw = subprocess.check_output([sys.executable, "-m", "infragym", str(path)], text=True)
     cli_out = json.loads(cli_raw)
@@ -289,6 +287,21 @@ def test_heap_simpy_equivalence_and_standalone_cli_replay(tmp_path):
         == heap_out["actor_reports"]["scheduler"]["steps"]
     )
     assert set(cli_out["actor_reports"]["scheduler"]["requests"]) == {"r1", "r2"}
+
+
+def test_heap_simpy_equivalence():
+    pytest.importorskip("simpy")
+    model = _serving_workspace(
+        requests=[
+            (0, ["r1", 20, 3, "", 10, 1000]),
+            (5, ["r2", 40, 2, "", 10, 2000]),
+        ],
+        kv_pages=6,
+        page_size=8,
+        max_num_batched_tokens=16,
+        launch_overhead_ns=4,
+    ).compile()
+    assert replay(model, scheduler=HeapScheduler) == replay(model, scheduler=SimPyScheduler)
 
 
 def test_validation_rejects_impossible_kv_and_bad_curve_tables():
