@@ -85,10 +85,27 @@ def _run_detailed(model, registry, *, scheduler=HeapScheduler, trace: bool = Fal
             raise RuntimeError(f"{actor} has unfinished work")
 
     report["actor_reports"] = actor_reports
-    report["global"] = _totals(summarize(result.spans, **options))
+    summary_options = dict(options)
+    if "stages" not in summary_options:
+        observed: list[str] = []
+        seen_stages: set[str] = set()
+        for span in result.spans:
+            parts = span.activity_id.split(":")
+            if len(parts) in (3, 4) and all(parts) and parts[2] not in seen_stages:
+                seen_stages.add(parts[2])
+                observed.append(parts[2])
+        if "overlap" in summary_options:
+            for side in summary_options["overlap"]:
+                for name in [side] if isinstance(side, str) else side:
+                    if name not in seen_stages:
+                        seen_stages.add(name)
+                        observed.append(name)
+        if observed:
+            summary_options["stages"] = tuple(sorted(observed))
+    report["global"] = _totals(summarize(result.spans, **summary_options))
     report["by_scope"] = {
         name: _totals(summary)
-        for name, summary in summarize_by_scope(result.spans, scopes, **options).items()
+        for name, summary in summarize_by_scope(result.spans, scopes, **summary_options).items()
     }
     return {
         "report": report,

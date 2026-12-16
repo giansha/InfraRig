@@ -59,11 +59,12 @@ def request_source(ctx: Binding):
                 raise ValueError(f"duplicate request id {req_id!r}")
             return ({**pending, req_id: (view.now, slo_ns)}, done), (Emit("send", event.payload),)
         if isinstance(event, Message) and event.port == "done":
-            req_id, prompt, gen, _, ttft_ns, completed_ns = event.payload
+            req_id, prompt, gen, _, first_token_ns, completed_ns = event.payload
             if req_id not in pending:
                 return state, ()
             nxt = dict(pending)
             arrival_ns, slo_ns = nxt.pop(req_id)
+            ttft_ns = first_token_ns - arrival_ns
             latency_ns = completed_ns - arrival_ns
             timed_out = slo_ns > 0 and latency_ns > slo_ns
             rec = {
@@ -210,11 +211,12 @@ def open_workload(ctx: Binding):
             return (True, nxt_pending, done), tuple(effects)
 
         if isinstance(event, Message) and event.port == "done":
-            req_id, prompt, gen, _, ttft_ns, completed_ns = event.payload
+            req_id, prompt, gen, _, first_token_ns, completed_ns = event.payload
             if req_id not in pending:
                 return state, ()
             nxt_pending = dict(pending)
             arrival_ns, slo_ns = nxt_pending.pop(req_id)
+            ttft_ns = first_token_ns - arrival_ns
             latency_ns = completed_ns - arrival_ns
             timed_out = slo_ns > 0 and latency_ns > slo_ns
             rec = {
@@ -354,13 +356,14 @@ def closed_loop_source(ctx: Binding):
             return nxt, (Emit("send", payload),)
 
         if isinstance(event, Message) and event.port == "done":
-            req_id, prompt_tok, gen_tok, _, ttft_ns, completed_ns = event.payload
+            req_id, prompt_tok, gen_tok, _, first_token_ns, completed_ns = event.payload
             if req_id not in cur.inflight_req:
                 return cur, ()
             inflight = dict(cur.inflight_req)
             session_id = inflight.pop(req_id)
             active = dict(cur.active)
             sess = active[session_id]
+            ttft_ns = first_token_ns - sess.turn_start_ns
             latency_ns = completed_ns - sess.turn_start_ns
             timed_out = sess.slo_ns > 0 and latency_ns > sess.slo_ns
             turn_rec = {

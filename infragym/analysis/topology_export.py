@@ -38,8 +38,8 @@ def _hierarchy_for(document: Mapping) -> dict[str, dict]:
     return {}
 
 
-def _shared_resources(document: Mapping, mode: bool | str) -> list[str]:
-    if not mode:
+def _selected_resources(document: Mapping, mode: bool | str) -> list[str]:
+    if mode in (False, None, "none"):
         return []
     users: dict[str, set[str]] = defaultdict(set)
     for actor, spec in document["components"].items():
@@ -47,7 +47,11 @@ def _shared_resources(document: Mapping, mode: bool | str) -> list[str]:
             users[res].add(actor)
     if mode == "all":
         return sorted(document["resources"])
-    return sorted(res for res, owners in users.items() if len(owners) >= 2)
+    if mode == "shared":
+        return sorted(res for res, owners in users.items() if len(owners) >= 2)
+    if mode in (True, "bound"):
+        return sorted(res for res, owners in users.items() if len(owners) >= 1)
+    raise ValueError("show_resources must be True, False, 'bound', 'shared', 'all', or 'none'")
 
 
 def _effective_collapse(hierarchy: Mapping[str, dict], collapse: Iterable[str]) -> tuple[str, ...]:
@@ -71,14 +75,14 @@ def export_mermaid(
     document: Mapping,
     *,
     collapse: Iterable[str] = (),
-    show_resources: bool | str = True,
+    show_resources: bool | str = "bound",
 ) -> str:
     """Render a Model document as a hierarchical Mermaid flowchart LR."""
     hierarchy = _hierarchy_for(document)
     collapsed = _effective_collapse(hierarchy, collapse)
     components = document["components"]
     resources = document["resources"]
-    shown_res = set(_shared_resources(document, show_resources))
+    shown_res = set(_selected_resources(document, show_resources))
 
     lines = ["flowchart LR"]
     emitted_nodes: set[str] = set()
@@ -184,14 +188,14 @@ def export_dot(
     document: Mapping,
     *,
     collapse: Iterable[str] = (),
-    show_resources: bool | str = True,
+    show_resources: bool | str = "bound",
 ) -> str:
     """Render a Model document as a hierarchical Graphviz DOT digraph."""
     hierarchy = _hierarchy_for(document)
     collapsed = _effective_collapse(hierarchy, collapse)
     components = document["components"]
     resources = document["resources"]
-    shown_res = set(_shared_resources(document, show_resources))
+    shown_res = set(_selected_resources(document, show_resources))
 
     lines = ["digraph infragym {", "    rankdir=LR;", '    node [shape=box, fontname="Helvetica"];']
     emitted_nodes: set[str] = set()

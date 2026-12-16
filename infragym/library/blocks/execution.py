@@ -7,6 +7,26 @@ def host_thread(host, *, cycles):
     return Block("host_thread@1", dict(cycles=cycles), {"host": host})
 
 
+def request_ingress(
+    host,
+    *,
+    fixed_cycles=0,
+    cycles_per_token=0,
+    workers=1,
+    stage="ingress",
+):
+    return Block(
+        "request_ingress@1",
+        dict(
+            fixed_cycles=fixed_cycles,
+            cycles_per_token=cycles_per_token,
+            workers=workers,
+            stage=stage,
+        ),
+        {"host": host},
+    )
+
+
 def launch_overhead_op(
     *,
     kernels_per_step,
@@ -15,6 +35,8 @@ def launch_overhead_op(
     graph_max_tokens=0,
     graph_prefill=False,
     fixed_host_ns=0,
+    prefill_fixed_host_ns=0,
+    decode_fixed_host_ns=0,
     stage="launch",
 ):
     return Block(
@@ -26,6 +48,8 @@ def launch_overhead_op(
             graph_max_tokens=graph_max_tokens,
             graph_prefill=graph_prefill,
             fixed_host_ns=fixed_host_ns,
+            prefill_fixed_host_ns=prefill_fixed_host_ns,
+            decode_fixed_host_ns=decode_fixed_host_ns,
             stage=stage,
         ),
     )

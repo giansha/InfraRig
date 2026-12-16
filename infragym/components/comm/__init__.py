@@ -1,5 +1,6 @@
 """Communication and collective runtime components (routing, links, collectives, KV transfer)."""
 
+from .batch_transfer import batch_transfer_op
 from .collective import barrier, barrier_report, control, path
 from .comm_ops import (
     all_reduce,
@@ -17,6 +18,7 @@ __all__ = [
     "all_reduce_compute",
     "barrier",
     "barrier_report",
+    "batch_transfer_op",
     "comm_driver",
     "comm_driver_report",
     "control",

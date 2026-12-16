@@ -112,3 +112,29 @@ def kv_transfer(
         dict(bytes_per_page=bytes_per_page, alpha_ns=alpha_ns, stage=stage),
         {"tx": tx, "fabric": fabric, "rx": rx, "kv_pool": kv_pool},
     )
+
+
+def batch_transfer_op(
+    link,
+    *,
+    fixed_bytes=0,
+    bytes_per_token=0,
+    bytes_per_seq=0,
+    token_mode="all",
+    alpha_ns=0,
+    streams=1,
+    stage="h2d_transfer",
+):
+    return Block(
+        "batch_transfer_op@1",
+        dict(
+            fixed_bytes=fixed_bytes,
+            bytes_per_token=bytes_per_token,
+            bytes_per_seq=bytes_per_seq,
+            token_mode=token_mode,
+            alpha_ns=alpha_ns,
+            streams=streams,
+            stage=stage,
+        ),
+        {"link": link},
+    )

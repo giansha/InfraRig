@@ -6,6 +6,7 @@ from .comm import (
     all_reduce,
     all_reduce_compute,
     barrier,
+    batch_transfer_op,
     kv_transfer,
     loopback,
     p2p_link,
@@ -18,9 +19,11 @@ from .device import (
     continuous_batcher,
     prefix_cache,
     serving_batcher,
+    spec_serving_batcher,
+    state_pool_gate,
     tiered_cache,
 )
-from .execution import host_thread, launch_overhead_op
+from .execution import host_thread, launch_overhead_op, request_ingress
 from .operators import (
     attention_op,
     batch_join,
@@ -50,6 +53,7 @@ __all__ = [
     "attention_op",
     "barrier",
     "batch_join",
+    "batch_transfer_op",
     "cache_driver",
     "cached_serving_batcher",
     "closed_loop_source",
@@ -79,9 +83,12 @@ __all__ = [
     "rate_control",
     "rdma_compute_path",
     "rdma_path",
+    "request_ingress",
     "request_source",
     "roofline_op",
     "serving_batcher",
+    "spec_serving_batcher",
+    "state_pool_gate",
     "step_finish",
     "tiered_cache",
     "topk_router",

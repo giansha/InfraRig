@@ -82,7 +82,7 @@ def validate_request_done(payload) -> None:
     ):
         raise ValueError(
             "expected (req_id, prompt_tokens>=1, generated_tokens>=1, "
-            "prefix_key, ttft_ns>=0, completed_ns>=0)"
+            "prefix_key, first_token_ns>=0, completed_ns>=0)"
         )
 
 
@@ -140,6 +140,8 @@ class _PendingEvict:
 class _InFlight:
     batch_id: str
     entries: tuple[_Entry, ...]
+    draft_batches: tuple[tuple, ...] = ()
+    draft_idx: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -166,6 +168,7 @@ class _State:
     spec_verify_tokens: int = 0
     spec_accepted_tokens: int = 0
     spec_decode_steps: int = 0
+    spec_draft_passes: int = 0
     cache_l1_hits: int = 0
     cache_l2_restores: int = 0
     cache_misses: int = 0
@@ -185,6 +188,33 @@ def _make_batch_payload(batch_id: str, entries: tuple[_Entry, ...]) -> tuple:
     cached = sum(e.cached for e in entries if e.kind == "prefill")
     total_kv = sum(e.end_kv for e in entries)
     return (batch_id, prefill, decode, cached, len(entries), total_kv)
+
+
+def _make_draft_batches(
+    batch_id: str, entries: tuple[_Entry, ...], draft_steps: int
+) -> tuple[tuple, ...]:
+    decode_entries = tuple(e for e in entries if e.kind == "decode" and e.take > 1)
+    if not decode_entries or draft_steps < 1:
+        return ()
+    max_draft = max(e.take - 1 for e in decode_entries)
+    n_steps = min(draft_steps, max_draft)
+    cur_kv = [e.end_kv - e.take for e in decode_entries]
+    draft_counts = [e.take - 1 for e in decode_entries]
+    batches: list[tuple] = []
+    for step_i in range(n_steps):
+        decode_sum = 0
+        active = 0
+        total_kv = 0
+        for idx, d in enumerate(draft_counts):
+            tok = d // n_steps + (1 if step_i < d % n_steps else 0)
+            if tok > 0:
+                cur_kv[idx] += tok
+                decode_sum += tok
+                active += 1
+                total_kv += cur_kv[idx]
+        if decode_sum > 0:
+            batches.append((f"{batch_id}_draft{step_i + 1}", 0, decode_sum, 0, active, total_kv))
+    return tuple(batches)
 
 
 def _sample_spec_accept(
@@ -310,17 +340,22 @@ def _plan_entries(
 
 def continuous_batcher(ctx: Binding):
     """Unified token-budget batching scheduler backed by kernel capacity pools."""
-    return _build_batcher(ctx, emit_completed=False, use_cache=False)
+    return _build_batcher(ctx, emit_completed=False, use_cache=False, use_draft=False)
 
 
 def serving_batcher(ctx: Binding):
     """Composable continuous batcher accepting internal request@1 streams and emitting completions."""
-    return _build_batcher(ctx, emit_completed=True, use_cache=False)
+    return _build_batcher(ctx, emit_completed=True, use_cache=False, use_draft=False)
 
 
 def cached_serving_batcher(ctx: Binding):
     """Composable continuous batcher integrated with prefix_cache@1 or tiered_cache@1."""
-    return _build_batcher(ctx, emit_completed=True, use_cache=True)
+    return _build_batcher(ctx, emit_completed=True, use_cache=True, use_draft=False)
+
+
+def spec_serving_batcher(ctx: Binding):
+    """Two-stage speculative cached batcher with explicit draft_dispatch/draft_done before verify."""
+    return _build_batcher(ctx, emit_completed=True, use_cache=True, use_draft=True)
 
 
 def _parse_spec_params(p: dict) -> tuple[int, tuple[int, ...], int]:
@@ -346,7 +381,7 @@ def _parse_spec_params(p: dict) -> tuple[int, tuple[int, ...], int]:
     return draft, tuple(raw_weights), seed
 
 
-def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool):
+def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_draft: bool):
     required = {
         "max_num_batched_tokens",
         "max_num_seqs",
@@ -358,6 +393,8 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool):
     optional = {"spec_draft_tokens", "spec_accept_weights", "seed"}
     if use_cache:
         optional = optional | {"cache_prefix_write"}
+    if use_draft:
+        optional = optional | {"spec_draft_steps"}
 
     p = ctx.params
     if not required.issubset(p.keys()) or not set(p.keys()).issubset(required | optional):
@@ -373,6 +410,9 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool):
         raise ValueError("invalid batcher parameters")
 
     spec_draft_tokens, spec_weights, spec_seed = _parse_spec_params(p)
+    spec_draft_steps = p.get("spec_draft_steps", 1) if use_draft else 0
+    if use_draft and not _pos_int(spec_draft_steps):
+        raise ValueError("spec_draft_steps must be a positive integer")
     cache_prefix_write = p.get("cache_prefix_write", "on_complete") if use_cache else "none"
     if cache_prefix_write not in ("on_complete", "none"):
         raise ValueError("cache_prefix_write must be 'on_complete' or 'none'")
@@ -406,6 +446,18 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool):
         state, op_id = _next_cache_op(state, "unpin")
         state = replace(state, pending_cache_acks=state.pending_cache_acks | {op_id})
         return state, Emit("cache_req", (op_id, "unpin", key, 0, 0))
+
+    def _start_in_flight(batch_id: str, entries: tuple[_Entry, ...]) -> tuple[_InFlight, Emit]:
+        if use_draft and spec_draft_tokens > 0:
+            draft_batches = _make_draft_batches(batch_id, entries, spec_draft_steps)
+            if draft_batches:
+                return (
+                    _InFlight(batch_id, entries, draft_batches=draft_batches, draft_idx=0),
+                    Emit("draft_dispatch", draft_batches[0]),
+                )
+        return _InFlight(batch_id, entries), Emit(
+            "dispatch", _make_batch_payload(batch_id, entries)
+        )
 
     def _dispatch_or_acquire(
         state: _State,
@@ -443,14 +495,15 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool):
             admitted = tuple(r for r in state.waiting if r.req_id in admit_set)
             waiting = tuple(r for r in state.waiting if r.req_id not in admit_set)
             running = state.running + admitted
+            flight, emit_eff = _start_in_flight(batch_id, entries)
             new_state = replace(
                 state,
                 waiting=waiting,
                 running=running,
-                in_flight=_InFlight(batch_id, entries),
+                in_flight=flight,
                 steps=step_num,
             )
-            return new_state, (Emit("dispatch", _make_batch_payload(batch_id, entries)),)
+            return new_state, (emit_eff,)
 
         attempt_num = state.attempts + 1
         attempt = (f"{ctx.actor}:kv", attempt_num)
@@ -686,17 +739,16 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool):
             admitted = tuple(apply_alloc(r) for r in cur.waiting if r.req_id in admit_set)
             waiting = tuple(r for r in cur.waiting if r.req_id not in admit_set)
             running = tuple(apply_alloc(r) for r in cur.running) + admitted
+            flight, emit_eff = _start_in_flight(pending.batch_id, pending.entries)
             new_state = replace(
                 cur,
                 waiting=waiting,
                 running=running,
-                in_flight=_InFlight(pending.batch_id, pending.entries),
+                in_flight=flight,
                 pending_acquire=None,
                 steps=cur.steps + 1,
             )
-            return new_state, (
-                Emit("dispatch", _make_batch_payload(pending.batch_id, pending.entries)),
-            )
+            return new_state, (emit_eff,)
 
         if isinstance(event, Denied):
             pending = cur.pending_acquire
@@ -718,10 +770,36 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool):
                 cur, allow_new=pending.allow_new, alloc_reqs=pending.alloc_reqs, view=view
             )
 
+        if use_draft and isinstance(event, Message) and event.port == "draft_done":
+            done_id, status = event.payload
+            flight = cur.in_flight
+            if (
+                flight is None
+                or flight.draft_idx >= len(flight.draft_batches)
+                or flight.draft_batches[flight.draft_idx][0] != done_id
+            ):
+                raise ValueError(f"unexpected draft_done {event.payload!r} for {ctx.actor}")
+            cur = replace(cur, spec_draft_passes=cur.spec_draft_passes + 1)
+            if status != "ok":
+                cur = replace(cur, in_flight=None)
+                if cur.running or cur.waiting:
+                    return _dispatch_or_acquire(cur, allow_new=True, wait_if_busy=False)
+                return cur, ()
+            next_idx = flight.draft_idx + 1
+            next_flight = replace(flight, draft_idx=next_idx)
+            cur = replace(cur, in_flight=next_flight)
+            if next_idx < len(flight.draft_batches):
+                return cur, (Emit("draft_dispatch", flight.draft_batches[next_idx]),)
+            return cur, (Emit("dispatch", _make_batch_payload(flight.batch_id, flight.entries)),)
+
         if isinstance(event, Message) and event.port == "step_done":
             batch_id, status = event.payload
             flight = cur.in_flight
-            if flight is None or flight.batch_id != batch_id:
+            if (
+                flight is None
+                or flight.draft_idx != len(flight.draft_batches)
+                or flight.batch_id != batch_id
+            ):
                 raise ValueError(f"unexpected step_done {event.payload!r} for {ctx.actor}")
             cur = replace(cur, in_flight=None)
             effects: list = []
@@ -789,7 +867,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool):
                                 req.prompt_tokens,
                                 req.generated,
                                 req.prefix_key,
-                                req.first_token_ns - req.arrival_ns,
+                                req.first_token_ns,
                                 view.now,
                             )
                         put_args = None
@@ -861,6 +939,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool):
 def batcher_report(state: _State | None, params: dict) -> dict:
     """Verify all requests drained and summarize TTFT, ITL, TPOT, preemptions, spec & cache stats."""
     use_cache = "cache_prefix_write" in params
+    use_draft = "spec_draft_steps" in params
     if state is None:
         base = {
             "steps": 0,
@@ -871,6 +950,8 @@ def batcher_report(state: _State | None, params: dict) -> dict:
             "avg_accept_length": Fraction(1),
             "requests": {},
         }
+        if use_draft:
+            base["spec_draft_passes"] = 0
         if use_cache:
             base.update(
                 cache_l1_hits=0,
@@ -900,6 +981,8 @@ def batcher_report(state: _State | None, params: dict) -> dict:
         max_itl = max(itl) if itl else Fraction(0)
         tpot = (req.completed_ns - req.first_token_ns) / len(itl) if itl else Fraction(0)
         entry = {
+            "prompt_tokens": req.prompt_tokens,
+            "generated_tokens": req.generated,
             "arrival_ns": req.arrival_ns,
             "first_token_ns": req.first_token_ns,
             "completed_ns": req.completed_ns,
@@ -927,6 +1010,8 @@ def batcher_report(state: _State | None, params: dict) -> dict:
         "avg_accept_length": avg_accept,
         "requests": requests,
     }
+    if use_draft:
+        out["spec_draft_passes"] = state.spec_draft_passes
     if use_cache:
         out.update(
             cache_l1_hits=state.cache_l1_hits,

@@ -49,6 +49,12 @@ def main():
         default=[],
         help="collapse a @subsystem path in topology exports (repeatable)",
     )
+    parser.add_argument(
+        "--show-resources",
+        choices=("bound", "shared", "all", "none"),
+        default="bound",
+        help="which physical resources to show in Mermaid/DOT exports (default: bound)",
+    )
     args = parser.parse_args()
     try:
         model = Model.load(args.model)
@@ -75,11 +81,17 @@ def main():
             )
         if args.export_mermaid:
             args.export_mermaid.write_text(
-                export_mermaid(model.document, collapse=args.collapse), encoding="utf-8"
+                export_mermaid(
+                    model.document, collapse=args.collapse, show_resources=args.show_resources
+                ),
+                encoding="utf-8",
             )
         if args.export_dot:
             args.export_dot.write_text(
-                export_dot(model.document, collapse=args.collapse), encoding="utf-8"
+                export_dot(
+                    model.document, collapse=args.collapse, show_resources=args.show_resources
+                ),
+                encoding="utf-8",
             )
         if args.export_svg:
             args.export_svg.write_text(

@@ -12,9 +12,22 @@ from infragym.core.rates import Flow
 from ._common import bps, nonneg_int, pos_int, pos_rational, roofline_flow, valid_stage
 
 
+def _bounded_prefill_pairs(prefill: int, cached: int, kv_budget: int) -> Fraction:
+    """Exact sum_{i=1}^{prefill} min(cached + i, kv_budget) (or dense causal when kv_budget==0)."""
+    if prefill == 0:
+        return Fraction(0)
+    if kv_budget == 0 or cached + prefill <= kv_budget:
+        return Fraction(prefill * cached) + Fraction(prefill * (prefill + 1), 2)
+    if cached >= kv_budget:
+        return Fraction(prefill * kv_budget)
+    below = kv_budget - cached
+    above = prefill - below
+    return Fraction(below * cached) + Fraction(below * (below + 1), 2) + Fraction(above * kv_budget)
+
+
 def gqa_attention_op(ctx: Binding):
-    """MHA/GQA/QSA attention roofline with separate QK^T and PV precision multipliers."""
-    expected = {
+    """MHA/GQA/Sparse/Sliding-Window/Indexer attention roofline with separate QK^T and PV precisions."""
+    required = {
         "num_q_heads",
         "num_kv_heads",
         "head_dim",
@@ -28,14 +41,18 @@ def gqa_attention_op(ctx: Binding):
         "streams",
         "stage",
     }
+    optional = {"kv_budget", "kv_stride"}
     p = ctx.params
     if (
-        p.keys() != expected
+        not required.issubset(p.keys())
+        or not set(p.keys()).issubset(required | optional)
         or not pos_int(p["num_q_heads"])
         or not pos_int(p["num_kv_heads"])
         or p["num_kv_heads"] > p["num_q_heads"]
         or not pos_int(p["head_dim"])
         or not pos_int(p["layers"])
+        or not nonneg_int(p.get("kv_budget", 0))
+        or not pos_int(p.get("kv_stride", 1))
         or not pos_int(p["streams"])
         or not valid_stage(p["stage"])
     ):
@@ -52,6 +69,8 @@ def gqa_attention_op(ctx: Binding):
     hkv = p["num_kv_heads"]
     dh = p["head_dim"]
     layers = p["layers"]
+    kv_budget = p.get("kv_budget", 0)
+    kv_stride = p.get("kv_stride", 1)
     compute, memory = ctx.resources["compute"], ctx.resources["memory"]
     inv_prec = Fraction(1) / qk_mult + Fraction(1) / pv_mult
 
@@ -59,14 +78,17 @@ def gqa_attention_op(ctx: Binding):
         _, prefill, decode, cached, active_seqs, total_kv = batch
         n_tokens = prefill + decode
         decode_kv = total_kv - cached - prefill
-        prefill_pairs = prefill * cached + Fraction(prefill * (prefill + 1), 2)
+        prefill_pairs = _bounded_prefill_pairs(prefill, cached, kv_budget)
+        eff_decode_kv = min(decode_kv, active_seqs * kv_budget) if kv_budget > 0 else decode_kv
         if prefill == 0 and decode > active_seqs:
             verify_mult = Fraction(decode, active_seqs)
         else:
             verify_mult = Fraction(1)
-        pairs = prefill_pairs + decode_kv * verify_mult
+        pairs = (prefill_pairs + eff_decode_kv * verify_mult) / kv_stride
         eff_compute = Fraction(layers * 2 * hq * dh) * pairs * inv_prec / mfu
-        kv_bytes = layers * 2 * hkv * dh * (total_kv + n_tokens) * kv_bytes_per_elem
+        kv_read = min(total_kv, active_seqs * kv_budget) if kv_budget > 0 else total_kv
+        kv_tokens_io = Fraction(kv_read + n_tokens, kv_stride)
+        kv_bytes = layers * 2 * hkv * dh * kv_tokens_io * kv_bytes_per_elem
         act_bytes = layers * 2 * hq * dh * n_tokens * act_bytes_per_elem
         eff_memory = (kv_bytes + act_bytes) / mbu
         return roofline_flow(compute, memory, eff_compute, eff_memory)

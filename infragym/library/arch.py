@@ -75,6 +75,11 @@ class ModelArch:
     shared_intermediate_size: int = 0
     mlp_matrices: int = 3
     attn_q_gate: bool = False
+    attn_kv_budget: int = 0
+    indexer_num_heads: int = 0
+    indexer_kv_heads: int = 0
+    indexer_head_dim: int = 0
+    indexer_compress_ratio: int = 1
 
     def __post_init__(self):
         full = (
@@ -106,6 +111,10 @@ class ModelArch:
             raise ValueError("MoE models require positive moe_intermediate_size")
         if self.num_experts == 0 and self.intermediate_size < 1:
             raise ValueError("dense models require positive intermediate_size")
+        if self.attn_kv_budget < 0 or self.indexer_compress_ratio < 1:
+            raise ValueError("attn_kv_budget must be >= 0 and indexer_compress_ratio must be >= 1")
+        if self.indexer_num_heads < 0 or self.indexer_kv_heads < 0 or self.indexer_head_dim < 0:
+            raise ValueError("indexer geometry values must be nonnegative")
 
     @classmethod
     def from_hf_config(cls, config: dict) -> ModelArch:
@@ -142,6 +151,21 @@ class ModelArch:
         if shared_inter == 0 and cfg.get("n_shared_experts"):
             shared_inter = int(cfg["n_shared_experts"]) * moe_inter
 
+        gate_type = cfg.get("output_gate_type")
+        has_q_gate = bool(cfg.get("attn_output_gate", False)) or (
+            isinstance(gate_type, str) and gate_type.strip().lower() not in ("", "none", "false")
+        )
+        if cfg.get("indexer_budget"):
+            kv_budget = int(cfg["indexer_budget"])
+        elif cfg.get("use_sliding_window", False) and cfg.get("sliding_window"):
+            kv_budget = int(cfg["sliding_window"])
+        else:
+            kv_budget = 0
+        idx_q = int(cfg.get("indexer_n_heads") or cfg.get("indexer_num_heads") or 0)
+        idx_kv = int(cfg.get("indexer_kv_heads") or (1 if idx_q > 0 else 0))
+        idx_hd = int(cfg.get("indexer_head_dim") or 0)
+        idx_ratio = int(cfg.get("indexer_compress_ratio") or 1)
+
         return cls(
             hidden_size=hidden,
             num_layers=num_layers,
@@ -161,7 +185,12 @@ class ModelArch:
             top_k=top_k,
             moe_intermediate_size=moe_inter if num_experts else 0,
             shared_intermediate_size=shared_inter,
-            attn_q_gate=bool(cfg.get("attn_output_gate", False)),
+            attn_q_gate=has_q_gate,
+            attn_kv_budget=kv_budget,
+            indexer_num_heads=idx_q,
+            indexer_kv_heads=idx_kv,
+            indexer_head_dim=idx_hd,
+            indexer_compress_ratio=idx_ratio,
         )
 
 
@@ -184,6 +213,8 @@ def derive_layer_params(
     graph_prefill: bool = False,
     routing_skew_bps: int = 0,
     fixed_host_ns: int = 0,
+    prefill_fixed_host_ns: int = 0,
+    decode_fixed_host_ns: int = 0,
     kernels_per_layer: int = 6,
 ) -> dict[str, dict]:
     """Derive per-device operator parameter dicts for any DeviceSpec (GPU, NPU, TPU, custom)."""
@@ -237,11 +268,40 @@ def derive_layer_params(
             act_bits=attn_act.bits,
             qk_precision_mult=device.precision_mult(qk_key, op_kind="attention"),
             pv_precision_mult=device.precision_mult(pv_key, op_kind="attention"),
+            kv_budget=arch.attn_kv_budget,
+            kv_stride=1,
             mfu_bps=efficiency.attn_mfu_bps,
             mbu_bps=efficiency.attn_mbu_bps,
             stage="gqa_attention",
         )
         routing["gqa_attention"] = device.compute_unit_name("attention")
+
+        if arch.indexer_num_heads > 0 and arch.indexer_head_dim > 0:
+            idx_hq = _shard(arch.indexer_num_heads, tp, "indexer_num_heads", allow_replicate=True)
+            idx_hkv = _shard(
+                arch.indexer_kv_heads or 1, tp, "indexer_kv_heads", allow_replicate=True
+            )
+            idx_rule = quant.rule_for("attn_indexer")
+            idx_act = quant.activation_for("attn_indexer")
+            idx_qk = idx_rule.qk_compute_key or idx_rule.compute_key or idx_act.compute_key
+            idx_pv = idx_rule.pv_compute_key or idx_rule.compute_key or idx_act.compute_key
+            idx_kv_bits = idx_rule.weight.bits if idx_rule.weight is not None else idx_act.bits
+            out["attn_indexer"] = dict(
+                num_q_heads=idx_hq,
+                num_kv_heads=min(idx_hkv, idx_hq),
+                head_dim=arch.indexer_head_dim,
+                layers=full_layers,
+                kv_bits=idx_kv_bits,
+                act_bits=idx_act.bits,
+                qk_precision_mult=device.precision_mult(idx_qk, op_kind="attention"),
+                pv_precision_mult=device.precision_mult(idx_pv, op_kind="attention"),
+                kv_budget=0,
+                kv_stride=arch.indexer_compress_ratio,
+                mfu_bps=efficiency.attn_mfu_bps,
+                mbu_bps=efficiency.attn_mbu_bps,
+                stage="attn_indexer",
+            )
+            routing["attn_indexer"] = device.compute_unit_name("attention")
 
         full_proj_w = full_layers * h * proj_out * fp_w.bytes_per_element
         total_weight_bytes += full_proj_w
@@ -406,6 +466,8 @@ def derive_layer_params(
         graph_max_tokens=graph_max_tokens,
         graph_prefill=graph_prefill,
         fixed_host_ns=fixed_host_ns,
+        prefill_fixed_host_ns=prefill_fixed_host_ns,
+        decode_fixed_host_ns=decode_fixed_host_ns,
         stage="launch",
     )
 

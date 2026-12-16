@@ -20,7 +20,7 @@ _REQUEST = Port(
 _INTERNAL_REQUEST = replace(_REQUEST, external=False)
 _REQUEST_DONE = Port(
     "request_done@1",
-    "req_id,prompt_tokens,generated_tokens,prefix_key,ttft_ns,completed_ns",
+    "req_id,prompt_tokens,generated_tokens,prefix_key,first_token_ns,completed_ns",
     validate=device.validate_request_done,
 )
 _SESSION = Port(
@@ -138,6 +138,13 @@ def inference_cards():
         {"host": ("flow", "cycle/ns")},
         ("submit",),
     )
+    ingress = ComponentType(
+        execution.request_ingress,
+        {"arrive": replace(_INTERNAL_REQUEST, fanin=True)},
+        {"forward": _INTERNAL_REQUEST},
+        {"host": ("flow", "cycle/ns")},
+        ("ingress",),
+    )
     batcher = ComponentType(
         device.continuous_batcher,
         {"arrive": _REQUEST, "step_done": _STEP_DONE},
@@ -166,6 +173,33 @@ def inference_cards():
         },
         {"kv_pool": ("pool", "page")},
         finish=device.batcher_report,
+    )
+    spec_sched = ComponentType(
+        device.spec_serving_batcher,
+        {
+            "arrive": replace(_INTERNAL_REQUEST, fanin=True),
+            "draft_done": _STEP_DONE,
+            "step_done": _STEP_DONE,
+            "cache_res": _CACHE_SLICE,
+        },
+        {
+            "draft_dispatch": _BATCH,
+            "dispatch": _BATCH,
+            "completed": replace(_REQUEST_DONE, fanout=True),
+            "cache_req": _CACHE_OP,
+        },
+        {"kv_pool": ("pool", "page")},
+        finish=device.batcher_report,
+    )
+    state_gate = ComponentType(
+        device.state_pool_gate,
+        {
+            "arrive": replace(_INTERNAL_REQUEST, fanin=True),
+            "release": _REQUEST_DONE,
+        },
+        {"admitted": _INTERNAL_REQUEST},
+        {"state_pool": ("pool", "slot")},
+        finish=device.state_pool_gate_report,
     )
     req_src = ComponentType(
         workloads.request_source,
@@ -315,6 +349,13 @@ def inference_cards():
             "rx": _BANDWIDTH,
             "kv_pool": ("pool", "page"),
         },
+        ("transfer",),
+    )
+    batch_xfer = ComponentType(
+        comm.batch_transfer_op,
+        {"work": _BATCH},
+        {"next": replace(_BATCH, fanout=True)},
+        {"link": _BANDWIDTH},
         ("transfer",),
     )
 
@@ -529,13 +570,16 @@ def inference_cards():
             (
                 "roofline",
                 "gqa_attention",
+                "sparse_kv_budget",
+                "compressed_indexer",
                 "separate_qk_pv_precision",
                 "spec_verify_kv_reuse",
                 "batch_pipeline",
                 "fifo_streams",
             ),
             (
-                "First-principles MHA/GQA/QSA attention roofline with causal prefill, decode KV scan, "
+                "First-principles MHA/GQA/Sparse/Sliding-Window/Indexer attention roofline with "
+                "causal prefill, optional kv_budget & kv_stride compression, decode KV scan, "
                 "shared-KV speculative verification FLOP scaling, and independent QK^T vs PV precision."
             ),
             (
@@ -547,6 +591,8 @@ def inference_cards():
                 "act_bits",
                 "qk_precision_mult",
                 "pv_precision_mult",
+                "kv_budget",
+                "kv_stride",
                 "mfu_bps",
                 "mbu_bps",
                 "streams",
@@ -561,6 +607,13 @@ def inference_cards():
                 "act_bits": "int>=1 or 'p/q' rational (default 16): bits per Q/O activation element.",
                 "qk_precision_mult": "int>=1 or 'p/q' rational (default 1): peak compute ratio for QK^T.",
                 "pv_precision_mult": "int>=1 or 'p/q' rational (default 1): peak compute ratio for PV.",
+                "kv_budget": (
+                    "int>=0 (default 0): 0 = full dense causal attention; >0 = max KV tokens "
+                    "attended per query (sliding window, top-K sparse, DSA/QSA)."
+                ),
+                "kv_stride": (
+                    "int>=1 (default 1): KV compression stride (e.g. >1 for low-res sparse indexers)."
+                ),
                 "mfu_bps": "int in 1..10000 (default 10000): achievable compute utilization in bps.",
                 "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
                 "streams": "int>=1 (default 1): concurrent FIFO device streams.",
@@ -722,14 +775,32 @@ def inference_cards():
             param_specs={"cycles": "int>=1: host CPU cycles consumed per submitted operator."},
             layer="execution",
         ),
+        "request_ingress@1": Card(
+            ingress,
+            "stream",
+            ("host_frontend", "tokenization", "api_ipc"),
+            (
+                "Host CPU request ingress stage on request@1 modeling HTTP/IPC fixed overhead plus "
+                "per-prompt-token tokenization cycles with concurrent worker threads."
+            ),
+            ("fixed_cycles", "cycles_per_token", "workers", "stage"),
+            param_specs={
+                "fixed_cycles": "int>=0 (default 0): fixed host cycles per request (HTTP/ZMQ/dispatch).",
+                "cycles_per_token": "int>=0 (default 0): host cycles per prompt token (tokenization).",
+                "workers": "int>=1 (default 1): concurrent FIFO host frontend worker threads.",
+                "stage": "nonempty str (default 'ingress'): span stage label.",
+            },
+            layer="execution",
+        ),
         "launch_overhead_op@1": Card(
             launch_oh,
             "stream",
-            ("eager_launch_overhead", "graph_replay", "batch_pipeline"),
+            ("eager_launch_overhead", "graph_replay", "phase_host_overhead", "batch_pipeline"),
             (
                 "Mode-aware kernel launch stage: applies graph_replay_ns when device graph captures "
                 "the step (decode<=graph_max_tokens, or prefill if graph_prefill=True), else "
-                "kernels_per_step * eager_per_kernel_ns, plus fixed_host_ns."
+                "kernels_per_step * eager_per_kernel_ns, plus fixed_host_ns and phase-specific "
+                "prefill_fixed_host_ns / decode_fixed_host_ns."
             ),
             (
                 "kernels_per_step",
@@ -738,6 +809,8 @@ def inference_cards():
                 "graph_max_tokens",
                 "graph_prefill",
                 "fixed_host_ns",
+                "prefill_fixed_host_ns",
+                "decode_fixed_host_ns",
                 "stage",
             ),
             param_specs={
@@ -751,6 +824,12 @@ def inference_cards():
                     "bool (default False): whether steps with prefill>0 can use piecewise graphs."
                 ),
                 "fixed_host_ns": "int>=0 (default 0): constant per-step host scheduler/sampler overhead (ns).",
+                "prefill_fixed_host_ns": (
+                    "int>=0 (default 0): additional host prep overhead on steps with prefill>0 (ns)."
+                ),
+                "decode_fixed_host_ns": (
+                    "int>=0 (default 0): additional host overhead on pure-decode steps (ns)."
+                ),
                 "stage": "nonempty str (default 'launch'): span stage label.",
             },
             layer="execution",
@@ -816,6 +895,69 @@ def inference_cards():
                 "cache_prefix_write": (
                     "'on_complete' (default) | 'none': whether to populate the prefix cache "
                     "with full page-aligned prompt+generated context when a request completes."
+                ),
+            },
+            layer="device",
+        ),
+        "spec_serving_batcher@1": Card(
+            spec_sched,
+            "scheduler",
+            (
+                "unified_token_budget",
+                "decode_first",
+                "fcfs",
+                "chunked_prefill",
+                "preemption_recompute",
+                "composable_sources",
+                "completion_feedback",
+                "prefix_cache_lookup",
+                "shared_kv_eviction",
+                "speculative_decoding",
+                "independent_draft_stage",
+            ),
+            (
+                "Two-stage speculative cached serving batcher: dispatches draft forward passes on "
+                "draft_dispatch/draft_done (1 pass for block/diffusion draft like DFLASH/MTP-1, or "
+                "k sequential passes for autoregressive draft like EAGLE/draft-LLM) before target "
+                "verification on dispatch/step_done."
+            ),
+            (*batcher_needs, "cache_prefix_write", "spec_draft_steps"),
+            param_specs={
+                **batcher_specs,
+                "cache_prefix_write": (
+                    "'on_complete' (default) | 'none': whether to populate the prefix cache "
+                    "with full page-aligned prompt+generated context when a request completes."
+                ),
+                "spec_draft_steps": (
+                    "int>=1 (default 1): sequential draft_dispatch passes per speculative decode "
+                    "step (1 = single-pass block draft such as DFLASH/MTP-1; k = k-step "
+                    "autoregressive draft such as EAGLE/draft LLM)."
+                ),
+            },
+            layer="device",
+        ),
+        "state_pool_gate@1": Card(
+            state_gate,
+            "admission",
+            (
+                "fixed_slot_state_pool",
+                "hybrid_recurrent_admission",
+                "prefix_cache_checkpoint_gate",
+            ),
+            (
+                "Fixed-slot recurrent/hybrid state-pool admission gate (e.g. Mamba/GDN cache slots). "
+                "Acquires slots_per_req atomic kernel pool leases before forwarding request@1 to any "
+                "batcher and releases them on request_done@1; optional allow_prefix_cache=False strips "
+                "prefix_key when recurrent state checkpoints are disabled."
+            ),
+            ("slots_per_req", "allow_prefix_cache"),
+            param_specs={
+                "slots_per_req": (
+                    "int>=1 (default 1): state_pool slots held per admitted request from entry to completion."
+                ),
+                "allow_prefix_cache": (
+                    "bool (default True): if False, clears prefix_key to '' to model uncheckpointed "
+                    "recurrent state that cannot reuse prefix caches."
                 ),
             },
             layer="device",
@@ -955,6 +1097,39 @@ def inference_cards():
                 "bytes_per_page": "int>=1 B: bytes per kv_pool page held while transfer is in flight.",
                 "alpha_ns": "int>=0 (default 0): fixed startup latency per KV transfer in ns.",
                 "stage": "nonempty str (default 'kv_transfer'): span stage label.",
+            },
+            layer="comm",
+        ),
+        "batch_transfer_op@1": Card(
+            batch_xfer,
+            "collective",
+            ("batch_pipeline", "offload_transfer", "link_contention", "fifo_streams"),
+            (
+                "Per-step data movement on batch@1 over a shared physical link (e.g. PCIe H2D for "
+                "offloaded embeddings, expert weights, or LoRA adapters), contending physically "
+                "with tiered_cache restores or other link users."
+            ),
+            (
+                "fixed_bytes",
+                "bytes_per_token",
+                "bytes_per_seq",
+                "token_mode",
+                "alpha_ns",
+                "streams",
+                "stage",
+            ),
+            param_specs={
+                "fixed_bytes": "int>=0 (default 0) B: fixed bytes transferred per active step.",
+                "bytes_per_token": (
+                    "int>=0 (default 0) B: bytes transferred per selected token (e.g. offloaded embeddings)."
+                ),
+                "bytes_per_seq": "int>=0 (default 0) B: bytes transferred per active sequence.",
+                "token_mode": (
+                    "'all' (default) | 'prefill_only' | 'decode_only': which step tokens trigger transfer."
+                ),
+                "alpha_ns": "int>=0 (default 0) ns: fixed DMA startup latency before non-empty transfers.",
+                "streams": "int>=1 (default 1): concurrent FIFO copy streams.",
+                "stage": "nonempty str (default 'h2d_transfer'): span stage label.",
             },
             layer="comm",
         ),

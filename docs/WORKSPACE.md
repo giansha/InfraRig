@@ -128,7 +128,7 @@ python -m infragym examples/moe_ep.json --export-trace "$env:TEMP\moe.perfetto.j
 - **`open_workload@1`（开环可配置源）**：由单个 `begin@1` 触发，支持 `mode="constant"`（恒定间隔）、`"poisson"`（固定种子泊松到达）和 `"phases"`（多阶段潮汐/突发窗口 `[[start_ns, interval_ns, count], ...]`），并按权重表 `profiles` 混合长短请求与前缀池。
 - **`closed_loop_source@1`（闭环多轮 / Agent 会话源）**：接收 `session@1`，收到 `request_done@1` 后等待带可配置随机抖动区间（`think_jitter_ns` + 固定 `seed`）的 `think_time_ns`（记入真实 `Span`，在 Perfetto / SVG 中直接展示“思考/工具调用 ↔ GPU 推理”闭环），再发下一轮；支持 `accumulate_context=True`（多轮上下文随历史增长）与 `max_context_tokens` 上限截断，并在结束报告中按会话统计 `slo_violations`、`session_timeout_rate` 与 `turn_timeout_rate`。
 - **`request_source@1`（精确 Trace 回放源）**：将外部 `w.send` 精确请求时间表接入调度器，可与上述开环/闭环源同时混部。
-- **前缀缓存与投机解码组合**：将 `serving_batcher` 替换为 `cached_serving_batcher` 并连接 `prefix_cache(kv_pool)`（纯 GPU RadixCache）或 `tiered_cache(l1_pool, l2_pool, pcie_link)`（GPU + Host HiCache），即可在标准组件层面自动完成前缀命中跳过 Prefill、共享 `kv_pool` 不双扣显存、显存紧张时按需驱逐空闲前缀、L2 阻塞回读与多轮上下文前缀递增更新；同时所有调度器均支持 `policy="fcfs"` 以及 `spec_draft_tokens` / `spec_accept_weights` / `seed` 投机解码建模（区分验证 token 成本与每步接受步长）。
+- **前缀缓存、状态池准入与两阶段投机解码组合**：将 `serving_batcher` 替换为 `cached_serving_batcher`（或带独立草稿阶段的 `spec_serving_batcher`）并连接 `prefix_cache(kv_pool)`（纯 GPU RadixCache）或 `tiered_cache(l1_pool, l2_pool, pcie_link)`（GPU + Host HiCache），即可自动完成前缀命中跳过 Prefill、共享 `kv_pool` 不双扣显存、显存紧张时按需驱逐空闲前缀、L2 阻塞回读与多轮上下文前缀递增更新。需要建模完整服务端点（HTTP/分词/ZMQ）或混合线性注意力固定状态槽（如 Mamba/GDN）时，可在调度器上游依次串联 `request_ingress(host, ...)` 与 `state_pool_gate(state_pool, slots_per_req=..., allow_prefix_cache=...)`，并将 `completed` 扇出回连 `state_pool_gate["release"]`；需要独立 Draft 模型（DFLASH / EAGLE / MTP）时，用 `spec_serving_batcher` 的 `draft_dispatch` / `draft_done` 挂载任意 `@subsystem` 草稿前向（`spec_draft_steps=1` 为单次块草稿，`k` 为 `k` 步自回归草稿）。所有调度器均支持 `policy="fcfs"` 以及在 `requests[rid]` 中直接返回 `prompt_tokens` 与 `generated_tokens`。
 
 完整可运行混部及 RadixCache + 投机解码对照示例见 [examples/closed_loop_serving.py](../examples/closed_loop_serving.py)（含 `calm`、`mixed_burst`、`cached_spec` 三个情景）。
 
@@ -137,8 +137,9 @@ python -m infragym examples/moe_ep.json --export-trace "$env:TEMP\moe.perfetto.j
 任意由标准组件编译出的 JSON 模型都可在重放时直接导出面向工程师的诊断产物（导出层位于 [infragym/analysis](../infragym/analysis)，与仿真内核解耦，开启 `--export-trace` 不改变仿真结果）：
 
 - `--export-trace PATH`：输出 Perfetto / Chrome Trace JSON（含按 `scope` 与阶段分组的时间线、精确 ns 属性、活跃并发计数器、因果流箭头与 `Visibility` 瞬时事件），可直接拖入 Perfetto UI 查看。
-- `--export-mermaid PATH` / `--export-dot PATH`：按 `metadata.hierarchy` 输出嵌套分层框图，并以虚线节点标出多组件共享的物理资源；传入一次或多次 `--collapse <subsystem>` 可将指定 `@subsystem` 折叠为单节点汇总块。
+- `--export-mermaid PATH` / `--export-dot PATH`：按 `metadata.hierarchy` 输出嵌套分层框图，并以虚线节点标出物理资源绑定；默认展示全部被至少一个组件绑定的资源（`--show-resources bound`，可选 `shared` / `all` / `none`）；传入一次或多次 `--collapse <subsystem>` 可将指定 `@subsystem` 折叠为单节点汇总块。
 - `--export-svg PATH`：输出零外部依赖的纯 SVG 泳道时间线图（含悬停 tooltip），可直接在浏览器或编辑器预览。
+- **自动阶段统计**：`replay()` 与 `python -m infragym <model.json>` 在 `Workspace` 未显式指定 `stages=` 时会自动发现本次仿真实际产生的所有细粒度 stage（如 `launch`、`gqa_attention`、`grouped_moe`、`ingress`、`ple_h2d` 等），直接在 `by_scope` 和 `global` 输出非零耗时汇总。
 
 在仓库外，安装 wheel 后可直接运行 `python moe_ep.py --case degraded --save-model model.json` 和 `infragym model.json`。第一条命令使用工作区源码，第二条只需要标准模型 JSON 和运行库。仓库的 [moe_ep.json](../examples/moe_ep.json) 是 `degraded` 情景的生成结果。改实验时编辑 Python，重新导出 JSON。
 

@@ -1,0 +1,740 @@
+"""Tests for serving extensions: auto-stages, topology resources, ingress, sparse attn, transfer,
+two-stage speculative decoding (Option B), and hybrid state-pool admission gating."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from fractions import Fraction
+
+import pytest
+
+from infragym import Model, SimPyScheduler
+from infragym.analysis import export_dot, export_mermaid
+from infragym.library import (
+    BF16,
+    FP8,
+    GPU,
+    NVFP4,
+    DispatchSpec,
+    ModelArch,
+    QuantPolicy,
+    QuantRule,
+    Workspace,
+    derive_layer_params,
+    device,
+    replay,
+    subsystem,
+)
+from infragym.library.blocks import (
+    attention_op,
+    batch_transfer_op,
+    cached_serving_batcher,
+    curve_op,
+    elementwise_op,
+    gemm_op,
+    gqa_attention_op,
+    grouped_moe_op,
+    launch_overhead_op,
+    linear_attn_op,
+    prefix_cache,
+    request_ingress,
+    request_source,
+    serving_batcher,
+    spec_serving_batcher,
+    state_pool_gate,
+    step_finish,
+    tiered_cache,
+)
+
+
+def _trivial_gpu():
+    return GPU(
+        compute=1_000,
+        memory=1_000,
+        compute_rates={"fp8": 2_000, "fp4": 4_000},
+        memory_bytes=32 * 1024**3,
+        dispatch_spec=DispatchSpec("cuda_graph", eager_launch_ns=10, graph_launch_ns=2),
+    )
+
+
+def test_replay_auto_discovers_fine_grained_stages_without_metadata(tmp_path):
+    w = Workspace()  # No stages=... specified
+    dev = w.add("gpu0", device(_trivial_gpu()))
+    kv = w.pool("kv", "page", 256)
+    src = w.add("src", request_source(), scope="client")
+    sched = w.add(
+        "sched",
+        serving_batcher(kv, max_num_batched_tokens=512, max_num_seqs=2, page_size=16),
+        scope="gpu0",
+    )
+    launch = w.add(
+        "launch",
+        launch_overhead_op(
+            kernels_per_step=10,
+            eager_per_kernel_ns=5,
+            graph_replay_ns=2,
+            graph_max_tokens=4,
+            prefill_fixed_host_ns=100,
+            decode_fixed_host_ns=20,
+        ),
+        scope="gpu0",
+    )
+    gqa = w.add(
+        "gqa",
+        gqa_attention_op(
+            dev.compute("attention"),
+            dev.memory(),
+            num_q_heads=4,
+            num_kv_heads=2,
+            head_dim=64,
+            layers=2,
+        ),
+        scope="gpu0",
+    )
+    fin = w.add("fin", step_finish(), scope="gpu0")
+
+    w.connect(src["send"], sched["arrive"])
+    w.connect(sched["completed"], src["done"])
+    w.connect(sched["dispatch"], launch["work"])
+    w.connect(launch["next"], gqa["work"])
+    w.connect(gqa["next"], fin["work"])
+    w.connect(fin["done"], sched["step_done"])
+    w.send(0, src["arrive"], ["r0", 32, 3, "", 128, 0])
+
+    model = w.compile()
+    report = replay(model)
+    gpu_busy = report["by_scope"]["gpu0"]["busy_ns"]
+    assert gpu_busy["launch"] > 0
+    assert gpu_busy["gqa_attention"] > 0
+    assert report["global"]["busy_ns"]["launch"] == gpu_busy["launch"]
+    assert report["global"]["busy_ns"]["gqa_attention"] == gpu_busy["gqa_attention"]
+
+    # Verify batcher_report includes prompt_tokens & generated_tokens matching request_source.
+    s_req = report["actor_reports"]["sched"]["requests"]["r0"]
+    c_req = report["actor_reports"]["src"]["requests"]["r0"]
+    assert s_req["prompt_tokens"] == c_req["prompt_tokens"] == 32
+    assert s_req["generated_tokens"] == c_req["generated_tokens"] == 3
+
+    # Verify CLI replay matches and produces non-zero by_scope stats.
+    path = tmp_path / "auto_stages.json"
+    model.save(path)
+    out = subprocess.check_output([sys.executable, "-m", "infragym", str(path)], text=True)
+    cli_rep = json.loads(out)
+    assert Fraction(cli_rep["by_scope"]["gpu0"]["busy_ns"]["gqa_attention"]) > 0
+    assert Fraction(cli_rep["by_scope"]["gpu0"]["busy_ns"]["launch"]) > 0
+
+
+def test_topology_export_show_resources_modes_and_cli(tmp_path):
+    w = Workspace()
+    dev = w.add("gpu0", device(_trivial_gpu()))
+    l1 = w.pool("kv_pool", "page", 64)
+    l2 = w.pool("host_kv", "page", 128)
+    _orphan = w.pool("unused_pool", "page", 16)
+    h2d = w.flow("pcie_h2d", "B/ns", 32)
+    d2h = w.flow("pcie_d2h", "B/ns", 32)
+
+    src = w.add("src", request_source(), scope="client")
+    sched = w.add(
+        "sched",
+        cached_serving_batcher(l1, max_num_batched_tokens=64, max_num_seqs=2, page_size=16),
+        scope="gpu0",
+    )
+    hc = w.add("hicache", tiered_cache(l1, l2, h2d, evict_link=d2h), scope="host")
+    op = w.add(
+        "op",
+        curve_op(dev.compute(), ref_compute_rate=1_000, base_ns=100),
+        scope="gpu0",
+    )
+    w.connect(src["send"], sched["arrive"])
+    w.connect(sched["completed"], src["done"])
+    w.connect(sched["cache_req"], hc["request"])
+    w.connect(hc["result"], sched["cache_res"])
+    w.connect(sched["dispatch"], op["work"])
+    w.connect(op["done"], sched["step_done"])
+    w.send(0, src["arrive"], ["r0", 16, 1, "p0", 64, 0])
+
+    model = w.compile()
+    doc = model.document
+
+    # Default ("bound") includes single-user host_kv, pcie_h2d, pcie_d2h, excludes unused_pool.
+    mmd_bound = export_mermaid(doc)
+    for res in ("kv_pool", "host_kv", "pcie_h2d", "pcie_d2h"):
+        assert res in mmd_bound
+    assert "unused_pool" not in mmd_bound
+
+    # "shared" only includes resources bound by >= 2 actors (kv_pool).
+    mmd_shared = export_mermaid(doc, show_resources="shared")
+    assert "kv_pool" in mmd_shared
+    assert "host_kv" not in mmd_shared
+    assert "pcie_h2d" not in mmd_shared
+
+    # "all" includes even unbound resources; "none" hides all resources.
+    assert "unused_pool" in export_mermaid(doc, show_resources="all")
+    assert "kv_pool" not in export_mermaid(doc, show_resources="none")
+    assert "host_kv" in export_dot(doc)
+    assert "host_kv" not in export_dot(doc, show_resources="shared")
+
+    # Verify CLI --show-resources flag.
+    model_path = tmp_path / "m.json"
+    mmd_default = tmp_path / "default.mmd"
+    mmd_sh = tmp_path / "shared.mmd"
+    model.save(model_path)
+    subprocess.check_call(
+        [sys.executable, "-m", "infragym", str(model_path), "--export-mermaid", str(mmd_default)],
+        stdout=subprocess.DEVNULL,
+    )
+    subprocess.check_call(
+        [
+            sys.executable,
+            "-m",
+            "infragym",
+            str(model_path),
+            "--export-mermaid",
+            str(mmd_sh),
+            "--show-resources",
+            "shared",
+        ],
+        stdout=subprocess.DEVNULL,
+    )
+    assert "host_kv" in mmd_default.read_text(encoding="utf-8")
+    assert "host_kv" not in mmd_sh.read_text(encoding="utf-8")
+
+
+def test_hf_config_parses_output_gate_type_and_sparse_indexer_geometry():
+    cfg = {
+        "text_config": {
+            "hidden_size": 2048,
+            "num_hidden_layers": 40,
+            "num_attention_heads": 16,
+            "num_key_value_heads": 2,
+            "head_dim": 256,
+            "full_attention_interval": 4,
+            "linear_num_key_heads": 16,
+            "linear_num_value_heads": 32,
+            "linear_key_head_dim": 128,
+            "linear_value_head_dim": 128,
+            "num_experts": 256,
+            "num_experts_per_tok": 8,
+            "moe_intermediate_size": 512,
+            "shared_expert_intermediate_size": 512,
+            "output_gate_type": "sigmoid",
+            "indexer_budget": 2048,
+            "indexer_n_heads": 4,
+            "indexer_kv_heads": 1,
+            "indexer_head_dim": 128,
+            "indexer_compress_ratio": 4,
+        }
+    }
+    arch = ModelArch.from_hf_config(cfg)
+    assert arch.attn_q_gate is True
+    assert arch.attn_kv_budget == 2048
+    assert arch.indexer_num_heads == 4
+    assert arch.indexer_kv_heads == 1
+    assert arch.indexer_head_dim == 128
+    assert arch.indexer_compress_ratio == 4
+
+    quant = QuantPolicy(
+        weight=NVFP4,
+        activation=BF16,
+        kv_cache=NVFP4,
+        overrides={"attn_indexer": QuantRule(weight=FP8, activation=FP8)},
+    )
+    params = derive_layer_params(
+        arch,
+        _trivial_gpu(),
+        quant,
+        prefill_fixed_host_ns=5_000,
+        decode_fixed_host_ns=500,
+    )
+    # With attn_q_gate=True, Q projection doubles: 2*q_dim + 2*kv_dim + q_dim = 3*4096 + 2*512 = 13312.
+    assert params["full_proj"]["out_features"] == 13_312
+    assert params["gqa_attention"]["kv_budget"] == 2048
+    assert params["gqa_attention"]["kv_stride"] == 1
+    assert params["attn_indexer"]["num_q_heads"] == 4
+    assert params["attn_indexer"]["kv_stride"] == 4
+    assert params["attn_indexer"]["kv_bits"] == 8
+    assert params["launch"]["prefill_fixed_host_ns"] == 5_000
+    assert params["launch"]["decode_fixed_host_ns"] == 500
+
+    # output_gate_type="none" keeps attn_q_gate=False; sliding window works when enabled.
+    sw_cfg = {
+        "hidden_size": 1024,
+        "num_hidden_layers": 4,
+        "num_attention_heads": 8,
+        "num_key_value_heads": 2,
+        "intermediate_size": 2048,
+        "output_gate_type": "none",
+        "use_sliding_window": True,
+        "sliding_window": 4096,
+    }
+    sw = ModelArch.from_hf_config(sw_cfg)
+    assert sw.attn_q_gate is False
+    assert sw.attn_kv_budget == 4096
+
+
+def test_gqa_attention_kv_budget_and_kv_stride_exact_scaling():
+    def run_gqa(prompt: int, *, kv_budget: int = 0, kv_stride: int = 1) -> Fraction:
+        w = Workspace()
+        dev = w.add("gpu0", device(GPU(compute=1_000, memory=1_000)))
+        kv = w.pool("kv", "page", 2048)
+        src = w.add("src", request_source(), scope="client")
+        sched = w.add(
+            "sched",
+            serving_batcher(kv, max_num_batched_tokens=2048, max_num_seqs=1, page_size=16),
+            scope="gpu0",
+        )
+        gqa = w.add(
+            "gqa",
+            gqa_attention_op(
+                dev.compute("attention"),
+                dev.memory(),
+                num_q_heads=16,
+                num_kv_heads=2,
+                head_dim=256,
+                layers=10,
+                kv_budget=kv_budget,
+                kv_stride=kv_stride,
+            ),
+            scope="gpu0",
+        )
+        fin = w.add("fin", step_finish(), scope="gpu0")
+        w.connect(src["send"], sched["arrive"])
+        w.connect(sched["completed"], src["done"])
+        w.connect(sched["dispatch"], gqa["work"])
+        w.connect(gqa["next"], fin["work"])
+        w.connect(fin["done"], sched["step_done"])
+        w.send(0, src["arrive"], ["r0", prompt, 1, "", 64, 0])
+        return replay(w.compile())["actor_reports"]["sched"]["requests"]["r0"]["ttft_ns"]
+
+    # Within budget (prompt <= kv_budget): sparse matches dense identically.
+    assert run_gqa(1024, kv_budget=2048) == run_gqa(1024, kv_budget=0)
+
+    # At 10240 tokens with chunk=2048 and kv_budget=2048: sparse is >2.5x faster than dense.
+    dense_10k = run_gqa(10_240, kv_budget=0)
+    sparse_10k = run_gqa(10_240, kv_budget=2048)
+    assert sparse_10k * 2 < dense_10k
+
+    # kv_stride=4 reduces compute-bound 10K prefill by exact factor 4.
+    strided_10k = run_gqa(10_240, kv_budget=0, kv_stride=4)
+    assert strided_10k * 4 == dense_10k
+
+
+def test_request_ingress_adds_exact_fixed_and_per_token_host_latency():
+    def run_with_ingress(fixed_cycles: int, cycles_per_token: int) -> Fraction:
+        w = Workspace()
+        host = w.flow("host", "cycle/ns", 2)  # 2 cycles/ns
+        dev = w.add("gpu0", device(_trivial_gpu()))
+        kv = w.pool("kv", "page", 64)
+        src = w.add("src", request_source(), scope="client")
+        ing = w.add(
+            "ingress",
+            request_ingress(
+                host, fixed_cycles=fixed_cycles, cycles_per_token=cycles_per_token, workers=1
+            ),
+            scope="host",
+        )
+        sched = w.add(
+            "sched",
+            serving_batcher(kv, max_num_batched_tokens=128, max_num_seqs=2, page_size=16),
+            scope="gpu0",
+        )
+        op = w.add("op", curve_op(dev.compute(), ref_compute_rate=1_000, base_ns=50), scope="gpu0")
+        w.connect(src["send"], ing["arrive"])
+        w.connect(ing["forward"], sched["arrive"])
+        w.connect(sched["completed"], src["done"])
+        w.connect(sched["dispatch"], op["work"])
+        w.connect(op["done"], sched["step_done"])
+        w.send(0, src["arrive"], ["r0", 100, 1, "", 64, 0])
+        rep = replay(w.compile())
+        return rep["actor_reports"]["src"]["requests"]["r0"]["ttft_ns"]
+
+    base_ttft = run_with_ingress(0, 0)
+    assert base_ttft == 50
+    # (200 + 4 * 100) cycles / (2 cycles/ns) = 300 ns added before sched!
+    with_ing = run_with_ingress(200, 4)
+    assert with_ing - base_ttft == 300
+
+
+def test_launch_overhead_splits_prefill_and_decode_host_fixed_ns():
+    w = Workspace()
+    kv = w.pool("kv", "page", 64)
+    src = w.add("src", request_source(), scope="client")
+    sched = w.add(
+        "sched",
+        serving_batcher(kv, max_num_batched_tokens=128, max_num_seqs=1, page_size=16),
+        scope="gpu0",
+    )
+    launch = w.add(
+        "launch",
+        launch_overhead_op(
+            kernels_per_step=10,
+            eager_per_kernel_ns=5,
+            graph_replay_ns=2,
+            graph_max_tokens=4,
+            graph_prefill=False,
+            fixed_host_ns=10,
+            prefill_fixed_host_ns=100,
+            decode_fixed_host_ns=20,
+        ),
+        scope="gpu0",
+    )
+    fin = w.add("fin", step_finish(), scope="gpu0")
+    w.connect(src["send"], sched["arrive"])
+    w.connect(sched["completed"], src["done"])
+    w.connect(sched["dispatch"], launch["work"])
+    w.connect(launch["next"], fin["work"])
+    w.connect(fin["done"], sched["step_done"])
+    w.send(0, src["arrive"], ["r0", 16, 3, "", 64, 0])
+
+    rep = replay(w.compile())
+    r0 = rep["actor_reports"]["sched"]["requests"]["r0"]
+    # Prefill (eager): fixed(10) + prefill_fixed(100) + 10*5 = 160 ns.
+    assert r0["ttft_ns"] == 160
+    # Each decode (graph, tokens=1 <= 4): fixed(10) + decode_fixed(20) + graph(2) = 32 ns.
+    assert r0["itl_ns"] == [32, 32]
+
+
+def test_batch_transfer_op_exact_latency_and_alpha():
+    w = Workspace()
+    pcie = w.flow("pcie_h2d", "B/ns", 32)
+    kv = w.pool("kv", "page", 64)
+    src = w.add("src", request_source(), scope="client")
+    sched = w.add(
+        "sched",
+        serving_batcher(kv, max_num_batched_tokens=64, max_num_seqs=1, page_size=16),
+        scope="gpu0",
+    )
+    xfer = w.add(
+        "ple_h2d",
+        batch_transfer_op(
+            pcie,
+            fixed_bytes=320,
+            bytes_per_token=64,
+            bytes_per_seq=32,
+            alpha_ns=15,
+            stage="ple_h2d",
+        ),
+        scope="gpu0",
+    )
+    fin = w.add("fin", step_finish(), scope="gpu0")
+    w.connect(src["send"], sched["arrive"])
+    w.connect(sched["completed"], src["done"])
+    w.connect(sched["dispatch"], xfer["work"])
+    w.connect(xfer["next"], fin["work"])
+    w.connect(fin["done"], sched["step_done"])
+    w.send(0, src["arrive"], ["r0", 16, 2, "", 64, 0])
+
+    rep = replay(w.compile())
+    r0 = rep["actor_reports"]["sched"]["requests"]["r0"]
+    # Prefill (16 tok, 1 seq): 15 + (320 + 64*16 + 32)/32 = 15 + 1376/32 = 15 + 43 = 58 ns.
+    assert r0["ttft_ns"] == 58
+    # Decode (1 tok, 1 seq): 15 + (320 + 64 + 32)/32 = 15 + 13 = 28 ns.
+    assert r0["itl_ns"] == [28]
+    assert rep["by_scope"]["gpu0"]["busy_ns"]["ple_h2d"] == 43 + 13
+    assert rep["by_scope"]["gpu0"]["busy_ns"]["ple_h2d_alpha"] == 30
+
+
+def test_spec_serving_batcher_block_draft_and_autoregressive_draft():
+    def build_spec(draft_tokens: int, draft_steps: int, draft_base_ns: int):
+        w = Workspace()
+        dev = w.add("gpu0", device(_trivial_gpu()))
+        kv = w.pool("kv", "page", 256)
+        src = w.add("src", request_source(), scope="client")
+        cache = w.add("pc", prefix_cache(kv), scope="gpu0")
+        sched = w.add(
+            "sched",
+            spec_serving_batcher(
+                kv,
+                max_num_batched_tokens=128,
+                max_num_seqs=2,
+                page_size=16,
+                spec_draft_tokens=draft_tokens,
+                spec_draft_steps=draft_steps,
+                # Deterministic accept of 3 tokens per decode step when draft_tokens >= 2.
+                spec_accept_weights=[0, 0, 1] + [0] * max(0, draft_tokens - 2)
+                if draft_tokens >= 2
+                else [],
+                seed=7,
+            ),
+            scope="gpu0",
+        )
+        draft_op = w.add(
+            "draft",
+            curve_op(dev.compute(), ref_compute_rate=1_000, base_ns=draft_base_ns, stage="draft"),
+            scope="gpu0",
+        )
+        target_op = w.add(
+            "target",
+            curve_op(dev.compute(), ref_compute_rate=1_000, base_ns=100, stage="target"),
+            scope="gpu0",
+        )
+        w.connect(src["send"], sched["arrive"])
+        w.connect(sched["completed"], src["done"])
+        w.connect(sched["cache_req"], cache["request"])
+        w.connect(cache["result"], sched["cache_res"])
+        w.connect(sched["draft_dispatch"], draft_op["work"])
+        w.connect(draft_op["done"], sched["draft_done"])
+        w.connect(sched["dispatch"], target_op["work"])
+        w.connect(target_op["done"], sched["step_done"])
+        # prompt=16 (1 prefill step -> 1st token), max_new=7 -> 2 decode steps accepting 3+3=6 tokens.
+        w.send(0, src["arrive"], ["r0", 16, 7, "", 64, 0])
+        return w.compile()
+
+    # 1. Block draft (DFLASH style): draft_steps=1 -> 1 draft pass (25 ns) + target (100 ns) per decode step.
+    m_block = build_spec(draft_tokens=7, draft_steps=1, draft_base_ns=25)
+    r_block = replay(m_block)
+    sched_b = r_block["actor_reports"]["sched"]
+    assert sched_b["spec_draft_passes"] == 2
+    assert sched_b["requests"]["r0"]["ttft_ns"] == 100  # Prefill runs zero draft passes.
+    assert r_block["by_scope"]["gpu0"]["busy_ns"]["draft"] == 50
+    assert r_block["by_scope"]["gpu0"]["busy_ns"]["target"] == 300
+    assert sched_b["requests"]["r0"]["completed_ns"] == 350
+
+    # 2. Autoregressive draft (EAGLE style): draft_steps=4 -> 4 passes * 25 ns = 100 ns draft per decode step.
+    m_ar = build_spec(draft_tokens=4, draft_steps=4, draft_base_ns=25)
+    r_ar = replay(m_ar)
+    sched_ar = r_ar["actor_reports"]["sched"]
+    assert sched_ar["spec_draft_passes"] == 8  # 4 passes * 2 decode steps
+    assert r_ar["by_scope"]["gpu0"]["busy_ns"]["draft"] == 200
+    assert sched_ar["requests"]["r0"]["completed_ns"] == 500
+
+    # 3. A/B toggle spec_draft_tokens=0 -> zero draft passes without rewiring!
+    m_off = build_spec(draft_tokens=0, draft_steps=1, draft_base_ns=25)
+    r_off = replay(m_off)
+    assert r_off["actor_reports"]["sched"]["spec_draft_passes"] == 0
+    assert "draft" not in r_off["by_scope"]["gpu0"]["busy_ns"]
+
+
+def test_state_pool_gate_caps_concurrency_and_controls_prefix_cache():
+    def run_gated(*, capacity: int, slots_per_req: int, allow_prefix_cache: bool):
+        w = Workspace()
+        dev = w.add("gpu0", device(_trivial_gpu()))
+        kv = w.pool("kv", "page", 256)
+        state_pool = w.pool("mamba_state", "slot", capacity)
+        src = w.add("src", request_source(), scope="client")
+        gate = w.add(
+            "mamba_gate",
+            state_pool_gate(
+                state_pool,
+                slots_per_req=slots_per_req,
+                allow_prefix_cache=allow_prefix_cache,
+            ),
+            scope="gpu0",
+        )
+        cache = w.add("pc", prefix_cache(kv), scope="gpu0")
+        sched = w.add(
+            "sched",
+            cached_serving_batcher(kv, max_num_batched_tokens=512, max_num_seqs=8, page_size=16),
+            scope="gpu0",
+        )
+        op = w.add(
+            "op",
+            attention_op(
+                dev.compute(),
+                dev.memory(),
+                flops_per_token=100,
+                attention_flops_per_kv_token=0,
+                weight_bytes=1_000,
+                kv_bytes_per_token=10,
+            ),
+            scope="gpu0",
+        )
+        w.connect(src["send"], gate["arrive"])
+        w.connect(gate["admitted"], sched["arrive"])
+        w.connect(sched["completed"], src["done"])
+        w.connect(sched["completed"], gate["release"])
+        w.connect(sched["cache_req"], cache["request"])
+        w.connect(cache["result"], sched["cache_res"])
+        w.connect(sched["dispatch"], op["work"])
+        w.connect(op["done"], sched["step_done"])
+
+        # 3 simultaneous requests; capacity=11, slots_per_req=5 -> at most 2 concurrent (11 // 5 = 2).
+        w.send(0, src["arrive"], ["r0", 32, 2, "sys", 64, 0])
+        w.send(0, src["arrive"], ["r1", 32, 2, "sys", 64, 0])
+        w.send(0, src["arrive"], ["r2", 32, 2, "sys", 64, 0])
+        # 4th sequential request after all finish to test prefix cache hit vs strip.
+        w.send(10_000, src["arrive"], ["r3", 32, 1, "sys", 64, 0])
+        return replay(w.compile())
+
+    rep_no_cache = run_gated(capacity=11, slots_per_req=5, allow_prefix_cache=False)
+    g_rep = rep_no_cache["actor_reports"]["mamba_gate"]
+    assert g_rep["admitted_requests"] == 4
+    assert g_rep["peak_active_reqs"] == 2
+    assert g_rep["peak_slots_used"] == 10
+    assert g_rep["max_queue_depth"] >= 1
+    assert g_rep["total_wait_ns"] > 0
+    # Uncheckpointed recurrent state strips prefix_key -> 0 cache hits!
+    assert rep_no_cache["actor_reports"]["sched"]["cache_l1_hits"] == 0
+
+    rep_cached = run_gated(capacity=11, slots_per_req=5, allow_prefix_cache=True)
+    assert rep_cached["actor_reports"]["sched"]["cache_l1_hits"] >= 1
+
+    # Insufficient capacity raises clean RuntimeError.
+    with pytest.raises(RuntimeError, match="state_pool capacity insufficient"):
+        run_gated(capacity=4, slots_per_req=5, allow_prefix_cache=True)
+
+
+def test_full_composed_hybrid_spec_serving_heap_simpy_and_json_replay(tmp_path):
+    """End-to-end integration of all new blocks together + JSON replay + Heap/SimPy parity."""
+
+    @subsystem
+    def draft_block(w, dev, hidden=512, inter=1024):
+        op = w.add(
+            "draft_gemm",
+            gemm_op(
+                dev.compute("matmul"),
+                dev.memory(),
+                in_features=hidden,
+                out_features=inter,
+                layers=2,
+                matrices=2,
+                weight_bits=8,
+                stage="draft_forward",
+            ),
+            scope="gpu0",
+        )
+        fin = w.add("fin", step_finish(), scope="gpu0")
+        w.connect(op["next"], fin["work"])
+        return {"work": op["work"], "done": fin["done"]}
+
+    @subsystem
+    def target_block(w, dev, pcie):
+        launch = w.add(
+            "launch",
+            launch_overhead_op(
+                kernels_per_step=12,
+                eager_per_kernel_ns=5,
+                graph_replay_ns=2,
+                graph_max_tokens=16,
+                prefill_fixed_host_ns=40,
+                decode_fixed_host_ns=5,
+            ),
+            scope="gpu0",
+        )
+        ple = w.add(
+            "ple",
+            batch_transfer_op(pcie, bytes_per_token=64, stage="ple_h2d"),
+            scope="gpu0",
+        )
+        lin = w.add(
+            "lin",
+            linear_attn_op(
+                dev.compute("linear_attn"),
+                dev.memory(),
+                num_k_heads=4,
+                num_v_heads=8,
+                key_head_dim=64,
+                value_head_dim=64,
+                layers=3,
+            ),
+            scope="gpu0",
+        )
+        gqa = w.add(
+            "gqa",
+            gqa_attention_op(
+                dev.compute("attention"),
+                dev.memory(),
+                num_q_heads=8,
+                num_kv_heads=2,
+                head_dim=64,
+                layers=1,
+                kv_budget=64,
+            ),
+            scope="gpu0",
+        )
+        moe = w.add(
+            "moe",
+            grouped_moe_op(
+                dev.compute("moe"),
+                dev.memory(),
+                hidden_size=512,
+                moe_intermediate_size=256,
+                num_experts=16,
+                top_k=2,
+                layers=4,
+            ),
+            scope="gpu0",
+        )
+        elem = w.add(
+            "elem", elementwise_op(dev.memory(), bytes_per_token=512, layers=4), scope="gpu0"
+        )
+        fin = w.add("fin", step_finish(), scope="gpu0")
+        w.connect(launch["next"], ple["work"])
+        w.connect(ple["next"], lin["work"])
+        w.connect(lin["next"], gqa["work"])
+        w.connect(gqa["next"], moe["work"])
+        w.connect(moe["next"], elem["work"])
+        w.connect(elem["next"], fin["work"])
+        return {"work": launch["work"], "done": fin["done"]}
+
+    w = Workspace()
+    host = w.flow("host", "cycle/ns", 4)
+    pcie_h2d = w.flow("pcie_h2d", "B/ns", 32)
+    pcie_d2h = w.flow("pcie_d2h", "B/ns", 32)
+    dev = w.add("gpu0", device(_trivial_gpu()))
+    l1 = w.pool("kv_pool", "page", 512)
+    l2 = w.pool("host_kv", "page", 1024)
+    state_pool = w.pool("mamba_state", "slot", 11)
+
+    src = w.add("client", request_source(), scope="client")
+    ing = w.add("ingress", request_ingress(host, fixed_cycles=80, cycles_per_token=2), scope="host")
+    gate = w.add("state_gate", state_pool_gate(state_pool, slots_per_req=5), scope="gpu0")
+    hc = w.add("hicache", tiered_cache(l1, l2, pcie_h2d, evict_link=pcie_d2h), scope="host")
+    sched = w.add(
+        "sched",
+        spec_serving_batcher(
+            l1,
+            max_num_batched_tokens=128,
+            max_num_seqs=4,
+            page_size=16,
+            policy="fcfs",
+            spec_draft_tokens=3,
+            spec_draft_steps=1,
+            spec_accept_weights=[1, 2, 3, 2],
+            seed=42,
+        ),
+        scope="gpu0",
+    )
+    draft = w.add("draft_fwd", draft_block(dev))
+    target = w.add("target_fwd", target_block(dev, pcie_h2d))
+
+    w.connect(src["send"], ing["arrive"])
+    w.connect(ing["forward"], gate["arrive"])
+    w.connect(gate["admitted"], sched["arrive"])
+    w.connect(sched["completed"], src["done"])
+    w.connect(sched["completed"], gate["release"])
+    w.connect(sched["cache_req"], hc["request"])
+    w.connect(hc["result"], sched["cache_res"])
+    w.connect(sched["draft_dispatch"], draft["work"])
+    w.connect(draft["done"], sched["draft_done"])
+    w.connect(sched["dispatch"], target["work"])
+    w.connect(target["done"], sched["step_done"])
+
+    w.send(0, src["arrive"], ["r0", 96, 6, "sysA", 128, 0])
+    w.send(10, src["arrive"], ["r1", 96, 6, "sysA", 128, 0])
+    w.send(20, src["arrive"], ["r2", 96, 6, "sysA", 128, 0])
+
+    model = w.compile()
+    heap_rep = replay(model)
+
+    # Auto-discovered stages present and non-zero.
+    assert heap_rep["by_scope"]["host"]["busy_ns"]["ingress"] > 0
+    assert heap_rep["by_scope"]["gpu0"]["busy_ns"]["draft_forward"] > 0
+    assert heap_rep["by_scope"]["gpu0"]["busy_ns"]["ple_h2d"] > 0
+    assert heap_rep["by_scope"]["gpu0"]["busy_ns"]["gqa_attention"] > 0
+    assert heap_rep["by_scope"]["gpu0"]["busy_ns"]["grouped_moe"] > 0
+    assert heap_rep["actor_reports"]["state_gate"]["peak_active_reqs"] == 2
+    assert heap_rep["actor_reports"]["sched"]["spec_draft_passes"] > 0
+
+    # Standalone JSON reload matches identically.
+    path = tmp_path / "full_hybrid.json"
+    model.save(path)
+    reloaded = replay(Model.load(path))
+    assert reloaded == heap_rep
+
+    # Heap vs SimPy exact equivalence.
+    pytest.importorskip("simpy")
+    simpy_rep = replay(Model.load(path), scheduler=SimPyScheduler)
+    assert simpy_rep == heap_rep

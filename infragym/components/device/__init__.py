@@ -6,6 +6,7 @@ from .batching import (
     cached_serving_batcher,
     continuous_batcher,
     serving_batcher,
+    spec_serving_batcher,
     validate_batch,
     validate_request,
     validate_request_done,
@@ -13,6 +14,7 @@ from .batching import (
 )
 from .cache import Entry, SlotCache
 from .stages import compute, staging
+from .state_pool import state_pool_gate, state_pool_gate_report
 from .tiered_cache import (
     cache_driver,
     cache_report,
@@ -39,7 +41,10 @@ __all__ = [
     "prefix_cache",
     "prefix_cache_report",
     "serving_batcher",
+    "spec_serving_batcher",
     "staging",
+    "state_pool_gate",
+    "state_pool_gate_report",
     "tiered_cache",
     "validate_batch",
     "validate_cache_op",
