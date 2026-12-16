@@ -10,9 +10,9 @@ from fractions import Fraction
 
 import pytest
 
-from infragym import Model, SimPyScheduler
-from infragym.analysis import export_dot, export_mermaid
-from infragym.library import (
+from infrarig import Model, SimPyScheduler
+from infrarig.analysis import export_dot, export_mermaid
+from infrarig.library import (
     BF16,
     FP8,
     FP16,
@@ -31,7 +31,7 @@ from infragym.library import (
     replay,
     subsystem,
 )
-from infragym.library.blocks import (
+from infrarig.library.blocks import (
     attention_op,
     batch_transfer_op,
     cached_serving_batcher,
@@ -124,7 +124,7 @@ def test_replay_auto_discovers_fine_grained_stages_without_metadata(tmp_path):
     # Verify CLI replay matches and produces non-zero by_scope stats.
     path = tmp_path / "auto_stages.json"
     model.save(path)
-    out = subprocess.check_output([sys.executable, "-m", "infragym", str(path)], text=True)
+    out = subprocess.check_output([sys.executable, "-m", "infrarig", str(path)], text=True)
     cli_rep = json.loads(out)
     assert Fraction(cli_rep["by_scope"]["gpu0"]["busy_ns"]["gqa_attention"]) > 0
     assert Fraction(cli_rep["by_scope"]["gpu0"]["busy_ns"]["launch"]) > 0
@@ -186,14 +186,14 @@ def test_topology_export_show_resources_modes_and_cli(tmp_path):
     mmd_sh = tmp_path / "shared.mmd"
     model.save(model_path)
     subprocess.check_call(
-        [sys.executable, "-m", "infragym", str(model_path), "--export-mermaid", str(mmd_default)],
+        [sys.executable, "-m", "infrarig", str(model_path), "--export-mermaid", str(mmd_default)],
         stdout=subprocess.DEVNULL,
     )
     subprocess.check_call(
         [
             sys.executable,
             "-m",
-            "infragym",
+            "infrarig",
             str(model_path),
             "--export-mermaid",
             str(mmd_sh),

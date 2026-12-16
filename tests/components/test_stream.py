@@ -2,8 +2,8 @@
 
 import pytest
 
-import infragym as g
-from infragym.components.execution.stream import StreamQueue
+import infrarig as g
+from infrarig.components.execution.stream import StreamQueue
 
 
 def test_pending_head_blocks_ready_successor_and_retains_start_metadata():

@@ -3,8 +3,8 @@
 from fractions import Fraction
 from statistics import mean
 
-from infragym import HeapScheduler
-from infragym.analysis import summarize
+from infrarig import HeapScheduler
+from infrarig.analysis import summarize
 
 from .model import Costs, simulate
 

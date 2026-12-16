@@ -3,8 +3,8 @@
 import argparse
 from pathlib import Path
 
-from infragym.library import GPU, Workspace, device, replay
-from infragym.library.blocks import attention_op, continuous_batcher, curve_op
+from infrarig.library import GPU, Workspace, device, replay
+from infrarig.library.blocks import attention_op, continuous_batcher, curve_op
 
 
 def build(

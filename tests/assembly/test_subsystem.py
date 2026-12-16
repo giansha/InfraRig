@@ -5,7 +5,7 @@ from fractions import Fraction
 
 import pytest
 
-import infragym as g
+import infrarig as g
 
 
 def _send(port):
@@ -110,7 +110,7 @@ def scenario():
 
 @pytest.mark.parametrize("scheduler", [g.HeapScheduler, g.SimPyScheduler])
 def test_expand_and_reexpand_preserve_permissions_delays_and_scope(scenario, tmp_path, scheduler):
-    from infragym.assembly.subsystem import expand
+    from infrarig.assembly.subsystem import expand
 
     if scheduler is g.SimPyScheduler:
         pytest.importorskip("simpy")
@@ -145,7 +145,7 @@ def test_expand_and_reexpand_preserve_permissions_delays_and_scope(scenario, tmp
 
 
 def test_object_port_can_rename_the_role_but_not_switch_physical_pools(scenario):
-    from infragym.assembly.subsystem import expand
+    from infrarig.assembly.subsystem import expand
 
     graph, child = scenario
     registry = child["registry"]
@@ -197,7 +197,7 @@ def test_object_port_can_rename_the_role_but_not_switch_physical_pools(scenario)
     ],
 )
 def test_reject_boundary_changes(scenario, case):
-    from infragym.assembly.subsystem import expand
+    from infrarig.assembly.subsystem import expand
 
     graph, child = scenario
     stream = child["components"]["stream"]

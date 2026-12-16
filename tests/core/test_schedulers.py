@@ -7,7 +7,7 @@ import pytest
 
 @pytest.fixture(params=("heap", "simpy"))
 def queue(request):
-    from infragym.core.schedulers import HeapScheduler, SimPyScheduler
+    from infrarig.core.schedulers import HeapScheduler, SimPyScheduler
 
     if request.param == "simpy":
         pytest.importorskip("simpy")

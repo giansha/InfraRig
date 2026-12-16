@@ -1,7 +1,7 @@
 """Copy this file into a user workspace. No registry edits or MoE model needed."""
 
-from infragym.library import GPU, NodeSpec, Workspace, node, replay
-from infragym.library.blocks import host_thread, operator_source, roofline_op
+from infrarig.library import GPU, NodeSpec, Workspace, node, replay
+from infrarig.library.blocks import host_thread, operator_source, roofline_op
 
 
 def operator_stream(machine_spec, *, jobs, cycles, streams=1, rank=0):

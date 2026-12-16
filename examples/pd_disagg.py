@@ -3,8 +3,8 @@
 import argparse
 from pathlib import Path
 
-from infragym.library import GPU, NodeSpec, Workspace, node, replay
-from infragym.library.blocks import (
+from infrarig.library import GPU, NodeSpec, Workspace, node, replay
+from infrarig.library.blocks import (
     attention_op,
     comm_driver,
     continuous_batcher,

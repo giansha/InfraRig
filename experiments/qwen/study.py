@@ -1,6 +1,6 @@
 """Calibrate cold client times and score diagnostic, held-out and transfer requests."""
 
-from infragym import HeapScheduler
+from infrarig import HeapScheduler
 
 from .model import Curve, simulate
 

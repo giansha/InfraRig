@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from infragym import HeapScheduler, SimPyScheduler
-from infragym.assembly import Model
+from infrarig import HeapScheduler, SimPyScheduler
+from infrarig.assembly import Model
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "examples" / "staging.json"
 MS = 1_000_000
@@ -21,7 +21,7 @@ def model():
 
 @pytest.mark.parametrize("backend", [HeapScheduler, SimPyScheduler])
 def test_fifo_shared_exit_and_acknowledged_slot_reuse(model, backend):
-    from infragym.pipeline import components, replay
+    from infrarig.pipeline import components, replay
 
     if backend is SimPyScheduler:
         pytest.importorskip("simpy")
@@ -45,7 +45,7 @@ def test_fifo_shared_exit_and_acknowledged_slot_reuse(model, backend):
 
 
 def test_single_strategy_swap_and_registered_python_extension(model, tmp_path):
-    from infragym.pipeline import replay, with_policy
+    from infrarig.pipeline import replay, with_policy
 
     other = with_policy(model, "shortest_compute")
     original = replay(model)
@@ -68,7 +68,7 @@ def test_single_strategy_swap_and_registered_python_extension(model, tmp_path):
 
 
 def test_visibility_and_delayed_arrival_charged_once(model):
-    from infragym.pipeline import replay
+    from infrarig.pipeline import replay
 
     doc = model.document
     doc["components"]["stage"]["params"] = {"visibility_ns": 3}
@@ -82,7 +82,7 @@ def test_visibility_and_delayed_arrival_charged_once(model):
 def test_fractional_arrival_and_fractional_credit_path(model):
     from fractions import Fraction
 
-    from infragym.pipeline import replay
+    from infrarig.pipeline import replay
 
     doc = model.document
     doc["inputs"] = [{"at_ns": "1/3", "to": "queue.arrive", "payload": ["job", 1, 2, 3]}]
@@ -93,7 +93,7 @@ def test_fractional_arrival_and_fractional_credit_path(model):
 
 
 def test_binding_two_pipelines_to_same_physical_link_preserves_contention(model):
-    from infragym.pipeline import replay
+    from infrarig.pipeline import replay
 
     doc = model.document
     doc["inputs"] = [
@@ -113,7 +113,7 @@ def test_binding_two_pipelines_to_same_physical_link_preserves_contention(model)
 
 @pytest.mark.parametrize("bad", ["credit", "engine", "config", "duplicate", "job", "scope", "zero"])
 def test_no_partial_results_for_invalid_pipeline(model, bad):
-    from infragym.pipeline import replay
+    from infrarig.pipeline import replay
 
     d = model.document
     if bad == "credit":
@@ -139,7 +139,7 @@ def test_cli_replaces_saves_and_replays_without_an_agent(model, tmp_path):
 
     def launch(*args):
         return subprocess.run(
-            [sys.executable, "-m", "infragym", *args],
+            [sys.executable, "-m", "infrarig", *args],
             capture_output=True,
             text=True,
             encoding="utf8",
@@ -161,7 +161,7 @@ def test_cli_replaces_saves_and_replays_without_an_agent(model, tmp_path):
 def test_fractional_link_rate_never_rounds_cli_time(model, tmp_path):
     from fractions import Fraction
 
-    from infragym.pipeline import replay
+    from infrarig.pipeline import replay
 
     doc = model.document
     doc["inputs"] = [{"at_ns": 0, "to": "queue.arrive", "payload": ["one", 0, 1, 0]}]
@@ -169,13 +169,13 @@ def test_fractional_link_rate_never_rounds_cli_time(model, tmp_path):
     path = tmp_path / "fractional.json"
     Model(doc).save(path)
     assert replay(Model.load(path))["finish_ns"] == Fraction(2, 3)
-    output = subprocess.check_output([sys.executable, "-m", "infragym", path])
+    output = subprocess.check_output([sys.executable, "-m", "infrarig", path])
     assert json.loads(output)["finish_ns"] == "2/3"
 
 
 @pytest.mark.parametrize("invalid", ["1/0", "-1/3", "abc", True, 0.33])
 def test_bad_rate(model, invalid):
-    from infragym.pipeline import replay
+    from infrarig.pipeline import replay
 
     data = model.document
     data["resources"]["link"]["capacity"] = invalid
@@ -186,7 +186,7 @@ def test_bad_rate(model, invalid):
 def test_bounded_buffers_and_independent_activation_orders(model):
     from random import Random
 
-    from infragym.pipeline import components
+    from infrarig.pipeline import components
 
     rng = Random(1228)
     for _ in range(12):
@@ -212,7 +212,7 @@ def test_bounded_buffers_and_independent_activation_orders(model):
 
 
 def test_late_telemetry_does_not_change_workload_makespan(model):
-    from infragym.pipeline import replay
+    from infrarig.pipeline import replay
 
     doc = model.document
     doc["components"]["queue"]["sources"] = ["telemetry"]

@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from infragym import Model, SimPyScheduler
-from infragym.library import components
-from infragym.analysis import summarize
+from infrarig import Model, SimPyScheduler
+from infrarig.library import components
+from infrarig.analysis import summarize
 
 
 def sample():

@@ -2,8 +2,8 @@
 
 import pytest
 
-import infragym as g
-from infragym.components.device.cache import Entry, SlotCache
+import infrarig as g
+from infrarig.components.device.cache import Entry, SlotCache
 
 REF = g.ObjectRef("host", 0, 1)
 

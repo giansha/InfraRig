@@ -4,7 +4,7 @@ from fractions import Fraction
 
 import pytest
 
-import infragym as g
+import infrarig as g
 
 
 def test_zero_work_started_is_opt_in_and_before_terminal():

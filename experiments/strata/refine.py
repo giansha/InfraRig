@@ -6,8 +6,8 @@ from fractions import Fraction
 from hashlib import sha256
 from pathlib import Path
 
-from infragym import HeapScheduler, SimPyScheduler
-from infragym.library import refine
+from infrarig import HeapScheduler, SimPyScheduler
+from infrarig.library import refine
 
 from .graph import assemble, ns, predict
 from .study import _fit, _mean_ns, _predict

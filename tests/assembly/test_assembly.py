@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-import infragym as g
+import infrarig as g
 
 
 @pytest.fixture
@@ -24,7 +24,7 @@ def graph():
 
 
 def kinds():
-    from infragym.assembly import ComponentType, Port
+    from infrarig.assembly import ComponentType, Port
 
     def sender(bind):
         def react(state, event, view):
@@ -63,7 +63,7 @@ def kinds():
 
 
 def test_save_reload_preserves_identity_and_renamed_ports(graph, tmp_path):
-    from infragym.assembly import Model
+    from infrarig.assembly import Model
 
     path = tmp_path / "model.json"
     model = Model(graph)
@@ -100,7 +100,7 @@ def test_save_reload_preserves_identity_and_renamed_ports(graph, tmp_path):
     ],
 )
 def test_reject_bad_graphs_before_running(graph, problem):
-    from infragym.assembly import Model, Port
+    from infrarig.assembly import Model, Port
 
     registry = kinds()
     if problem in ("schema", "unit"):
@@ -144,7 +144,7 @@ def test_reject_bad_graphs_before_running(graph, problem):
 
 
 def test_duplicate_physical_resource_names_do_not_silently_replace_each_other(tmp_path):
-    from infragym.assembly import Model
+    from infrarig.assembly import Model
 
     path = tmp_path / "bad.json"
     path.write_text('{"resources":{"shared":3,"shared":8}}', encoding="utf8")
@@ -153,7 +153,7 @@ def test_duplicate_physical_resource_names_do_not_silently_replace_each_other(tm
 
 
 def test_invalid_assembled_graph_never_calls_component_factories(graph):
-    from infragym.assembly import Model
+    from infrarig.assembly import Model
 
     registry = kinds()
 
@@ -167,7 +167,7 @@ def test_invalid_assembled_graph_never_calls_component_factories(graph):
 
 
 def test_references_are_checked_at_delivery_even_when_static_contract_matches(graph):
-    from infragym.assembly import Model
+    from infrarig.assembly import Model
 
     registry = kinds()
 
@@ -180,7 +180,7 @@ def test_references_are_checked_at_delivery_even_when_static_contract_matches(gr
 
 
 def test_explicit_fanout_delivers_the_same_object_to_two_readers(graph):
-    from infragym.assembly import Model, Port
+    from infrarig.assembly import Model, Port
 
     registry = kinds()
     graph["components"]["three"] = dict(graph["components"]["two"], type="observe@1")
@@ -197,7 +197,7 @@ def test_explicit_fanout_delivers_the_same_object_to_two_readers(graph):
 
 
 def test_opt_in_fanin_identifies_workers_and_preserves_same_time_order(graph):
-    from infragym.assembly import ComponentType, Model, Port
+    from infrarig.assembly import ComponentType, Model, Port
 
     def worker(ctx):
         return lambda s, e, v: (s, (g.Emit("out", e.payload),))
@@ -244,7 +244,7 @@ def test_opt_in_fanin_identifies_workers_and_preserves_same_time_order(graph):
 def test_fanout_link_delays_add_to_emit_delay_per_destination(graph):
     from fractions import Fraction
 
-    from infragym.assembly import Model
+    from infrarig.assembly import Model
 
     registry = kinds()
     sender = registry["send@1"]
@@ -282,7 +282,7 @@ def telemetry(graph):
 def test_snapshot_replay_and_explicit_rate_control(telemetry, tmp_path):
     from fractions import Fraction
 
-    from infragym.assembly import ComponentType, Model, Port
+    from infrarig.assembly import ComponentType, Model, Port
 
     def react(state, event, view):
         if isinstance(event, g.Finished):
@@ -349,7 +349,7 @@ def test_snapshot_replay_and_explicit_rate_control(telemetry, tmp_path):
     ],
 )
 def test_graph_rejects_invalid_access_or_snapshot_before_factories(telemetry, field, bad):
-    from infragym.assembly import Model
+    from infrarig.assembly import Model
 
     registry = kinds()
     registry["send@1"] = replace(registry["send@1"], factory=lambda _: pytest.fail("late check"))
@@ -366,7 +366,7 @@ def test_graph_rejects_invalid_access_or_snapshot_before_factories(telemetry, fi
 
 @pytest.mark.parametrize("bad", [True, -1, 0.5, "-1/2", "1/0", "bad"])
 def test_invalid_link_delay_and_input_time(graph, bad):
-    from infragym.assembly import Model
+    from infrarig.assembly import Model
 
     graph["links"][0].append(bad)
     with pytest.raises(ValueError):

@@ -7,10 +7,10 @@ from fractions import Fraction
 
 import pytest
 
-from infragym import Model
-from infragym.core.schedulers import HeapScheduler, SimPyScheduler
-from infragym.library import GPU, Workspace, describe, device, replay
-from infragym.library.blocks import (
+from infrarig import Model
+from infrarig.core.schedulers import HeapScheduler, SimPyScheduler
+from infrarig.library import GPU, Workspace, describe, device, replay
+from infrarig.library.blocks import (
     attention_op,
     closed_loop_source,
     curve_op,
@@ -213,7 +213,7 @@ def test_mixed_open_tidal_closed_loop_and_trace_sources_with_session_timeout_rat
 
     # Verify standalone CLI replay + Perfetto export includes agent think spans.
     cli_raw = subprocess.check_output(
-        [sys.executable, "-m", "infragym", str(path), "--export-trace", str(trace_path)],
+        [sys.executable, "-m", "infrarig", str(path), "--export-trace", str(trace_path)],
         text=True,
     )
     cli_rep = json.loads(cli_raw)

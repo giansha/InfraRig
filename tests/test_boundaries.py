@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-import infragym as g
+import infrarig as g
 
 
 def test_runtime_is_self_contained():
@@ -15,7 +15,7 @@ def test_runtime_is_self_contained():
     for filename in root.rglob("*.py"):
         path = filename.relative_to(root).with_suffix("")
         assert path.stem not in {"strata", "qwen", "extract"}, path
-        package = ".".join(("infragym", *path.parts[:-1]))
+        package = ".".join(("infrarig", *path.parts[:-1]))
         for node in ast.walk(ast.parse(filename.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):
                 names = [alias.name for alias in node.names]
@@ -25,20 +25,20 @@ def test_runtime_is_self_contained():
                 continue
             for name in names:
                 assert name.split(".")[0] not in forbidden, (path, name)
-                if path.parts[0] == "core" and name.startswith("infragym"):
-                    assert name.startswith("infragym.core"), (path, name)
+                if path.parts[0] == "core" and name.startswith("infrarig"):
+                    assert name.startswith("infrarig.core"), (path, name)
                 if path.parts[0] in {"assembly", "components", "pipeline", "analysis"}:
-                    assert not name.startswith("infragym.library"), (path, name)
+                    assert not name.startswith("infrarig.library"), (path, name)
 
 
 def test_public_api_and_component_packages():
-    from infragym.analysis import summarize
-    from infragym.assembly import Model
-    from infragym.components import SlotCache, StreamQueue
-    from infragym.core.kernel import Simulation
-    from infragym.library import components as library
-    from infragym.library import describe
-    from infragym.pipeline import components
+    from infrarig.analysis import summarize
+    from infrarig.assembly import Model
+    from infrarig.components import SlotCache, StreamQueue
+    from infrarig.core.kernel import Simulation
+    from infrarig.library import components as library
+    from infrarig.library import describe
+    from infrarig.pipeline import components
 
     assert Simulation is g.Simulation and Model is g.Model
     assert StreamQueue().idle and not SlotCache().entries

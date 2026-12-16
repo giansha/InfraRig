@@ -2,7 +2,7 @@ from fractions import Fraction
 
 import pytest
 
-import infragym as g
+import infrarig as g
 
 
 def test_undeclared_channel_is_not_missing_telemetry():
@@ -52,6 +52,6 @@ def test_bad_link_delay_rejected_before_running(delays):
 
 
 def test_api_exports_graph_registration_without_loading_plugins():
-    from infragym.assembly import Binding, ComponentType, Model, Port
+    from infrarig.assembly import Binding, ComponentType, Model, Port
 
     assert (g.Model, g.ComponentType, g.Port, g.Binding) == (Model, ComponentType, Port, Binding)

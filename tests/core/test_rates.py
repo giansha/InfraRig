@@ -5,7 +5,7 @@ from random import Random
 
 import pytest
 
-from infragym.core.rates import Flow, FlowNetwork
+from infrarig.core.rates import Flow, FlowNetwork
 
 
 def test_c5_arrival_and_departure_reschedule_the_shared_exit():

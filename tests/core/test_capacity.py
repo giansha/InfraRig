@@ -2,7 +2,7 @@
 
 import pytest
 
-from infragym.core.capacity import (
+from infrarig.core.capacity import (
     Acquire,
     Allocate,
     Borrow,

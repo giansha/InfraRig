@@ -4,12 +4,12 @@ from fractions import Fraction
 
 import pytest
 
-from infragym import Model, SimPyScheduler
+from infrarig import Model, SimPyScheduler
 
 
 def cluster(*, nodes=2, gpus=1, top_k=1, changes=(), batches=None, streams=1, hot=()):
     from examples.moe_ep import assemble
-    from infragym.library import GPU, NodeSpec, TokenBatch
+    from infrarig.library import GPU, NodeSpec, TokenBatch
 
     card = GPU(compute=10, memory=100)
     machine = NodeSpec(devices=(card,) * gpus, local=50, tx=4, rx=4, host=2)
@@ -31,7 +31,7 @@ def cluster(*, nodes=2, gpus=1, top_k=1, changes=(), batches=None, streams=1, ho
 
 
 def test_multisource_exchange_then_grouped_experts_then_reverse_exchange(tmp_path):
-    from infragym.library import components, replay
+    from infrarig.library import components, replay
 
     model = cluster()
     path = tmp_path / "m.json"
@@ -52,7 +52,7 @@ def test_multisource_exchange_then_grouped_experts_then_reverse_exchange(tmp_pat
 
 
 def test_interrupted_link_settles_old_progress_and_reverse_path_uses_reverse_nic():
-    from infragym.library import TokenBatch, replay
+    from infrarig.library import TokenBatch, replay
 
     # Only 0->1 assigned. 8B at 4 B/ns for 1 ns, then remaining 4B at 1.
     # Dispatch ends at t=5, kernel 1 ns, reverse path 2 ns on independent ports.
@@ -72,7 +72,7 @@ def test_interrupted_link_settles_old_progress_and_reverse_path_uses_reverse_nic
 
 
 def test_same_rank_is_free_and_intra_node_uses_only_the_local_interconnect():
-    from infragym.library import TokenBatch, replay
+    from infrarig.library import TokenBatch, replay
 
     local = cluster(nodes=1, gpus=1, batches=[TokenBatch("x", (1,), 8)])
     assert replay(local)["simulation_end_ns"] == 1
@@ -81,7 +81,7 @@ def test_same_rank_is_free_and_intra_node_uses_only_the_local_interconnect():
 
 
 def test_simultaneous_batches_share_compute_scaling_with_stream_count():
-    from infragym.library import TokenBatch, replay
+    from infrarig.library import TokenBatch, replay
 
     batches = [TokenBatch(i, (1,), 8) for i in ("a", "b")]
 
@@ -96,7 +96,7 @@ def test_simultaneous_batches_share_compute_scaling_with_stream_count():
 
 
 def test_rank_expansion_preserves_external_hardware_and_changes_only_one_actor():
-    from infragym.library import refine, replay
+    from infrarig.library import refine, replay
 
     model = cluster()
     child = refine(model, "gpu1", {"host_submit"}, {"host": "n1/host", "cycles": 6})
@@ -113,7 +113,7 @@ def test_rank_expansion_preserves_external_hardware_and_changes_only_one_actor()
 
 
 def test_bursts_and_skew_do_not_lose_or_invent_tokens():
-    from infragym.library import TokenBatch, replay
+    from infrarig.library import TokenBatch, replay
 
     batches = [TokenBatch("a", (64, 64, 64, 64), 8), TokenBatch("b", (0, 3, 5, 0), 8, at_ns=5)]
     report = replay(cluster(gpus=2, top_k=2, batches=batches, hot=(2,)))
@@ -127,14 +127,14 @@ def test_bursts_and_skew_do_not_lose_or_invent_tokens():
 
 def test_saved_model_is_identical_on_simpy():
     pytest.importorskip("simpy")
-    from infragym.library import replay
+    from infrarig.library import replay
 
     model = cluster(changes=[(1, "n1/rx", 1)])
     assert replay(model) == replay(model, scheduler=SimPyScheduler)
 
 
 def test_swapping_collective_phases_cannot_report_early_success():
-    from infragym.library import replay
+    from infrarig.library import replay
 
     doc = cluster().document
     for edge in doc["links"]:
@@ -147,7 +147,7 @@ def test_swapping_collective_phases_cannot_report_early_success():
 
 
 def test_small_batches_cycle_across_experts_instead_of_resetting_every_batch():
-    from infragym.library import TokenBatch, replay
+    from infrarig.library import TokenBatch, replay
 
     out = replay(cluster(batches=[TokenBatch(str(i), (1, 0), 4) for i in range(2)]))
     rows = out["actor_reports"]["router"]["batches"]

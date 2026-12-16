@@ -7,10 +7,10 @@ from fractions import Fraction
 
 import pytest
 
-from infragym import Model
-from infragym.core.schedulers import HeapScheduler, SimPyScheduler
-from infragym.library import GPU, NodeSpec, TokenBatch, Workspace, describe, device, node, replay
-from infragym.library.blocks import (
+from infrarig import Model
+from infrarig.core.schedulers import HeapScheduler, SimPyScheduler
+from infrarig.library import GPU, NodeSpec, TokenBatch, Workspace, describe, device, node, replay
+from infrarig.library.blocks import (
     all_reduce,
     all_reduce_compute,
     barrier,
@@ -222,7 +222,7 @@ def test_evidence_e05_kv_transfer_lease_backpressure_and_nic_degradation(tmp_pat
     }
 
     cli_out = json.loads(
-        subprocess.check_output([sys.executable, "-m", "infragym", str(path)], text=True)
+        subprocess.check_output([sys.executable, "-m", "infrarig", str(path)], text=True)
     )
     assert cli_out["actor_reports"]["drv"]["completed_ns"]["kv3"] == 530
 

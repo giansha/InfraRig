@@ -14,8 +14,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from infragym.analysis import export_mermaid, export_profile_svg, write_perfetto_trace
-from infragym.library import (
+from infrarig.analysis import export_mermaid, export_profile_svg, write_perfetto_trace
+from infrarig.library import (
     BF16,
     FP8,
     FP16,
@@ -38,7 +38,7 @@ from infragym.library import (
     replay,
     subsystem,
 )
-from infragym.library.blocks import (
+from infrarig.library.blocks import (
     cached_serving_batcher,
     elementwise_op,
     gemm_op,

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from statistics import mean
 
-from infragym import HeapScheduler
+from infrarig import HeapScheduler
 
 from .qwen import study as qwen
 from .strata import study as strata

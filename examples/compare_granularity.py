@@ -3,9 +3,9 @@
 from fractions import Fraction
 from pathlib import Path
 
-from infragym import Emit, Finished, Fixed, Message, Start
-from infragym.assembly import ComponentType, Model
-from infragym.pipeline import BUILTINS, components, replay, with_policy
+from infrarig import Emit, Finished, Fixed, Message, Start
+from infrarig.assembly import ComponentType, Model
+from infrarig.pipeline import BUILTINS, components, replay, with_policy
 
 EXAMPLE = Path(__file__).with_name("staging.json")
 

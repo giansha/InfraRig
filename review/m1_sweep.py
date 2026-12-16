@@ -5,7 +5,7 @@ from importlib.util import find_spec
 from statistics import median
 from time import perf_counter
 
-import infragym as g
+import infrarig as g
 
 MS = MB = 1_000_000
 WINDOWS = (1, 2, 4, 8)

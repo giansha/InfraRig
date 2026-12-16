@@ -2,7 +2,7 @@
 
 import pytest
 
-import infragym as g
+import infrarig as g
 
 REF = g.ObjectRef("p", 0, 1)
 

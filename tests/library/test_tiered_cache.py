@@ -6,10 +6,10 @@ import sys
 
 import pytest
 
-from infragym import Model
-from infragym.core.schedulers import HeapScheduler, SimPyScheduler
-from infragym.library import Workspace, describe, replay
-from infragym.library.blocks import cache_driver, tiered_cache
+from infrarig import Model
+from infrarig.core.schedulers import HeapScheduler, SimPyScheduler
+from infrarig.library import Workspace, describe, replay
+from infrarig.library.blocks import cache_driver, tiered_cache
 
 
 def _cache_workspace(
@@ -207,7 +207,7 @@ def test_cli_replay_and_unreleased_pin_error(tmp_path):
     assert heap_out["actor_reports"]["cache"]["l2_restores"] == 1
 
     cli_out = json.loads(
-        subprocess.check_output([sys.executable, "-m", "infragym", str(path)], text=True)
+        subprocess.check_output([sys.executable, "-m", "infrarig", str(path)], text=True)
     )
     assert cli_out["actor_reports"]["cache"]["l2_restores"] == 1
 

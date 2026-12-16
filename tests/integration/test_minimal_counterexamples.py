@@ -4,7 +4,7 @@ from fractions import Fraction as F
 
 import pytest
 
-import infragym as g
+import infrarig as g
 
 MS = MB = 1_000_000
 

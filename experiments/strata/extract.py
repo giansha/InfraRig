@@ -14,8 +14,8 @@ from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile
 
-from infragym import Span
-from infragym.analysis import summarize
+from infrarig import Span
+from infrarig.analysis import summarize
 
 PROFILE = "work/nemotron-profile-analysis"
 REPORT = "docs/NEMOTRON_HOST_PREFETCH_PROFILE.md"

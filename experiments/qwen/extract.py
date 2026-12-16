@@ -1,6 +1,6 @@
 """Reconcile serialized Qwen4 serving runs without importing or running their scripts.
 
-Run from the InfraGYM checkout with python -m experiments.qwen.extract COOKBOOK_ROOT.
+Run from the InfraRig checkout with python -m experiments.qwen.extract COOKBOOK_ROOT.
 """
 
 import argparse

@@ -8,9 +8,9 @@ from fractions import Fraction
 
 import pytest
 
-from infragym import SimPyScheduler
-from infragym.assembly import Model
-from infragym.library import (
+from infrarig import SimPyScheduler
+from infrarig.assembly import Model
+from infrarig.library import (
     BF16,
     FP8,
     GPU,
@@ -32,7 +32,7 @@ from infragym.library import (
     run_microbench,
     subsystem,
 )
-from infragym.library.blocks import (
+from infrarig.library.blocks import (
     elementwise_op,
     gemm_op,
     gqa_attention_op,
@@ -42,7 +42,7 @@ from infragym.library.blocks import (
     serving_batcher,
     step_finish,
 )
-from infragym.library.calibration import main as calib_cli_main
+from infrarig.library.calibration import main as calib_cli_main
 
 
 def _run_op(op_factory, *, hw, requests):

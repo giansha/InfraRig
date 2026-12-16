@@ -2,12 +2,12 @@
 
 import pytest
 
-from infragym import Model
+from infrarig import Model
 
 
 def test_operator_recipe_runs_without_any_moe_context():
     from examples.operator_stream import operator_stream
-    from infragym.library import GPU, NodeSpec, replay
+    from infrarig.library import GPU, NodeSpec, replay
 
     # 2 cycles each at 1 cycle/ns. Two separate streams, 6 FLOP/ns shared.
     # a starts at 2, executes 12 FLOP before b starts at 4. Each completes
@@ -27,7 +27,7 @@ def test_operator_recipe_runs_without_any_moe_context():
 
 def test_memory_bound_work_and_device_queue_are_explicit():
     from examples.operator_stream import operator_stream
-    from infragym.library import GPU, NodeSpec, replay
+    from infrarig.library import GPU, NodeSpec, replay
 
     node_spec = NodeSpec((GPU(3, 5), GPU(100, 2)), 40, 10, 10, 1)
     graph = operator_stream(node_spec, jobs=[(0, "x", 10, 20), (2, "y", 10, 10)], cycles=0, rank=1)
@@ -41,7 +41,7 @@ def test_memory_bound_work_and_device_queue_are_explicit():
 def test_expanded_rank_and_operator_template_use_the_same_thread_and_device_ports():
     from examples.moe_ep import assemble
     from examples.operator_stream import operator_stream
-    from infragym.library import GPU, NodeSpec, TokenBatch, refine, replay
+    from infrarig.library import GPU, NodeSpec, TokenBatch, refine, replay
 
     node_spec = NodeSpec((GPU(6, 10),), 1, 1, 1, 2)
     standalone = operator_stream(node_spec, jobs=[(0, "b", 24, 40)], cycles=4)

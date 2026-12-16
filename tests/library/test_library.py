@@ -4,8 +4,8 @@ from fractions import Fraction
 
 import pytest
 
-from infragym import Model
-from infragym.analysis import summarize
+from infrarig import Model
+from infrarig.analysis import summarize
 
 
 def example():
@@ -32,7 +32,7 @@ def example():
 
 
 def test_shared_link_and_work_budgets_survive_local_expansion(tmp_path):
-    from infragym.library import components, refine
+    from infrarig.library import components, refine
 
     parent = example()
     base = parent.build(components()).run()
@@ -54,7 +54,7 @@ def test_shared_link_and_work_budgets_survive_local_expansion(tmp_path):
 
 
 def test_segment_gaps_do_not_count_as_compute_or_make_work_vanish():
-    from infragym.library import components, refine
+    from infrarig.library import components, refine
 
     child = refine(example(), "a", {"launch_gaps"}, {"segments_ns": [[2, 2], [3, 3]]})
     out = child.build(components()).run()
@@ -67,7 +67,7 @@ def test_segment_gaps_do_not_count_as_compute_or_make_work_vanish():
 
 
 def test_tail_waits_for_earlier_compute_and_supports_exact_ns():
-    from infragym.library import components, refine
+    from infrarig.library import components, refine
 
     doc = example().document
     doc["inputs"] = [{"at_ns": 0, "to": "qa.arrive", "payload": ["c", 1, 8, 7]}]
@@ -81,7 +81,7 @@ def test_tail_waits_for_earlier_compute_and_supports_exact_ns():
 def test_registry_can_explain_missing_evidence_without_generating_code():
     import json
 
-    from infragym.library import describe, refine
+    from infrarig.library import describe, refine
 
     cards = json.loads(json.dumps(describe()))
     card = cards["submit_burst@1"]
@@ -97,7 +97,7 @@ def test_registry_can_explain_missing_evidence_without_generating_code():
 
 
 def test_no_copy_skips_tail_and_no_evidence_needed_to_keep_coarse_model():
-    from infragym.library import components, refine
+    from infrarig.library import components, refine
 
     original = example()
     assert refine(original, "a", {"shared_link"}, {}).sha256 == original.sha256
@@ -112,14 +112,14 @@ def test_no_copy_skips_tail_and_no_evidence_needed_to_keep_coarse_model():
     "segments", [[], [[1, -2]], [[0, 0]], [[1, 2, 3]], [[False, 2]], [[0, "1/0"]], [[0, 0.1]]]
 )
 def test_reject_invalid_burst_before_simulation(segments):
-    from infragym.library import refine
+    from infrarig.library import refine
 
     with pytest.raises(ValueError):
         refine(example(), "a", {"launch_gaps"}, {"segments_ns": segments})
 
 
 def test_reject_overdrawn_compute_budget_at_dispatch():
-    from infragym.library import components, refine
+    from infrarig.library import components, refine
 
     child = refine(example(), "a", {"post_submit_compute"}, {"tail_ns": 8})
     with pytest.raises(ValueError, match="compute"):
@@ -150,7 +150,7 @@ def paired():
 
 
 def test_serial_pairs_advance_on_credit_and_preserve_fractional_times():
-    from infragym.library import components
+    from infrarig.library import components
 
     result = paired().build(components()).run()
     assert result.now == Fraction(23, 2)
@@ -166,7 +166,7 @@ def test_serial_pairs_advance_on_credit_and_preserve_fractional_times():
 
 
 def test_sequence_rejects_crossed_feedback_and_duplicate_start():
-    from infragym.library import components
+    from infrarig.library import components
 
     doc = paired().document
     doc["links"][1][1], doc["links"][3][1] = doc["links"][3][1], doc["links"][1][1]
@@ -179,7 +179,7 @@ def test_sequence_rejects_crossed_feedback_and_duplicate_start():
 
 
 def test_pair_recipe_renders_an_equivalent_editable_graph():
-    from infragym.library import components, paired_windows
+    from infrarig.library import components, paired_windows
 
     jobs = paired().document["components"]["source"]["params"]["pairs"]
     graph = paired_windows(jobs, workers=("upload", "reduce"), link="nic", capacity=2)
@@ -192,7 +192,7 @@ def test_pair_recipe_renders_an_equivalent_editable_graph():
 
 
 def test_local_custom_worker_cannot_override_or_be_rewritten_as_catalog_block():
-    from infragym.library import components, refine
+    from infrarig.library import components, refine
 
     doc = example().document
     doc["components"]["b"]["type"] = "local@1"
@@ -206,7 +206,7 @@ def test_local_custom_worker_cannot_override_or_be_rewritten_as_catalog_block():
 
 
 def test_second_unacknowledged_job_cannot_share_a_private_stream():
-    from infragym.library import components
+    from infrarig.library import components
 
     doc = example().document
     doc["components"]["qa"]["params"]["window"] = 2

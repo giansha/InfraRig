@@ -8,16 +8,16 @@ from pathlib import Path
 
 import pytest
 
-from infragym import Model
-from infragym.analysis import (
+from infrarig import Model
+from infrarig.analysis import (
     export_dot,
     export_mermaid,
     export_perfetto_trace,
     export_profile_svg,
 )
-from infragym.library import GPU, Workspace, device, replay, subsystem
-from infragym.library.blocks import host_thread, operator_source, roofline_op
-from infragym.library.runner import replay_with_artifacts
+from infrarig.library import GPU, Workspace, device, replay, subsystem
+from infrarig.library.blocks import host_thread, operator_source, roofline_op
+from infrarig.library.runner import replay_with_artifacts
 
 
 def test_workspace_compile_preserves_nested_subsystem_hierarchy_and_exposed_ports():
@@ -106,7 +106,7 @@ def test_mermaid_and_dot_hierarchy_collapse_and_shared_resources():
     assert 'subgraph sub_gpu2["gpu2 · @submitted_expert"]' in collapsed_mmd
 
     collapsed_dot = export_dot(doc, collapse=("dispatch", "combine"))
-    assert collapsed_dot.startswith("digraph infragym {")
+    assert collapsed_dot.startswith("digraph infrarig {")
     assert "cluster_sub_gpu2" in collapsed_dot
     assert "dispatch\\n@exchange (17 blocks)" in collapsed_dot
     assert "shape=cylinder, style=dashed" in collapsed_dot
@@ -126,7 +126,7 @@ def test_svg_timeline_and_cli_all_export_flags(tmp_path):
         [
             sys.executable,
             "-m",
-            "infragym",
+            "infrarig",
             str(example),
             "--export-trace",
             str(trace_file),
@@ -153,7 +153,7 @@ def test_svg_timeline_and_cli_all_export_flags(tmp_path):
     mmd_text = mmd_file.read_text(encoding="utf-8")
     assert 'sub_dispatch["dispatch [exchange · 17 blocks]"]' in mmd_text
     dot_text = dot_file.read_text(encoding="utf-8")
-    assert "digraph infragym {" in dot_text
+    assert "digraph infrarig {" in dot_text
 
     # Verify SVG is well-formed XML containing swimlane rect bars and tooltips.
     svg_text = svg_file.read_text(encoding="utf-8")

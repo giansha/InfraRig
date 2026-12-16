@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from infragym.library import (
+from infrarig.library import (
     GPU,
     NodeSpec,
     TokenBatch,
@@ -12,7 +12,7 @@ from infragym.library import (
     replay,
     subsystem,
 )
-from infragym.library.blocks import (
+from infrarig.library.blocks import (
     barrier,
     expert_stage,
     expert_work,

@@ -8,12 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from infragym import Model
-from infragym.library import paired_windows, refine
+from infrarig import Model
+from infrarig.library import paired_windows, refine
 
 
 def invoke(path, *options):
-    return subprocess.run([sys.executable, "-m", "infragym", path, *options], capture_output=True)
+    return subprocess.run([sys.executable, "-m", "infrarig", path, *options], capture_output=True)
 
 
 def pair():
@@ -64,8 +64,8 @@ def test_command_supports_stage_groups_and_physical_scope_overrides(tmp_path):
 
 
 def test_staging_report_is_still_available_and_supports_scope_override():
-    from infragym.library.runner import replay
-    from infragym.pipeline import replay as replay_staging
+    from infrarig.library.runner import replay
+    from infrarig.pipeline import replay as replay_staging
 
     graph = Model.load(Path(__file__).resolve().parents[2] / "examples/staging.json")
     assert replay(graph) == replay_staging(graph)
@@ -78,7 +78,7 @@ def test_staging_report_is_still_available_and_supports_scope_override():
 
 
 def test_mixed_admission_window_does_not_require_a_staging_queue():
-    from infragym.library.runner import replay
+    from infrarig.library.runner import replay
 
     doc = pair().document
     del doc["components"]["driver"], doc["components"]["inbox"], doc["costs"]["inbox"]

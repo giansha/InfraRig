@@ -3,8 +3,8 @@
 from dataclasses import dataclass
 from fractions import Fraction
 
-from infragym import Finished, Fixed, Flow, HeapScheduler, Message, Simulation, Start
-from infragym.components import StreamQueue
+from infrarig import Finished, Fixed, Flow, HeapScheduler, Message, Simulation, Start
+from infrarig.components import StreamQueue
 
 
 @dataclass(frozen=True)

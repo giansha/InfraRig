@@ -4,7 +4,7 @@ from fractions import Fraction
 
 import pytest
 
-from infragym import Span, analysis
+from infrarig import Span, analysis
 
 
 def test_global_concurrency_is_not_local_overlap():

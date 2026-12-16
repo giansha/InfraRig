@@ -2,7 +2,7 @@
 
 import pytest
 
-from infragym import SimPyScheduler
+from infrarig import SimPyScheduler
 
 
 def test_holdout_and_failed_mechanism_cannot_be_confused_with_calibration():

@@ -7,10 +7,10 @@ from fractions import Fraction
 
 import pytest
 
-from infragym import Model
-from infragym.core.schedulers import HeapScheduler, SimPyScheduler
-from infragym.library import GPU, Workspace, describe, device, replay
-from infragym.library.blocks import attention_op, continuous_batcher, curve_op
+from infrarig import Model
+from infrarig.core.schedulers import HeapScheduler, SimPyScheduler
+from infrarig.library import GPU, Workspace, describe, device, replay
+from infrarig.library.blocks import attention_op, continuous_batcher, curve_op
 
 
 def _serving_workspace(
@@ -280,7 +280,7 @@ def test_standalone_cli_replay(tmp_path):
     loaded = Model.load(path)
     heap_out = replay(loaded, scheduler=HeapScheduler)
 
-    cli_raw = subprocess.check_output([sys.executable, "-m", "infragym", str(path)], text=True)
+    cli_raw = subprocess.check_output([sys.executable, "-m", "infrarig", str(path)], text=True)
     cli_out = json.loads(cli_raw)
     assert (
         cli_out["actor_reports"]["scheduler"]["steps"]

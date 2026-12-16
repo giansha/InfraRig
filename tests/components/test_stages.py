@@ -2,8 +2,8 @@
 
 import pytest
 
-import infragym as g
-from infragym.components.device.stages import compute, staging
+import infrarig as g
+from infrarig.components.device.stages import compute, staging
 
 
 def pipeline(*jobs, slots=1, engines=1, visibility=0, observe=()):

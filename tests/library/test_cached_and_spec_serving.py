@@ -7,10 +7,10 @@ from fractions import Fraction
 
 import pytest
 
-from infragym import Model
-from infragym.core.schedulers import HeapScheduler, SimPyScheduler
-from infragym.library import GPU, Workspace, describe, device, replay
-from infragym.library.blocks import (
+from infrarig import Model
+from infrarig.core.schedulers import HeapScheduler, SimPyScheduler
+from infrarig.library import GPU, Workspace, describe, device, replay
+from infrarig.library.blocks import (
     attention_op,
     cached_serving_batcher,
     closed_loop_source,
@@ -245,7 +245,7 @@ def test_cached_serving_batcher_with_tiered_cache_hicache_l2_restore_and_cli(tmp
     assert srep["requests"]["r3"]["ttft_ns"] == 244
 
     cli_out = json.loads(
-        subprocess.check_output([sys.executable, "-m", "infragym", str(path)], text=True)
+        subprocess.check_output([sys.executable, "-m", "infrarig", str(path)], text=True)
     )
     assert cli_out["actor_reports"]["sched"]["cache_l2_restores"] == 1
 

@@ -2,7 +2,7 @@
 
 import pytest
 
-from infragym.assembly import Model
+from infrarig.assembly import Model
 
 
 def test_separate_model_only_throws_away_interference():

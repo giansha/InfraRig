@@ -5,7 +5,7 @@ from fractions import Fraction
 
 import pytest
 
-from infragym import SimPyScheduler
+from infrarig import SimPyScheduler
 
 
 def fixture():

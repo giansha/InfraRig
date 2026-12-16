@@ -4,8 +4,8 @@ from fractions import Fraction
 
 import pytest
 
-import infragym as g
-from infragym.components.device.admission import admission, validate_job
+import infrarig as g
+from infrarig.components.device.admission import admission, validate_job
 
 
 def model(*, feedback=True, **settings):

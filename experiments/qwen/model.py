@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from fractions import Fraction
 
-from infragym import (
+from infrarig import (
     Acquire,
     Allocate,
     Await,
@@ -19,7 +19,7 @@ from infragym import (
     Simulation,
     Start,
 )
-from infragym.components import SlotCache, StreamQueue
+from infrarig.components import SlotCache, StreamQueue
 
 
 @dataclass(frozen=True)

@@ -4,9 +4,9 @@ import pytest
 
 
 def test_custom_nested_subsystems_compile_to_one_portable_model(tmp_path):
-    from infragym import Model
-    from infragym.library import Workspace, replay, subsystem
-    from infragym.library.blocks import host_thread, operator_source, roofline_op
+    from infrarig import Model
+    from infrarig.library import Workspace, replay, subsystem
+    from infrarig.library.blocks import host_thread, operator_source, roofline_op
 
     @subsystem
     def branch(w, host, device):
@@ -40,8 +40,8 @@ def test_custom_nested_subsystems_compile_to_one_portable_model(tmp_path):
 
 
 def test_workspace_refuses_name_collision_or_cross_graph_endpoint_or_resource():
-    from infragym.library import Workspace
-    from infragym.library.blocks import host_thread, operator_source
+    from infrarig.library import Workspace
+    from infrarig.library.blocks import host_thread, operator_source
 
     a, b = Workspace(), Workspace()
     producer = a.add("jobs", operator_source())
@@ -59,8 +59,8 @@ def test_workspace_refuses_name_collision_or_cross_graph_endpoint_or_resource():
 
 
 def test_templates_are_local_values_and_do_not_leave_partial_blocks_on_failure():
-    from infragym.library import Workspace, subsystem
-    from infragym.library.blocks import operator_source
+    from infrarig.library import Workspace, subsystem
+    from infrarig.library.blocks import operator_source
 
     @subsystem
     def broken(w):
@@ -76,8 +76,8 @@ def test_templates_are_local_values_and_do_not_leave_partial_blocks_on_failure()
 
 
 def test_runtime_extension_is_local_to_one_workspace():
-    from infragym import ComponentType, Port
-    from infragym.library import Block, Workspace, components
+    from infrarig import ComponentType, Port
+    from infrarig.library import Block, Workspace, components
 
     def accumulate(state, event, view):
         return (state or 0) + event.payload, ()

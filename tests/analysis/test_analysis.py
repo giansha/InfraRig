@@ -4,8 +4,8 @@ from fractions import Fraction
 
 import pytest
 
-import infragym as g
-from infragym.analysis import summarize
+import infrarig as g
+from infrarig.analysis import summarize
 
 
 def test_nested_and_disjoint_work_is_counted_once_per_busy_stage():

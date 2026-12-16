@@ -3,8 +3,8 @@
 import argparse
 from pathlib import Path
 
-from infragym.library import Workspace, replay
-from infragym.library.blocks import cache_driver, tiered_cache
+from infrarig.library import Workspace, replay
+from infrarig.library.blocks import cache_driver, tiered_cache
 
 
 def build(*, write_policy: str = "write_through", evict_overhead_ns: int = 0):

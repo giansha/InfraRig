@@ -2,8 +2,8 @@
 
 from fractions import Fraction
 
-from infragym.analysis import summarize
-from infragym.library import components, paired_windows
+from infrarig.analysis import summarize
+from infrarig.library import components, paired_windows
 
 
 def ns(value):

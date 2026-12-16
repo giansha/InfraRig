@@ -6,10 +6,10 @@ from fractions import Fraction
 
 import pytest
 
-from infragym import SimPyScheduler
-from infragym.analysis import summarize
-from infragym.assembly import Model
-from infragym.library import (
+from infrarig import SimPyScheduler
+from infrarig.analysis import summarize
+from infrarig.assembly import Model
+from infrarig.library import (
     BF16,
     FP8,
     FP16,
@@ -37,7 +37,7 @@ from infragym.library import (
     replay,
     subsystem,
 )
-from infragym.library.blocks import (
+from infrarig.library.blocks import (
     batch_join,
     cached_serving_batcher,
     closed_loop_source,
@@ -52,11 +52,11 @@ from infragym.library.blocks import (
     serving_batcher,
     step_finish,
 )
-from infragym.library.blocks import comm as comm_blocks
-from infragym.library.blocks import device as device_blocks
-from infragym.library.blocks import execution as exec_blocks
-from infragym.library.blocks import operators as op_blocks
-from infragym.library.blocks import workloads as workload_blocks
+from infrarig.library.blocks import comm as comm_blocks
+from infrarig.library.blocks import device as device_blocks
+from infrarig.library.blocks import execution as exec_blocks
+from infrarig.library.blocks import operators as op_blocks
+from infrarig.library.blocks import workloads as workload_blocks
 
 
 def _run_single_batch(op_factory, *, hw: DeviceSpec, batch_payload: tuple):

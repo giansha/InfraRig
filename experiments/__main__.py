@@ -3,7 +3,7 @@
 import argparse
 import json
 
-from infragym import HeapScheduler, SimPyScheduler
+from infrarig import HeapScheduler, SimPyScheduler
 
 from .report import run
 
