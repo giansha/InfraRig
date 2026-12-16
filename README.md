@@ -2,13 +2,17 @@
 
 InfraGYM 面向推理系统的离散事件建模和调优研究。工程师或 Agent 可以用 Python 描述组件行为，内核统一处理共享资源、并发工作、取消和可见性。
 
-**v0.1 开发包 `0.1.0.dev6`，M3 进行中。** 先读[工作区指南](docs/WORKSPACE.md)。把[算子流](examples/operator_stream.py)或[多卡 MoE](examples/moe_ep.py)复制到自己的目录，从标准库导入组件，直接在自己的 Python 文件里写选路、连接和实验条件。`@subsystem` 可将局部接线封装为可复用的子图。
+**v0.1 开发包 `0.1.0.dev6`，M3 进行中。** 先读[工作区指南](docs/WORKSPACE.md)。把[算子流](examples/operator_stream.py)、[多卡 MoE](examples/moe_ep.py)、[连续组批](examples/continuous_batching.py)、[分层缓存](examples/tiered_kv_cache.py)、[MoE TBO](examples/moe_tbo.py)或[PD 分离](examples/pd_disagg.py)复制到自己的目录，从标准库导入组件，直接在自己的 Python 文件里写选路、连接和实验条件。`@subsystem` 可将局部接线封装为可复用的子图，编译产物保留层次元数据并支持导出 Perfetto Trace、Mermaid/DOT 拓扑与纯 SVG 时间线。
 
 ```powershell
 python -m examples.operator_stream
 python -m examples.moe_ep
+python -m examples.continuous_batching
+python -m examples.tiered_kv_cache
+python -m examples.moe_tbo
+python -m examples.pd_disagg
 python -m examples.moe_ep --case thread --save-model "$env:TEMP\my-ep.json"
-python -m infragym "$env:TEMP\my-ep.json"
+python -m infragym "$env:TEMP\my-ep.json" --export-trace "$env:TEMP\moe.perfetto.json" --export-mermaid "$env:TEMP\moe.mmd" --export-svg "$env:TEMP\moe.svg" --collapse dispatch --collapse combine
 ```
 
 多卡示例使用合成硬件和负载，只包含一个专家并行层。Strata 和 SGLang 的实测研究在独立的 [experiments](experiments) 目录运行。详见[工程组织与扩展约定](docs/DEVELOPMENT.md)和[研究与开发路线](ROADMAP.md)。

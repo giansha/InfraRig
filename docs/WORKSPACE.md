@@ -1,6 +1,6 @@
 # 在自己的 Python 工作区搭模型
 
-**开发版 0.1.0.dev6。** 先从[算子流](../examples/operator_stream.py)或[四卡 MoE](../examples/moe_ep.py)复制一份 Python 文件。每份文件都只依赖已安装的 InfraGYM 和标准库，搬到空目录也能运行。文件较长时，把选路、硬件描述、负载等函数放进同目录的其他模块，由自己的入口导入。
+**开发版 0.1.0.dev6（含 P1 标准积木与 P2 导出）。** 先从[算子流](../examples/operator_stream.py)、[四卡 MoE](../examples/moe_ep.py)、[连续组批](../examples/continuous_batching.py)、[分层缓存](../examples/tiered_kv_cache.py)、[MoE TBO](../examples/moe_tbo.py)或[PD 分离](../examples/pd_disagg.py)复制一份 Python 文件。每份文件都只依赖已安装的 InfraGYM 和标准库，搬到空目录也能运行。文件较长时，把选路、硬件描述、负载等函数放进同目录的其他模块，由自己的入口导入。
 
 ## 设计模式与职责边界
 
@@ -91,7 +91,7 @@ w.compile().save("my_model.json")
 - `w.add("name", block, scope=...)` 挂载一个实例。挂载两次会生成不同状态，传入同一个资源句柄才共享物理容量。嵌套名称在导出时展开成 `left/op` 等稳定路径。
 - `scope` 用于观测分组，`cost_scope` 用于成本核对。两个独立算子在同一设备上运行时可以共享观测范围，同时保留独立计费范围。
 - `w.connect(src, dst, delay_ns=...)` 创建边。`w.send(at_ns, port, payload)` 安排外部到达。装配时核对端口、单位、资源、成本和权限。工作区之间不能混用句柄。
-- `w.compile()` 生成 [Model](../infragym/assembly/model.py)。`w.run()` 使用工作区自己的注册表。用户 Python 在构图时执行，标准 JSON 重放不需要原先的组装函数。
+- `w.compile()` 生成 [Model](../infragym/assembly/model.py)，并在挂载了 `@subsystem` 时自动将子系统模板名、层级树、直属组件/资源与对外暴露端口写入 `metadata.hierarchy`，供后续拓扑折叠与可视化检视无损还原。`w.run()` 使用工作区自己的注册表。用户 Python 在构图时执行，标准 JSON 重放不需要原先的组装函数。
 
 如果需要在运行中执行自定义 Python 行为，可用 `Block("my_policy@1", params=..., bind=...)` 配合 `Workspace(extra={"my_policy@1": my_type})`。详见[工作区扩展测试](../tests/library/test_workspace.py)。此时 JSON 只记录类型名、连接和配置，接收方还需要可信的实现及版本。通用 CLI 不会从 JSON 导入代码。内置组件的类型名不能由工作区覆盖。
 
@@ -104,10 +104,22 @@ python -m infragym.library
 python -m infragym.library --templates
 python -m examples.operator_stream
 python -m examples.moe_ep
+python -m examples.continuous_batching
+python -m examples.tiered_kv_cache
+python -m examples.moe_tbo
+python -m examples.pd_disagg
 python -m examples.moe_ep --case thread --save-model "$env:TEMP\my-ep.json"
 python -m infragym "$env:TEMP\my-ep.json"
-python -m infragym examples/moe_ep.json
+python -m infragym examples/moe_ep.json --export-trace "$env:TEMP\moe.perfetto.json" --export-mermaid "$env:TEMP\moe.mmd" --export-dot "$env:TEMP\moe.dot" --export-svg "$env:TEMP\moe.svg" --collapse dispatch --collapse combine
 ```
+
+### 导出 Perfetto Trace、分层拓扑图与 SVG 时间线
+
+任意由标准组件编译出的 JSON 模型都可在重放时直接导出面向工程师的诊断产物（导出层位于 [infragym/analysis](../infragym/analysis)，与仿真内核解耦，开启 `--export-trace` 不改变仿真结果）：
+
+- `--export-trace PATH`：输出 Perfetto / Chrome Trace JSON（含按 `scope` 与阶段分组的时间线、精确 ns 属性、活跃并发计数器、因果流箭头与 `Visibility` 瞬时事件），可直接拖入 Perfetto UI 查看。
+- `--export-mermaid PATH` / `--export-dot PATH`：按 `metadata.hierarchy` 输出嵌套分层框图，并以虚线节点标出多组件共享的物理资源；传入一次或多次 `--collapse <subsystem>` 可将指定 `@subsystem` 折叠为单节点汇总块。
+- `--export-svg PATH`：输出零外部依赖的纯 SVG 泳道时间线图（含悬停 tooltip），可直接在浏览器或编辑器预览。
 
 在仓库外，安装 wheel 后可直接运行 `python moe_ep.py --case degraded --save-model model.json` 和 `infragym model.json`。第一条命令使用工作区源码，第二条只需要标准模型 JSON 和运行库。仓库的 [moe_ep.json](../examples/moe_ep.json) 是 `degraded` 情景的生成结果。改实验时编辑 Python，重新导出 JSON。
 

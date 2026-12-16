@@ -2,7 +2,7 @@
 
 InfraGYM 采用 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 编译式装配** 的架构：运行库负责稳定组件行为、硬件资源组（`gpu`、`gpu_node`）、命名空间封装与契约检查；完整服务拓扑、专家放置、通信选路、负载条件和局部细化策略由使用者或 Agent 在独立 Python 工作区中自由编排。框架版本、硬件测量值和适用范围随具体实验或工作区保存，不写死在模型目录中。
 
-`0.1.0.dev6` 已将上述工作区模式、首批推理组件与按作用域统计落地，详见[工作区指南](WORKSPACE.md)；此前 `0.1.0.dev5` 的双阶段串行模板与 [Strata 第二轮实验](M3_STRATA_OVERLAP.md)继续作为兼容基线保留。按[研究与开发路线](../ROADMAP.md#m3--多尺度标准模型库与跨尺度建模验证)，`M3.1–M3.3` 将持续补齐剩余标准组件，并用两条单卡研究线回接与多节点工作区共同检验通用性。
+`0.1.0.dev6`（及后续 P1/P2 提交）已将上述工作区模式、六族核心推理组件、按作用域统计与 Perfetto/拓扑/SVG 导出落地，详见[工作区指南](WORKSPACE.md)；此前 `0.1.0.dev5` 的双阶段串行模板与 [Strata 第二轮实验](M3_STRATA_OVERLAP.md)继续作为兼容基线保留。按[研究与开发路线](../ROADMAP.md#m3--多尺度标准模型库与跨尺度建模验证)，`M3.1` 与 `M3.3` 核心标准积木及工作区基准已齐备，后续推进 `M3.2` 两条单卡真实研究线回接与新 wheel 仓库外验收。
 
 ## 先从用户工作区开始
 
@@ -11,9 +11,9 @@ InfraGYM 采用 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 
 - **标准模型库负责**：`infragym.library` 与 `infragym.library.blocks` 中的版本化组件（算子、主机线程、路由、链路、屏障、速率控制等）、硬件资源组（`GPU`、`GPUNode`、`gpu`、`gpu_node`）、`Workspace` / `@subsystem` 编译装配、静态契约校验、`refine` / `expand` 局部展开以及统一 CLI 重放。
 - **用户工作区负责**：系统整体拓扑、卡数与硬件参数、专家放置与选路逻辑、`@subsystem` 局部接线、多粒度混合展开决策、负载与故障注入，以及通过 `Workspace(extra=...)` 隔离验证的新行为。
 
-运行 `python -m infragym.library` 查看当前已注册的 18 个组件契约，运行 `python -m infragym.library --templates` 查看公共资源与构图模板（`gpu@1`、`gpu_node@1`、`paired_windows@1`）。可直接复制[独立算子流](../examples/operator_stream.py)或[多卡 MoE](../examples/moe_ep.py)到仓库外空目录修改拓扑并运行。
+运行 `python -m infragym.library` 查看当前已注册的 **28** 个组件契约，运行 `python -m infragym.library --templates` 查看公共资源与构图模板（`gpu@1`、`gpu_node@1`、`paired_windows@1`）。可直接复制[独立算子流](../examples/operator_stream.py)、[多卡 MoE](../examples/moe_ep.py)、[连续组批](../examples/continuous_batching.py)、[分层缓存](../examples/tiered_kv_cache.py)、[MoE TBO](../examples/moe_tbo.py)或[PD 分离](../examples/pd_disagg.py)到仓库外空目录修改拓扑并运行。
 
-当前已交付多源 Top-K 路由、按专家归集、同卡/机内/跨节点耦合通信、分阶段屏障、主机线程提交、共享算力与 HBM Roofline 求解、在途链路降速、构图期/导出后局部子图替换和按作用域 CLI 报告。完整推理请求、连续组批、分层缓存、Attention、AllReduce、PD 工作区及两条单卡研究线回接属于后续 M3 建设项。
+当前已交付多源 Top-K 路由、按专家归集、同卡/机内/跨节点耦合通信、分阶段屏障、主机线程提交、共享算力与 HBM Roofline 求解、统一 token 预算连续组批与 LIFO 重算抢占、混合批次双相 Attention 与分段经验曲线算子、两级 `SlotCache` 分层缓存（非阻塞 `probe`、阻塞回读合并与租约保护驱逐）、$\alpha$-$\beta$ 与可选 SM 争用集合通信、租约背压 RDMA KV 传输、在途链路降速、构图期/导出后局部子图替换、按作用域 CLI 报告以及 Perfetto / Mermaid / DOT / SVG 导出。两条单卡真实研究线向标准工作区的完整回接属于下一阶段 `M3.2` 验收项。
 
 ## 兼容的双阶段窗口示例
 
@@ -78,28 +78,31 @@ for model in (coarse, tail, burst):
 
 | 端口契约 | 状态 | 核心载荷字段 | 用途与边界 |
 |---|---|---|---|
-| `token_batch@1` | 已实现（`0.1.0.dev6`） | `(id, tokens_by_rank, B, scores?)` | 外部或上游向路由器输入批次号、各源 rank token 数、每份激活字节及可选逐 token 专家分数 |
-| `routed_plan@1` | 已实现（`0.1.0.dev6`） | `(id, B, placement, counts, traffic, load, assignments, phase)` | 携带专家放置、源到专家与源到目标 rank 计数矩阵及阶段名，支持 `fanout=True` 扇出 |
-| `collective_ack@1` | 已实现（`0.1.0.dev6`） | `(plan, phase, src, dst)` | 通信路径或专家算子完成本阶段后向汇合屏障（`fanin=True`）提交按坐标核对的回执 |
-| `operator_work@1` | 已实现（`0.1.0.dev6`） | `(id, FLOP, B)` | 主机提交线程与 Roofline 算子之间传递标量算力与访存需求 |
-| `capacity@1` | 已实现（`0.1.0.dev6`） | `B/ns` | `rate_control@1` 在指定时刻调整受控 `flow` 资源的有效带宽 |
+| `token_batch@1` | 已实现 | `(id, tokens_by_rank, B, scores?)` | 外部或上游向路由器输入批次号、各源 rank token 数、每份激活字节及可选逐 token 专家分数 |
+| `routed_plan@1` | 已实现 | `(id, B, placement, counts, traffic, load, assignments, phase)` | 携带专家放置、源到专家与源到目标 rank 计数矩阵及阶段名，支持 `fanout=True` 扇出 |
+| `collective_ack@1` | 已实现 | `(plan, phase, src, dst)` | 通信路径或专家算子完成本阶段后向汇合屏障（`fanin=True`）提交按坐标核对的回执 |
+| `operator_work@1` | 已实现 | `(id, FLOP, B)` | 主机提交线程与 Roofline 算子之间传递标量算力与访存需求 |
+| `capacity@1` | 已实现 | `B/ns` | `rate_control@1` 在指定时刻调整受控 `flow` 资源的有效带宽 |
+| `request@1` | 已实现 | `(req_id, prompt_tokens, max_new_tokens, prefix_key, kv_bytes_per_token, slo_ns)` | 外部开放突发或闭环负载向 `continuous_batcher@1` 提交推理请求 |
+| `batch@1` | 已实现 | `(batch_id, prefill_tokens, decode_tokens, cached_tokens, active_seqs, total_kv_tokens)` | 统一混合批次语义：单步同时携带 Prefill 分块与 Decode 序列工作量，供 `attention_op@1` / `curve_op@1` 精确分相求解 |
+| `step_done@1` | 已实现 | `(batch_id, status)` | 迭代步完成回执（`ok` / `preempted` / `failed`），推进请求进度并释放完成请求的 KV 租约 |
+| `cache_op@1` | 已实现 | `(op_id, action, key, units, bytes)` | 向 `tiered_cache@1` 发送 `get` / `put` / `probe` / `pin` / `unpin` 分层缓存操作 |
+| `cache_slice@1` | 已实现 | `(op_id, key, outcome, units, transferred_bytes, ref, version)` | 分层缓存返回的命中/回读/租约结果，`ref` 由仿真内核签发，杜绝提前读取未就绪块 |
+| `comm_op@1` | 已实现 | `(op_id, bytes)` | 向 `all_reduce@1`、`all_reduce_sm@1` 与 `kv_transfer@1` 提交字节级集合通信或点对点 KV 传输请求 |
 | `job@1` / `credit@1` / `handoff@1` / `consumed@1` | 已实现（基线兼容） | `(id, prepare_ns, bytes, compute_ns)` 等 | 保留用于有界暂存流水线及早期双阶段窗口对照模型 |
-| `request@1` | M3 规划 | `(req_id, prompt_tokens, max_new_tokens, prefix_key, slo_ns)` | 开放突发或闭环负载源向连续组批调度器提交推理请求 |
-| `batch@1` | M3 规划 | `(batch_id, phase, req_count, new_tokens, cached_tokens, hidden_bytes)` | 连续组批或分块 Prefill 调度器向算子流派发单轮迭代工作 |
-| `cache_slice@1` | M3 规划 | `(key, object_ref, version, units)` | 在分层缓存、传输通道与消费算子之间传递受内核租约保护的 KV 页或专家权重块 |
 
 ## 标准组件族与多卡 MoE 组合基准
 
 `infragym/library` 按独立职责组织组件族与硬件资源模板，业务拓扑（如多节点 MoE、PD 分离）不再作为黑盒函数写死进运行库，而是由用户在工作区组合：
 
-| 组件族 | 已交付组件与辅助构块（`0.1.0.dev6`） | 后续 M3 补齐目标 | 端口与资源绑定要点 |
+| 组件族 | 已交付组件与辅助构块（共 `28` 个） | 后续扩展方向 | 端口与资源绑定要点 |
 |---|---|---|---|
-| `operator` / `expert_stage` / `projection` | `roofline_op@1`、`expert_stage@1`（内置 `host_submit` 展开）、`expert_work@1`、`operator_source@1` | `curve_op`、`attention_op`（Prefill/Decode 与 KV 访存）、`segmented_op` | 绑定共享 `sm`（`FLOP/ns`）与 `hbm`（`B/ns`），支持多 `streams` 并发并按运行时工作量求解 |
+| `operator` / `serving_operator` / `expert_stage` / `projection` | `roofline_op@1`、`attention_op@1`（双相混合批次 Roofline + 可选发射底噪）、`curve_op@1`（分段经验查表映射至共享 SM）、`expert_stage@1`（内置 `host_submit` 展开）、`expert_work@1`、`operator_source@1` | 细分量化/投影算子变体与多维查表 | 绑定共享 `sm`（`FLOP/ns`）与 `hbm`（`B/ns`），支持多 `streams` 并发并按运行时批次形状动态求解 |
 | `stream` / `overlap` | `host_thread@1`（共享 CPU 周期流）；兼容基线 `fork_join@1` / `submit_tail@1` / `submit_burst@1` | 通用多在途异步设备流与分段提交变体 | 基于 [StreamQueue](../infragym/components/stream.py) 维护流内 FIFO 与共享主机/设备资源争用 |
-| `cache` | 底层状态组件 [SlotCache](../infragym/components/cache.py) 与有界槽位 `staging@1` | `slot_cache@1`、`tiered_cache@1`（GPU VRAM ↔ Host DRAM） | 区分非阻塞命中查询（`view.query`）与阻塞回读等待（`Await` + 链路搬运） |
-| `routing` / `admission` | `topk_router@1`（`fanout=True`，支持逐 token 分数、轮转与热点专家）；`admission@1` | `continuous_batcher@1`（分块 Prefill、突发与长短请求并发） | `topk_router@1` 输出 `routed_plan@1`，放置策略和热点输入由用户工作区指定 |
-| `collective` / `control` | `loopback@1`、`p2p_link@1`、`rdma_path@1`（耦合 `tx + fabric + rx`）、`barrier@1`（`fanin=True` + `fanout=True`）、`rate_control@1` | `all_reduce@1` 及非全局/异步通信模式 | 选路、同节点与跨节点路径映射及汇合粒度由用户工作区的 `@subsystem` 自由定义 |
-| `hardware`（资源模板） | `GPU` / `gpu@1`、`GPUNode` / `gpu_node@1`；用户自定义 `@subsystem` | 异构卡与多级互连资源组辅助模板 | 仅提供带显式句柄的资源组，跨机拓扑、MoE 与 PD 接线留在用户工作区（见 [examples/moe_ep.py](../examples/moe_ep.py)） |
+| `cache` / `staging` | `tiered_cache@1`（封装 [SlotCache](../infragym/components/cache.py)，L1 GPU ↔ L2 Host 分层缓存与 `none`/`write_through`/`write_back`）、`cache_driver@1`；兼容基线 `staging@1`、`compute@1` | L3 远端存储与与调度器联动的混合状态池 | 区分非阻塞命中查询（`view.query`）与阻塞回读（`Borrow` + `Flow` 链路 + 同键合并），读租约保护在途数据不被驱逐 |
+| `scheduler` / `routing` / `admission` | `continuous_batcher@1`（统一 token 预算、`decode_first`/`prefill_first`、分块 Prefill 与内核 `kv_pool` LIFO 重算抢占）、`topk_router@1`（`fanout=True`）；兼容基线 `admission@1`、`pair_sequence@1` | 混合状态池（如 Mamba/GDN）独立准入与 `SWAP` 抢占 | `continuous_batcher@1` 输出 `batch@1` 并汇报逐请求 TTFT / ITL / TPOT / 抢占重算统计；`topk_router@1` 输出 `routed_plan@1` |
+| `collective` / `control` | `loopback@1`、`p2p_link@1`、`rdma_path@1`、`rdma_sm_path@1`（可选 $\alpha$ 与 GPU SM 争用）、`all_reduce@1`、`all_reduce_sm@1`（$\alpha$-$\beta$ 分段总线效率曲线 + 可选 SM 争用）、`kv_transfer@1`（3 跳耦合 RDMA + `kv_pool` 租约背压）、`comm_driver@1`、`barrier@1`、`rate_control@1` | 非全局屏障与异步集合通信拓扑变体 | 选路、同节点与跨节点路径映射、TBO 双微批重叠及 PD 拓扑留在用户工作区（见 [moe_ep.py](../examples/moe_ep.py)、[moe_tbo.py](../examples/moe_tbo.py)、[pd_disagg.py](../examples/pd_disagg.py)） |
+| `hardware`（资源模板） | `GPU` / `gpu@1`、`GPUNode` / `gpu_node@1`；用户自定义 `@subsystem` | 异构卡与多级互连资源组辅助模板 | 仅提供带显式句柄的资源组，跨机拓扑与接线留在用户工作区 |
 
 ### 多卡 MoE 用户工作区与单卡研究线的统一映射
 
@@ -126,7 +129,7 @@ flowchart LR
     G3 --> C
 ```
 
-待 `continuous_batcher`、`attention_op` 与 `tiered_cache` 补齐后，两条单卡研究线也将按同一套工作区与标准组件回接（当前仍保留 `experiments/` 中的离线基线）：
+核心积木已齐备，下一步（`M3.2`）将把两条单卡研究线按同一套工作区与标准组件回接（当前仍保留 `experiments/` 中的离线基线）：
 
 - **Strata + Nemotron 单卡混合 MoE**：在工作区实例化单节点单卡资源组，用 `tiered_cache` 表达 Host DRAM 与 GPU 显存的专家驻留，路由层带本地驻留偏置，`p2p_link` 绑定主机固定页暂存与 PCIe `h2d` 链路，执行流表达按需搬运、预取提交与同层尾部 GEMM 的并行。
 - **SGLang + Qwen4 单卡长上下文服务**：在工作区实例化分块组批调度（`page_size=64`、`chunk_size=2048` 加上混合状态槽准入）、`tiered_cache`（GPU FP4 KV ↔ Host `HiCache` 回读链路）以及按算子后端参数化的 `operator` 组件（`Exact-V` 与 `FP4 PV`）。
@@ -145,10 +148,11 @@ flowchart LR
 2. **物理资源身份一致**：原节点绑定的外部共享资源继续指向同一物理资源名；展开新增的内部资源（如 `host` 周期流、`hbm` 或暂存池）显式绑定到所属卡或节点，禁止隐式复制共享出口。
 3. **成本归属无重无漏**：原节点声明的 `costs` 由替换后的子组件精确接管，父模型不再重复计费。
 
-### 3. 重放边界、统一 CLI 与按作用域统计
+### 3. 重放边界、统一 CLI、按作用域统计与观测导出
 
 - **纯标准图 vs 工作区自定义行为**：仅由标准目录组件编排出的用户子图，编译后的 JSON 不含任何代码，可由 `python -m infragym <model.json>`（或安装后的 `infragym` 命令）在任意隔离环境独立重放；通过 `Workspace(extra=...)` 注入的新 Python 运行时行为不污染公共注册表，重放时需随附对应的可信组件实现。
-- **按作用域统计忙碌与重叠**：[轨迹统计模块](../infragym/analysis/intervals.py)已支持在 `Workspace(stages=..., overlap=...)` 中声明任意领域阶段名，并在 CLI 与报告中同时输出整图 `global` 并发指标与按设备/作用域分组的 `by_scope` 忙碌与重叠指标，避免多卡并发时将不同设备的传输与计算误算为单卡重叠。
+- **按作用域统计忙碌与重叠**：[轨迹统计模块](../infragym/analysis/intervals.py)支持在 `Workspace(stages=..., overlap=...)` 中声明任意领域阶段名，并在 CLI 与报告中同时输出整图 `global` 并发指标与按设备/作用域分组的 `by_scope` 忙碌与重叠指标，避免多卡并发时将不同设备的传输与计算误算为单卡重叠。
+- **层次元数据与标准观测导出（L1）**：`Workspace.compile()` 在 `metadata.hierarchy` 保留 `@subsystem` 嵌套层级树与暴露端口；[Perfetto 导出](../infragym/analysis/trace_export.py)与[拓扑/SVG 导出](../infragym/analysis/topology_export.py)及 CLI 开关（`--export-trace`、`--export-mermaid`、`--export-dot`、`--export-svg`、`--collapse`）可直接产出 Perfetto Trace JSON、可折叠分层拓扑图与纯 SVG 泳道时间线。
 
 ## Agent 工作流程
 

@@ -1,6 +1,6 @@
 # InfraGYM 研究与开发路线
 
-**2026-12-15 · 开发版 `0.1.0.dev6`，M3 进行中。** 本轮确立 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 编译式装配** 的设计边界：标准库提供组件、硬件资源组与静态校验，完整系统拓扑、选路和实验分支留在用户或 Agent 的独立 Python 工作区（见[工作区指南](docs/WORKSPACE.md)与[多尺度模型库规范](docs/MODEL_LIBRARY.md)）。[算子流](examples/operator_stream.py)与[多卡 MoE](examples/moe_ep.py)已验证跨节点耦合带宽、局部展开、统一 CLI 重放和按作用域统计；后续继续补齐连续组批、分层缓存、Attention、AllReduce、PD 工作区及两条单卡研究线回接。[内核运行说明](README.md)与[组件装配验收记录](M2_COMPONENTS.md)保留前两个里程碑的复现命令和验收依据。
+**2026-12-16 · 开发版 `0.1.0.dev6`，M3 核心积木与观测导出已完成，待双单卡回接收口。** 本轮在 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 编译式装配** 之上（见[工作区指南](docs/WORKSPACE.md)与[多尺度模型库规范](docs/MODEL_LIBRARY.md)），已补齐连续组批、分相/曲线算子、两级分层缓存、$\alpha$-$\beta$/SM 争用集合通信与租约背压 KV 传输（标准目录共 `28` 个组件，全量 `456` 项测试通过），并落地 `@subsystem` 层次元数据保留及 Perfetto / Mermaid / DOT / SVG 导出。[算子流](examples/operator_stream.py)、[多卡 MoE](examples/moe_ep.py)、[连续组批](examples/continuous_batching.py)、[分层缓存](examples/tiered_kv_cache.py)、[MoE TBO](examples/moe_tbo.py)与[PD 分离](examples/pd_disagg.py)均可在独立工作区运行并导出零代码 JSON 独立重放；后续聚焦两条 RTX 5090 D 单卡真实研究线回接与新 wheel 仓库外验收。[内核运行说明](README.md)与[组件装配验收记录](M2_COMPONENTS.md)保留前两个里程碑的复现命令和验收依据。
 
 InfraGYM 的长期目标是让 Agent 面对陌生的推理系统时，能从源码、配置和有限的实测出发，构建可独立运行的仿真模型，找到足以改变工程决策的未知量，选择补测并验证优化收益。模型既覆盖稳态吞吐，也覆盖请求突增、长短请求并发、资源降级与故障容灾等非稳态瞬变过程。一个系统上的研究经验，应当能帮助下一个系统减少试错成本。
 
@@ -81,11 +81,11 @@ InfraGYM 的长期目标是让 Agent 面对陌生的推理系统时，能从源�
 
 | 建设内容 | 要解决的问题 | 交付要求与当前状态 |
 |---|---|---|
-| 推理领域端口契约 | 早期 `job@1 = [id, ns, B, ns]` 要求外部预先算死每步纳秒，无法表达工作量随组批、序列长度或路由动态变化 | `0.1.0.dev6` 已提供 `token_batch@1`、`routed_plan@1`、`collective_ack@1`、`operator_work@1`、`capacity@1`；后续补齐 `request@1`、`batch@1`、`cache_slice@1`，保留 `job@1` 兼容合成流水线 |
-| 工作区层级子系统与跨粒度展开 | 单层扁平图与同边界一对一替换无法将整卡或节点展开为含新增内部资源的子图 | `0.1.0.dev6` 已交付 `Workspace`、`@subsystem` 嵌套命名空间编译与 `refine` / `infragym.assembly.expand` 局部子图替换，支持在工作区混用粗细粒度与 `Workspace(extra=...)` 局部扩展 |
-| 六族标准组件与硬件资源组 | 避免把集群业务拓扑写死进库，同时提供覆盖单卡与跨节点建模的独立积木 | `0.1.0.dev6` 已交付 Roofline 算子与专家阶段、主机线程、`Top-K` 路由器、同卡/机内/跨节点耦合路径、屏障、速率控制及 `gpu`/`gpu_node` 资源组（移除内置集群模板）；后续补齐连续组批、分层缓存、Attention、AllReduce 与 PD 工作区示例 |
-| 统一 CLI 重放与按作用域统计 | 消除 CLI 仅支持 M2 三组件流水线及全局 `summarize` 在多卡并发下误算重叠的问题 | `0.1.0.dev6` 已落地：`python -m infragym` 可重放标准库全部 JSON（含旧版 Strata JSON 与新工作区导出图），分析报告同时输出整图 `global` 与按设备/作用域分组的 `by_scope` 指标 |
-| 面向人的观测导出与层次元数据 | 仅靠 JSON 与终端数字难以快速排查多卡资源争用、流水线气泡与重叠缺失，且需为后续交互工作台预留结构口子 | 规划中（M3 尾声）：`Workspace.compile()` 在 `Model JSON` 中保留 `@subsystem` 层级树、端口边界与共享资源元数据；新增标准导出入口，输出 Perfetto / Chrome Trace JSON（含因果流与按 `scope` 分组时间线）、分层拓扑图（Mermaid / DOT）及核心 Profile 图表 |
+| 推理领域端口契约 | 早期 `job@1 = [id, ns, B, ns]` 要求外部预先算死每步纳秒，无法表达工作量随组批、序列长度或路由动态变化 | **已落地**：提供 `token_batch@1`、`routed_plan@1`、`collective_ack@1`、`operator_work@1`、`capacity@1`、`request@1`、`batch@1`（统一混合 Prefill/Decode）、`step_done@1`、`cache_op@1`、`cache_slice@1` 与 `comm_op@1`，保留 `job@1` 兼容合成流水线 |
+| 工作区层级子系统与跨粒度展开 | 单层扁平图与同边界一对一替换无法将整卡或节点展开为含新增内部资源的子图 | **已落地**：交付 `Workspace`、`@subsystem` 嵌套命名空间编译与 `refine` / `infragym.assembly.expand` 局部子图替换，支持混用粗细粒度与 `Workspace(extra=...)` 局部扩展 |
+| 六族标准组件与硬件资源组 | 避免把集群业务拓扑写死进库，同时提供覆盖单卡与跨节点建模的独立积木 | **已落地（共 `28` 个目录组件）**：在 `0.1.0.dev6` 首批组件之上补齐 `continuous_batcher@1`、`attention_op@1`、`curve_op@1`、`tiered_cache@1`、`cache_driver@1`、`comm_driver@1`、`all_reduce@1`、`all_reduce_sm@1`、`rdma_sm_path@1` 与 `kv_transfer@1`，配套 [continuous_batching.py](examples/continuous_batching.py)、[tiered_kv_cache.py](examples/tiered_kv_cache.py)、[moe_tbo.py](examples/moe_tbo.py) 与 [pd_disagg.py](examples/pd_disagg.py) 四个独立工作区示例 |
+| 统一 CLI 重放与按作用域统计 | 消除 CLI 仅支持 M2 三组件流水线及全局 `summarize` 在多卡并发下误算重叠的问题 | **已落地**：`python -m infragym` 可重放标准库全部 JSON（含旧版 Strata JSON 与全部工作区导出图），分析报告同时输出整图 `global` 与按设备/作用域分组的 `by_scope` 指标 |
+| 面向人的观测导出与层次元数据 | 仅靠 JSON 与终端数字难以快速排查多卡资源争用、流水线气泡与重叠缺失，且需为后续交互工作台预留结构口子 | **已落地（L1）**：`Workspace.compile()` 在 `metadata.hierarchy` 保留 `@subsystem` 层级树、直属组件/资源与对外暴露端口；`infragym.analysis` 与 CLI（`--export-trace` / `--export-mermaid` / `--export-dot` / `--export-svg` / `--collapse`）可导出 Perfetto Trace JSON、可折叠分层拓扑图与纯 SVG 泳道图 |
 
 #### M3.2 · 两条单卡研究线回接标准模型库
 
@@ -109,7 +109,8 @@ InfraGYM 的长期目标是让 Agent 面对陌生的推理系统时，能从源�
 **已记录的阶段进展。**
 - **首轮基线（`0.1.0.dev4`）。** 已提供 [StreamQueue](infragym/components/stream.py) 和 [SlotCache](infragym/components/cache.py)。[Strata](experiments/strata) 拆分主机、拷贝与计算流，均值粗模型总耗时相对误差 `1.56%`，但遗漏了实测重叠。[Qwen4](experiments/qwen) 核对了两组共 22 条请求的分块和命中量，冷路径长请求排序正确，恢复路径的模式差异尚未拆开。详见 [M3 首轮离线实验](docs/M3_BASELINES.md)。
 - **第二轮局部细化验证（`0.1.0.dev5`）。** 提供初版目录、双阶段模板与同边界单节点 `refine` 接口。Strata 仅展开预取提交后同层计算，`v2` 重叠相对误差从 `100%` 降至 `1.67%`（绝对残差 `0.0195 ms/token`，内部仍含同层高估 `+0.078 ms` 与跨层遗漏 `-0.097 ms` 的抵消），详见 [Strata 第二轮报告](docs/M3_STRATA_OVERLAP.md)。交叉验收确认内核已支持跨节点多卡 `EP` 耦合求解，据此冻结 Strata 剩余 `0.097 ms` 跨层残差的继续深挖，优先推进多尺度组件库、工作区架构与跨尺度建模验证。
-- **工作区架构与跨节点结构验证（`0.1.0.dev6`）。** 确立 `Python Workspace + @subsystem + 编译式装配` 模式，移除内置 `moe_ep_cluster()`，新增[工作区指南](docs/WORKSPACE.md)、[独立算子流](examples/operator_stream.py)与[多卡 MoE 工作区](examples/moe_ep.py)（5 组合成情景验证均衡/热点 Top-2、机内与跨节点耦合带宽、分阶段屏障、突发并发、在途网卡降速与单 rank 主机线程局部展开）。仓库外隔离 wheel 测试（全量 `432` 项测试通过）验证了零改动运行库即可将两节点四卡 Top-2 改为三节点六卡 Top-1，CLI 统一重放与 `global`/`by_scope` 作用域分析已上线。连续组批、分层 KV/专家缓存、Attention、AllReduce、PD 工作区、两条单卡线完整回接及真实多机验证仍待推进。
+- **工作区架构与跨节点结构验证（`0.1.0.dev6`，提交 `3d8d1da`）。** 确立 `Python Workspace + @subsystem + 编译式装配` 模式，移除内置 `moe_ep_cluster()`，新增[工作区指南](docs/WORKSPACE.md)、[独立算子流](examples/operator_stream.py)与[多卡 MoE 工作区](examples/moe_ep.py)，仓库外隔离 wheel 测试（`432` 项测试）验证了零改动运行库即可调整节点/卡数与路由。
+- **P1 推理积木补齐与 P2 可视化 L1 导出（提交 `99c80e9`、`0e5d63c`）。** 对照 vLLM V1、SGLang（HiCache / TBO / PD）、LMCache、DeepEP、Mooncake/NIXL、Vidur、NVIDIA AIConfigurator 与 `nccl-tests` 的真实机制和反例，补齐 10 个核心标准组件（目录增至 `28` 个）及 [continuous_batching.py](examples/continuous_batching.py)、[tiered_kv_cache.py](examples/tiered_kv_cache.py)、[moe_tbo.py](examples/moe_tbo.py)、[pd_disagg.py](examples/pd_disagg.py) 四个独立工作区示例；在 `Workspace.compile()` 保留 `metadata.hierarchy` 并落地 Perfetto Trace JSON、可折叠 Mermaid/DOT 拓扑与纯 SVG 泳道导出及 CLI 参数。全量测试达到 **`456` 项通过**（含 Heap/SimPy 一致性、C9 轨迹非干扰与包边界检查）。当前剩余 M3 收口项为 `M3.2` 两条 RTX 5090 D 单卡真实研究线回接及新 wheel 仓库外验收。
 
 ### M4 · Agent 能补齐缺失的机制
 
