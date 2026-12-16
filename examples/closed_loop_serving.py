@@ -6,13 +6,20 @@ from pathlib import Path
 from infragym.library import GPU, Workspace, gpu, replay
 from infragym.library.blocks import (
     attention_op,
+    cached_serving_batcher,
     closed_loop_source,
     open_workload,
+    prefix_cache,
     serving_batcher,
 )
 
 
-def build(*, with_burst: bool = True, max_context_tokens: int = 256):
+def build(
+    *,
+    with_burst: bool = True,
+    max_context_tokens: int = 256,
+    with_cache_and_spec: bool = False,
+):
     w = Workspace(stages=["think", "launch", "attention"])
     card = w.add("gpu0", gpu(GPU(sm=1000, hbm=2000)))
     kv = w.pool("kv_pool", "page", 128)
@@ -28,18 +35,38 @@ def build(*, with_burst: bool = True, max_context_tokens: int = 256):
         ),
         scope="agent_clients",
     )
-    sched = w.add(
-        "scheduler",
-        serving_batcher(
-            kv,
-            max_num_batched_tokens=64,
-            max_num_seqs=16,
-            page_size=16,
-            chunked_prefill=True,
-            policy="decode_first",
-        ),
-        scope="gpu0",
-    )
+    if with_cache_and_spec:
+        radix = w.add("radix", prefix_cache(kv), scope="gpu0")
+        sched = w.add(
+            "scheduler",
+            cached_serving_batcher(
+                kv,
+                max_num_batched_tokens=64,
+                max_num_seqs=16,
+                page_size=16,
+                chunked_prefill=True,
+                policy="fcfs",
+                spec_draft_tokens=3,
+                spec_accept_weights=[10, 29, 31, 30],
+                seed=7,
+            ),
+            scope="gpu0",
+        )
+        w.connect(sched["cache_req"], radix["request"])
+        w.connect(radix["result"], sched["cache_res"])
+    else:
+        sched = w.add(
+            "scheduler",
+            serving_batcher(
+                kv,
+                max_num_batched_tokens=64,
+                max_num_seqs=16,
+                page_size=16,
+                chunked_prefill=True,
+                policy="decode_first",
+            ),
+            scope="gpu0",
+        )
     op = w.add(
         "op",
         attention_op(
@@ -86,21 +113,30 @@ def build(*, with_burst: bool = True, max_context_tokens: int = 256):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", choices=("calm", "mixed_burst"))
+    parser.add_argument("--case", choices=("calm", "mixed_burst", "cached_spec"))
     parser.add_argument("--save-model", type=Path)
     args = parser.parse_args()
-    cases = (args.case,) if args.case else ("calm", "mixed_burst")
+    cases = (args.case,) if args.case else ("calm", "mixed_burst", "cached_spec")
     for name in cases:
-        model = build(with_burst=(name == "mixed_burst"))
+        model = build(
+            with_burst=(name != "calm"),
+            with_cache_and_spec=(name == "cached_spec"),
+        )
         if args.save_model and len(cases) == 1:
             model.save(args.save_model)
         out = replay(model)
         ag = out["actor_reports"]["agents"]
+        sched = out["actor_reports"]["scheduler"]
+        extra = (
+            f" l1_hits={sched['cache_l1_hits']} avg_accept={float(sched['avg_accept_length']):.2f}"
+            if name == "cached_spec"
+            else ""
+        )
         print(
             f"{name:12s} end_ns={float(out['simulation_end_ns']):8.1f} "
             f"sessions={ag['sessions_total']} "
             f"session_timeout_rate={float(ag['session_timeout_rate']) * 100:5.1f}% "
-            f"turn_timeout_rate={float(ag['turn_timeout_rate']) * 100:5.1f}%"
+            f"turn_timeout_rate={float(ag['turn_timeout_rate']) * 100:5.1f}%{extra}"
         )
 
 

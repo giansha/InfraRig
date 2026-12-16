@@ -19,8 +19,10 @@ from infragym.core.capacity import (
 from infragym.core.events import Emit, Finished, Fixed, Message, Publish, Start
 from infragym.core.rates import Flow
 
-_ACTIONS = frozenset({"get", "put", "probe", "pin", "unpin"})
-_OUTCOMES = frozenset({"l1_hit", "l2_hit", "l2_restore", "populated", "miss", "pinned", "unpinned"})
+_ACTIONS = frozenset({"get", "put", "probe", "pin", "unpin", "evict"})
+_OUTCOMES = frozenset(
+    {"l1_hit", "l2_hit", "l2_restore", "populated", "miss", "pinned", "unpinned", "evicted"}
+)
 
 
 def _id_str(value) -> bool:
@@ -148,6 +150,7 @@ class _CacheState:
     l1_dirty: frozenset[str] = frozenset()
     writing_back: frozenset[str] = frozenset()
     restoring: frozenset[str] = frozenset()
+    putting: frozenset[str] = frozenset()
     pins: dict[str, tuple[str, int]] = field(default_factory=dict)  # op_id -> (key, read_lease)
     pin_by_key: dict[str, tuple[str, ...]] = field(default_factory=dict)  # key -> (pin_op_id, ...)
     pending_acquires: dict[tuple[str, int], _PendingOp] = field(default_factory=dict)
@@ -160,6 +163,7 @@ class _CacheState:
     l2_restores: int = 0
     misses: int = 0
     puts: int = 0
+    put_skipped: int = 0
     l1_evictions: int = 0
     l2_evictions: int = 0
     writebacks: int = 0
@@ -379,7 +383,28 @@ def tiered_cache(ctx: Binding):
             ]
             return state, effects
 
+        if action == "evict":
+            base_free = view.pool(l1_pool).free
+            target = base_free + units
+            state, evict_eff, after_free, wb_started = _free_l1_for(
+                state,
+                target,
+                "",
+                view,
+                extra_free=extra_l1_free,
+                released_reads=released_reads,
+            )
+            freed = max(0, after_free - base_free)
+            if freed == 0 and wb_started:
+                return replace(state, blocked=(*state.blocked, payload)), evict_eff
+            return state, [
+                *evict_eff,
+                Emit("result", (op_id, key, "evicted", freed, 0, None, 0)),
+            ]
+
         if action == "get":
+            if key in state.putting:
+                return replace(state, blocked=(*state.blocked, payload)), []
             hit1 = state.l1.lookup(key, view)
             if hit1 is not None:
                 state = replace(state, l1_lru=_touch(state.l1_lru, key), l1_hits=state.l1_hits + 1)
@@ -411,6 +436,12 @@ def tiered_cache(ctx: Binding):
                     and not state.pins
                     and not state.active_transfers
                 ):
+                    l1_owned = sum(e.units for _, e in state.l1.entries)
+                    if view.pool(l1_pool).capacity - free > l1_owned:
+                        return replace(state, misses=state.misses + 1), [
+                            *evict_eff,
+                            Emit("result", (op_id, key, "miss", units, 0, None, 0)),
+                        ]
                     raise RuntimeError(f"{actor}: cannot free L1 space for {key!r}")
                 return replace(state, blocked=(*state.blocked, payload)), evict_eff
             state, attempt = _next_attempt(state, "restore")
@@ -431,14 +462,44 @@ def tiered_cache(ctx: Binding):
             ]
 
         if action == "put":
+            if key in state.restoring or key in state.writing_back or key in state.putting:
+                return replace(state, blocked=(*state.blocked, payload)), []
+            replace_eff: list = []
+            reclaimed = 0
             hit1 = state.l1.lookup(key, view)
             if hit1 is not None:
-                state = replace(state, l1_lru=_touch(state.l1_lru, key))
-                return state, [
-                    Emit("result", (op_id, key, "l1_hit", hit1.units, 0, hit1.ref, hit1.version))
-                ]
-            if key in state.restoring or key in state.writing_back:
-                return replace(state, blocked=(*state.blocked, payload)), []
+                if units <= hit1.units:
+                    state = replace(state, l1_lru=_touch(state.l1_lru, key))
+                    return state, [
+                        Emit(
+                            "result", (op_id, key, "l1_hit", hit1.units, 0, hit1.ref, hit1.version)
+                        )
+                    ]
+                obj = view.object(hit1.ref)
+                rel = released_reads or {}
+                eff_readers = (obj.reader_count - rel.get(hit1.ref, 0)) if obj else 0
+                if obj is None or obj.retiring or obj.has_writer or eff_readers > 0:
+                    state = replace(state, l1_lru=_touch(state.l1_lru, key))
+                    return state, [
+                        Emit(
+                            "result", (op_id, key, "l1_hit", hit1.units, 0, hit1.ref, hit1.version)
+                        )
+                    ]
+                if units > view.pool(l1_pool).capacity:
+                    return replace(state, put_skipped=state.put_skipped + 1), [
+                        Emit(
+                            "result", (op_id, key, "l1_hit", hit1.units, 0, hit1.ref, hit1.version)
+                        )
+                    ]
+                remaining = tuple(pair for pair in state.l1.entries if pair[0] != key)
+                state = replace(
+                    state,
+                    l1=SlotCache(remaining),
+                    l1_lru=_drop_lru(state.l1_lru, key),
+                    l1_dirty=state.l1_dirty - {key},
+                )
+                replace_eff.append(Retire(hit1.ref))
+                reclaimed = hit1.units
             if units > view.pool(l1_pool).capacity:
                 raise RuntimeError(f"{actor}: put units exceed l1_pool capacity")
             state, evict_eff, free, wb_started = _free_l1_for(
@@ -446,7 +507,7 @@ def tiered_cache(ctx: Binding):
                 units,
                 key,
                 view,
-                extra_free=extra_l1_free,
+                extra_free=extra_l1_free + reclaimed,
                 released_reads=released_reads,
             )
             if free < units:
@@ -456,13 +517,21 @@ def tiered_cache(ctx: Binding):
                     and not state.pins
                     and not state.active_transfers
                 ):
+                    l1_owned = sum(e.units for _, e in state.l1.entries)
+                    if view.pool(l1_pool).capacity - free > l1_owned:
+                        return replace(state, put_skipped=state.put_skipped + 1), [
+                            *replace_eff,
+                            *evict_eff,
+                            Emit("result", (op_id, key, "miss", 0, 0, None, 0)),
+                        ]
                     raise RuntimeError(f"{actor}: cannot free L1 space for {key!r}")
-                return replace(state, blocked=(*state.blocked, payload)), evict_eff
+                return replace(state, blocked=(*state.blocked, payload)), [*replace_eff, *evict_eff]
             state, attempt = _next_attempt(state, "put")
             pending = dict(state.pending_acquires)
             pending[attempt] = _PendingOp("put_l1", op_id, key, units, size_bytes)
-            state = replace(state, pending_acquires=pending)
+            state = replace(state, putting=state.putting | {key}, pending_acquires=pending)
             return state, [
+                *replace_eff,
                 *evict_eff,
                 Acquire(attempt, (Allocate(l1_pool, units),), mode="ATOMIC", on_busy="REJECT"),
             ]
@@ -630,6 +699,7 @@ def tiered_cache(ctx: Binding):
                     l1_lru=_touch(cur.l1_lru, req.key),
                     meta=meta,
                     l1_dirty=l1_dirty,
+                    putting=cur.putting - {req.key},
                     next_version=ver + 1,
                     puts=cur.puts + 1,
                 )
@@ -638,7 +708,26 @@ def tiered_cache(ctx: Binding):
                     Release(l1_write),
                     Emit("result", (req.op_id, req.key, "populated", req.units, 0, l1_ref, ver)),
                 ]
-                if write_policy == "write_through" and cur.l2._find(req.key) is None:
+                other_blocked = []
+                for payload in cur.blocked:
+                    if payload[2] == req.key and payload[1] == "get":
+                        cur = replace(cur, l1_hits=cur.l1_hits + 1)
+                        effects.append(
+                            Emit(
+                                "result",
+                                (payload[0], req.key, "l1_hit", req.units, 0, l1_ref, ver),
+                            )
+                        )
+                    else:
+                        other_blocked.append(payload)
+                cur = replace(cur, blocked=tuple(other_blocked))
+                old_l2 = cur.l2._find(req.key)
+                if write_policy == "write_through" and (old_l2 is None or old_l2.units < req.units):
+                    if old_l2 is not None:
+                        nxt_l2, retire_l2 = cur.l2.evict(req.key, view)
+                        if retire_l2 is not None:
+                            cur = replace(cur, l2=nxt_l2, l2_lru=_drop_lru(cur.l2_lru, req.key))
+                            effects.append(retire_l2)
                     cur, l2_eff, _ = _evict_l2_for(cur, req.units, req.key, view)
                     effects.extend(l2_eff)
                     cur, wt_attempt = _next_attempt(cur, "wt")
@@ -713,8 +802,12 @@ def tiered_cache(ctx: Binding):
                 return cur, tuple(eff)
 
             if req.kind == "put_l1":
+                cur = replace(cur, putting=cur.putting - {req.key})
                 raw = (req.op_id, "put", req.key, req.units, req.size_bytes)
                 cur, eff = _handle_op(cur, raw, view)
+                if req.key not in cur.putting:
+                    cur, more = _retry_blocked(cur, view)
+                    eff.extend(more)
                 return cur, tuple(eff)
 
             if req.kind in ("wt_l2", "wb_l2"):
@@ -882,6 +975,7 @@ def cache_report(state: _CacheState | None, params: dict) -> dict:
             "l2_restores": 0,
             "misses": 0,
             "puts": 0,
+            "put_skipped": 0,
             "l1_evictions": 0,
             "l2_evictions": 0,
             "writebacks": 0,
@@ -897,6 +991,7 @@ def cache_report(state: _CacheState | None, params: dict) -> dict:
         or state.blocked
         or state.writing_back
         or state.restoring
+        or state.putting
     ):
         raise RuntimeError("tiered cache did not drain")
     if state.pins:
@@ -907,6 +1002,7 @@ def cache_report(state: _CacheState | None, params: dict) -> dict:
         "l2_restores": state.l2_restores,
         "misses": state.misses,
         "puts": state.puts,
+        "put_skipped": state.put_skipped,
         "l1_evictions": state.l1_evictions,
         "l2_evictions": state.l2_evictions,
         "writebacks": state.writebacks,
@@ -915,4 +1011,350 @@ def cache_report(state: _CacheState | None, params: dict) -> dict:
         "written_back_bytes": state.written_back_bytes,
         "l1_keys": list(state.l1_lru),
         "l2_keys": list(state.l2_lru),
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class _PrefixState:
+    l1: SlotCache = field(default_factory=SlotCache)
+    l1_lru: tuple[str, ...] = ()
+    putting: frozenset[str] = frozenset()
+    pins: dict[str, tuple[str, int]] = field(default_factory=dict)
+    pin_by_key: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    pending_acquires: dict[tuple[str, int], _PendingOp] = field(default_factory=dict)
+    blocked: tuple[tuple, ...] = ()
+    attempts: int = 0
+    next_version: int = 1
+    l1_hits: int = 0
+    misses: int = 0
+    puts: int = 0
+    put_skipped: int = 0
+    l1_evictions: int = 0
+
+
+def prefix_cache(ctx: Binding):
+    """Single-tier GPU L1 prefix cache (RadixCache) using cache_op@1 / cache_slice@1."""
+    if ctx.params:
+        raise ValueError("prefix_cache has no parameters")
+
+    l1_pool = ctx.resources["l1_pool"]
+    actor = ctx.actor
+
+    def _next_attempt(state: _PrefixState, tag: str) -> tuple[_PrefixState, tuple[str, int]]:
+        num = state.attempts + 1
+        return replace(state, attempts=num), (f"{actor}:{tag}", num)
+
+    def _free_l1_for(
+        state: _PrefixState,
+        units: int,
+        exclude: str,
+        view,
+        *,
+        extra_free: int = 0,
+        released_reads: dict[ObjectRef, int] | None = None,
+    ):
+        effects = []
+        free = view.pool(l1_pool).free + extra_free
+        rel = released_reads or {}
+        l1 = state.l1
+        l1_lru = state.l1_lru
+        evicted = state.l1_evictions
+        for victim in tuple(l1_lru):
+            if free >= units:
+                break
+            if victim == exclude:
+                continue
+            entry = l1._find(victim)
+            if entry is None:
+                l1_lru = _drop_lru(l1_lru, victim)
+                continue
+            obj = view.object(entry.ref)
+            if obj is None or obj.retiring or obj.has_writer:
+                continue
+            if obj.reader_count - rel.get(entry.ref, 0) > 0:
+                continue
+            if rel.get(entry.ref, 0) == 0:
+                nxt_l1, retire = l1.evict(victim, view)
+            else:
+                remaining = tuple(pair for pair in l1.entries if pair[0] != victim)
+                nxt_l1, retire = SlotCache(remaining), Retire(entry.ref)
+            if retire is not None:
+                l1 = nxt_l1
+                l1_lru = _drop_lru(l1_lru, victim)
+                effects.append(retire)
+                free += entry.units
+                evicted += 1
+        return replace(state, l1=l1, l1_lru=l1_lru, l1_evictions=evicted), effects, free
+
+    def _handle_op(
+        state: _PrefixState,
+        payload: tuple,
+        view,
+        *,
+        extra_l1_free: int = 0,
+        released_reads: dict[ObjectRef, int] | None = None,
+    ):
+        op_id, action, key, units, size_bytes = payload
+
+        if action == "probe":
+            hit1 = state.l1.lookup(key, view)
+            if hit1 is not None:
+                return replace(state, l1_hits=state.l1_hits + 1), [
+                    Emit("result", (op_id, key, "l1_hit", hit1.units, 0, hit1.ref, hit1.version))
+                ]
+            return replace(state, misses=state.misses + 1), [
+                Emit("result", (op_id, key, "miss", units, 0, None, 0))
+            ]
+
+        if action == "pin":
+            hit1 = state.l1.lookup(key, view)
+            if hit1 is None:
+                return replace(state, misses=state.misses + 1), [
+                    Emit("result", (op_id, key, "miss", units, 0, None, 0))
+                ]
+            state, attempt = _next_attempt(state, "pin")
+            pending = {
+                **state.pending_acquires,
+                attempt: _PendingOp("pin_l1", op_id, key, hit1.units, 0, l1_ref=hit1.ref),
+            }
+            state = replace(state, l1_lru=_touch(state.l1_lru, key), pending_acquires=pending)
+            return state, [Acquire(attempt, (Borrow(hit1.ref, "READ"),), mode="ATOMIC")]
+
+        if action == "unpin":
+            key_pins = state.pin_by_key.get(key, ())
+            if not key_pins:
+                raise ValueError(f"no active pin on key {key!r} for {actor}")
+            pin_op = key_pins[0]
+            pins = dict(state.pins)
+            _, lease = pins.pop(pin_op)
+            pin_by_key = dict(state.pin_by_key)
+            if len(key_pins) == 1:
+                del pin_by_key[key]
+            else:
+                pin_by_key[key] = key_pins[1:]
+            state = replace(state, pins=pins, pin_by_key=pin_by_key)
+            return state, [
+                Release(lease),
+                Emit("result", (op_id, key, "unpinned", 0, 0, None, 0)),
+            ]
+
+        if action == "evict":
+            before_free = view.pool(l1_pool).free + extra_l1_free
+            state, evict_eff, after_free = _free_l1_for(
+                state,
+                before_free + units,
+                "",
+                view,
+                extra_free=extra_l1_free,
+                released_reads=released_reads,
+            )
+            freed = max(0, after_free - before_free)
+            return state, [
+                *evict_eff,
+                Emit("result", (op_id, key, "evicted", freed, 0, None, 0)),
+            ]
+
+        if action == "get":
+            if key in state.putting:
+                return replace(state, blocked=(*state.blocked, payload)), []
+            hit1 = state.l1.lookup(key, view)
+            if hit1 is not None:
+                state = replace(state, l1_lru=_touch(state.l1_lru, key), l1_hits=state.l1_hits + 1)
+                return state, [
+                    Emit("result", (op_id, key, "l1_hit", hit1.units, 0, hit1.ref, hit1.version))
+                ]
+            return replace(state, misses=state.misses + 1), [
+                Emit("result", (op_id, key, "miss", units, 0, None, 0))
+            ]
+
+        if action == "put":
+            if key in state.putting:
+                return replace(state, blocked=(*state.blocked, payload)), []
+            replace_eff: list = []
+            reclaimed = 0
+            hit1 = state.l1.lookup(key, view)
+            if hit1 is not None:
+                if units <= hit1.units:
+                    state = replace(state, l1_lru=_touch(state.l1_lru, key))
+                    return state, [
+                        Emit(
+                            "result", (op_id, key, "l1_hit", hit1.units, 0, hit1.ref, hit1.version)
+                        )
+                    ]
+                obj = view.object(hit1.ref)
+                rel = released_reads or {}
+                eff_readers = (obj.reader_count - rel.get(hit1.ref, 0)) if obj else 0
+                if (
+                    obj is None
+                    or obj.retiring
+                    or obj.has_writer
+                    or eff_readers > 0
+                    or units > view.pool(l1_pool).capacity
+                ):
+                    state = replace(state, l1_lru=_touch(state.l1_lru, key))
+                    return state, [
+                        Emit(
+                            "result", (op_id, key, "l1_hit", hit1.units, 0, hit1.ref, hit1.version)
+                        )
+                    ]
+                remaining = tuple(pair for pair in state.l1.entries if pair[0] != key)
+                state = replace(
+                    state,
+                    l1=SlotCache(remaining),
+                    l1_lru=_drop_lru(state.l1_lru, key),
+                )
+                replace_eff.append(Retire(hit1.ref))
+                reclaimed = hit1.units
+            if units > view.pool(l1_pool).capacity:
+                return replace(state, put_skipped=state.put_skipped + 1), [
+                    *replace_eff,
+                    Emit("result", (op_id, key, "miss", 0, 0, None, 0)),
+                ]
+            state, evict_eff, free = _free_l1_for(
+                state,
+                units,
+                key,
+                view,
+                extra_free=extra_l1_free + reclaimed,
+                released_reads=released_reads,
+            )
+            if free < units:
+                return replace(state, put_skipped=state.put_skipped + 1), [
+                    *replace_eff,
+                    *evict_eff,
+                    Emit("result", (op_id, key, "miss", 0, 0, None, 0)),
+                ]
+            state, attempt = _next_attempt(state, "put")
+            pending = {
+                **state.pending_acquires,
+                attempt: _PendingOp("put_l1", op_id, key, units, size_bytes),
+            }
+            state = replace(state, putting=state.putting | {key}, pending_acquires=pending)
+            return state, [
+                *replace_eff,
+                *evict_eff,
+                Acquire(attempt, (Allocate(l1_pool, units),), mode="ATOMIC", on_busy="REJECT"),
+            ]
+
+        raise ValueError(f"unsupported cache action {action!r}")
+
+    def react(state: _PrefixState | None, event, view):
+        cur = state or _PrefixState()
+
+        if isinstance(event, Message) and event.port == "request":
+            cur, effects = _handle_op(cur, event.payload, view)
+            return cur, tuple(effects)
+
+        if isinstance(event, Granted):
+            pending = dict(cur.pending_acquires)
+            req = pending.pop(event.attempt, None)
+            if req is None:
+                raise RuntimeError(f"unexpected Granted {event!r} for {actor}")
+            cur = replace(cur, pending_acquires=pending)
+
+            if req.kind == "pin_l1":
+                (read_lease,) = event.leases
+                pins = {**cur.pins, req.op_id: (req.key, read_lease)}
+                pin_by_key = dict(cur.pin_by_key)
+                pin_by_key[req.key] = (*pin_by_key.get(req.key, ()), req.op_id)
+                entry = cur.l1._find(req.key)
+                assert entry is not None
+                cur = replace(cur, pins=pins, pin_by_key=pin_by_key)
+                return cur, (
+                    Emit(
+                        "result",
+                        (req.op_id, req.key, "pinned", entry.units, 0, entry.ref, entry.version),
+                    ),
+                )
+
+            if req.kind == "put_l1":
+                (l1_ref,) = event.allocations
+                (l1_write,) = event.leases
+                ver = cur.next_version
+                l1 = cur.l1.install(req.key, l1_ref, ver, req.units)
+                cur = replace(
+                    cur,
+                    l1=l1,
+                    l1_lru=_touch(cur.l1_lru, req.key),
+                    putting=cur.putting - {req.key},
+                    next_version=ver + 1,
+                    puts=cur.puts + 1,
+                )
+                effects = [
+                    Publish(l1_ref, ver, (actor,)),
+                    Release(l1_write),
+                    Emit("result", (req.op_id, req.key, "populated", req.units, 0, l1_ref, ver)),
+                ]
+                other_blocked = []
+                for payload in cur.blocked:
+                    if payload[2] == req.key and payload[1] == "get":
+                        cur = replace(cur, l1_hits=cur.l1_hits + 1)
+                        effects.append(
+                            Emit(
+                                "result",
+                                (payload[0], req.key, "l1_hit", req.units, 0, l1_ref, ver),
+                            )
+                        )
+                    else:
+                        other_blocked.append(payload)
+                cur = replace(cur, blocked=tuple(other_blocked))
+                return cur, tuple(effects)
+
+            raise RuntimeError(f"unknown pending op {req.kind!r}")
+
+        if isinstance(event, Denied):
+            pending = dict(cur.pending_acquires)
+            req = pending.pop(event.attempt, None)
+            if req is None:
+                raise RuntimeError(f"unexpected Denied {event!r} for {actor}")
+            cur = replace(cur, pending_acquires=pending)
+            if req.kind == "put_l1":
+                cur = replace(
+                    cur,
+                    putting=cur.putting - {req.key},
+                    put_skipped=cur.put_skipped + 1,
+                )
+                effects = [Emit("result", (req.op_id, req.key, "miss", 0, 0, None, 0))]
+                other_blocked = []
+                for payload in cur.blocked:
+                    if payload[2] == req.key and payload[1] == "get":
+                        cur = replace(cur, misses=cur.misses + 1)
+                        effects.append(
+                            Emit("result", (payload[0], req.key, "miss", payload[3], 0, None, 0))
+                        )
+                    else:
+                        other_blocked.append(payload)
+                cur = replace(cur, blocked=tuple(other_blocked))
+                return cur, tuple(effects)
+            if req.kind == "pin_l1":
+                cur = replace(cur, misses=cur.misses + 1)
+                return cur, (Emit("result", (req.op_id, req.key, "miss", 0, 0, None, 0)),)
+            raise RuntimeError(f"{actor}: denied {req.kind!r} ({event.reason})")
+
+        raise RuntimeError(f"unexpected event {event!r} for {actor}")
+
+    return react
+
+
+def prefix_cache_report(state: _PrefixState | None, params: dict) -> dict:
+    if state is None:
+        return {
+            "l1_hits": 0,
+            "misses": 0,
+            "puts": 0,
+            "put_skipped": 0,
+            "l1_evictions": 0,
+            "l1_keys": [],
+        }
+    if state.pending_acquires or state.blocked or state.putting:
+        raise RuntimeError("prefix cache did not drain")
+    if state.pins:
+        raise RuntimeError(f"unreleased cache pins: {sorted(state.pins)}")
+    return {
+        "l1_hits": state.l1_hits,
+        "misses": state.misses,
+        "puts": state.puts,
+        "put_skipped": state.put_skipped,
+        "l1_evictions": state.l1_evictions,
+        "l1_keys": list(state.l1_lru),
     }

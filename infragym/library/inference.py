@@ -161,6 +161,21 @@ def inference_cards():
         {"kv_pool": ("pool", "page")},
         finish=batching.batcher_report,
     )
+    cached_sched = ComponentType(
+        batching.cached_serving_batcher,
+        {
+            "arrive": replace(_INTERNAL_REQUEST, fanin=True),
+            "step_done": _STEP_DONE,
+            "cache_res": _CACHE_SLICE,
+        },
+        {
+            "dispatch": _BATCH,
+            "completed": replace(_REQUEST_DONE, fanout=True),
+            "cache_req": _CACHE_OP,
+        },
+        {"kv_pool": ("pool", "page")},
+        finish=batching.batcher_report,
+    )
     req_src = ComponentType(
         workloads.request_source,
         {"arrive": _REQUEST, "done": _REQUEST_DONE},
@@ -198,6 +213,14 @@ def inference_cards():
         {"arrive": replace(_CACHE_OP, external=True), "result": _CACHE_SLICE},
         {"request": _CACHE_OP},
         finish=tiered_cache.driver_report,
+    )
+    p_cache = ComponentType(
+        tiered_cache.prefix_cache,
+        {"request": _CACHE_OP},
+        {"result": _CACHE_SLICE},
+        {"l1_pool": ("pool", "page")},
+        ("cache",),
+        finish=tiered_cache.prefix_cache_report,
     )
     t_cache = ComponentType(
         tiered_cache.tiered_cache,
@@ -252,6 +275,58 @@ def inference_cards():
         ("transfer",),
     )
     endpoints = ("src", "dst", "phase")
+    endpoint_specs = {
+        "src": "int>=0: source rank index in the collective topology.",
+        "dst": "int>=0: destination rank index in the collective topology.",
+        "phase": "nonempty str (e.g. 'dispatch' or 'combine'): collective phase label.",
+    }
+    expert_specs = {
+        "rank": "int>=0: local GPU rank handled by this stage.",
+        "flops_per_token": "int>=1 FLOP: compute work per routed token.",
+        "weight_bytes": "int>=1 B: expert weight read size charged once per active expert.",
+        "streams": "int>=1 (default 1): concurrent FIFO device streams.",
+    }
+    batcher_specs = {
+        "max_num_batched_tokens": "int>=1: unified per-step prefill+decode token budget.",
+        "max_num_seqs": "int>=1: maximum concurrently running sequences.",
+        "page_size": "int>=1 (default 16): KV cache tokens per kernel pool page.",
+        "chunked_prefill": "bool (default True): split long prompts across step budgets.",
+        "policy": (
+            "'decode_first' (default) | 'prefill_first' | 'fcfs': step scheduling priority "
+            "(fcfs advances running requests in arrival order before admitting waiting)."
+        ),
+        "preemption": "'recompute' (default): evict newest running sequence when kv_pool is full.",
+        "spec_draft_tokens": (
+            "int>=0 (default 0): speculative draft tokens per decode step; when k>=1, each decode "
+            "request submits up to k+1 verification tokens into batch.decode."
+        ),
+        "spec_accept_weights": (
+            "list[int>=0] (default []): length spec_draft_tokens+1 weight table for accepting "
+            "1..k+1 tokens per decode step (empty uses uniform weights when k>=1)."
+        ),
+        "seed": "int>=0 (default 0): deterministic RNG seed for speculative acceptance length.",
+    }
+    batcher_needs = (
+        "max_num_batched_tokens",
+        "max_num_seqs",
+        "page_size",
+        "chunked_prefill",
+        "policy",
+        "preemption",
+        "spec_draft_tokens",
+        "spec_accept_weights",
+        "seed",
+    )
+    allreduce_specs = {
+        "ranks": "int>=2: participating worker count.",
+        "algo": "'ring' (default, 2*(N-1)/N) | 'tree' (2) | 'flat' (N-1).",
+        "alpha_ns": "int>=0 (default 0): fixed startup latency per collective op in ns.",
+        "bw_curve": (
+            "list[[bytes>=0, rate_B_per_ns>=1]] (default []): optional piecewise-linear "
+            "bus-bandwidth cap by message size; empty uses full link capacity."
+        ),
+        "stage": "nonempty str (default 'all_reduce'): span stage label.",
+    }
     return {
         "operator_source@1": Card(
             source,
@@ -265,6 +340,7 @@ def inference_cards():
             ("grouped_experts",),
             "Charge weights once per active expert per batch.",
             _PARAMS[:-1],
+            param_specs={k: expert_specs[k] for k in _PARAMS[:-1]},
         ),
         "topk_router@1": Card(
             routing_type,
@@ -272,6 +348,12 @@ def inference_cards():
             ("distinct_topk", "score_routing", "placement"),
             "Token scores or deterministic cyclic routing. Zero routing time.",
             ("ranks", "placement", "top_k", "hot"),
+            param_specs={
+                "ranks": "int>=1: total number of EP ranks.",
+                "placement": "list[int] of expert_id -> owner rank index.",
+                "top_k": "int>=1: distinct experts selected per token.",
+                "hot": "list[int] (default []): optional expert IDs prioritized during cyclic routing.",
+            },
         ),
         "barrier@1": Card(
             barrier,
@@ -279,12 +361,26 @@ def inference_cards():
             ("fanin", "fanout", "full_barrier"),
             "All coordinates including empty paths must acknowledge each batch.",
             ("ranks", "phase"),
+            param_specs={
+                "ranks": "int>=1: number of ranks synchronizing at this barrier.",
+                "phase": "nonempty str: phase tag emitted after all ranks acknowledge.",
+            },
         ),
         "loopback@1": Card(
-            path(), "collective", ("local_bypass",), "Same rank, no communication.", endpoints
+            path(),
+            "collective",
+            ("local_bypass",),
+            "Same rank, no communication.",
+            endpoints,
+            param_specs=endpoint_specs,
         ),
         "p2p_link@1": Card(
-            path("link"), "collective", ("one_hop",), "One shared bandwidth budget.", endpoints
+            path("link"),
+            "collective",
+            ("one_hop",),
+            "One shared bandwidth budget.",
+            endpoints,
+            param_specs=endpoint_specs,
         ),
         "rdma_path@1": Card(
             path("tx", "fabric", "rx"),
@@ -292,6 +388,7 @@ def inference_cards():
             ("coupled_path",),
             "Concurrent sender, fabric and receiver demands. No packet queues.",
             endpoints,
+            param_specs=endpoint_specs,
         ),
         "rate_control@1": Card(control, "control", ("capacity_change",), "One controlled link."),
         "host_thread@1": Card(
@@ -300,6 +397,7 @@ def inference_cards():
             ("host_submit",),
             "One FIFO thread on a shared CPU. Fixed cycles per operator.",
             ("cycles",),
+            param_specs={"cycles": "int>=1: host CPU cycles consumed per submitted operator."},
         ),
         "roofline_op@1": Card(
             kernel,
@@ -307,6 +405,10 @@ def inference_cards():
             ("roofline", "fifo_streams"),
             "Coupled FLOP and bandwidth constraints for each operator.",
             ("streams", "stage"),
+            param_specs={
+                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
+                "stage": "nonempty str (default 'compute'): span stage label.",
+            },
         ),
         "expert_stage@1": Card(
             stage,
@@ -320,20 +422,22 @@ def inference_cards():
                 ("expert_work@1", "host_thread@1", "roofline_op@1"),
                 _host_expansion,
             ),
+            param_specs=expert_specs,
         ),
         "continuous_batcher@1": Card(
             batcher,
             "scheduler",
-            ("unified_token_budget", "decode_first", "chunked_prefill", "preemption_recompute"),
-            "Unified token-budget scheduler backed by a kernel KV page pool. Zero host CPU cost.",
             (
-                "max_num_batched_tokens",
-                "max_num_seqs",
-                "page_size",
+                "unified_token_budget",
+                "decode_first",
+                "fcfs",
                 "chunked_prefill",
-                "policy",
-                "preemption",
+                "preemption_recompute",
+                "speculative_decoding",
             ),
+            "Unified token-budget scheduler backed by a kernel KV page pool. Zero host CPU cost.",
+            batcher_needs,
+            param_specs=batcher_specs,
         ),
         "serving_batcher@1": Card(
             serving_sched,
@@ -341,20 +445,45 @@ def inference_cards():
             (
                 "unified_token_budget",
                 "decode_first",
+                "fcfs",
                 "chunked_prefill",
                 "preemption_recompute",
                 "composable_sources",
                 "completion_feedback",
+                "speculative_decoding",
             ),
             "Composable continuous batcher with fan-in request arrivals and fan-out completion receipts.",
+            batcher_needs,
+            param_specs=batcher_specs,
+        ),
+        "cached_serving_batcher@1": Card(
+            cached_sched,
+            "scheduler",
             (
-                "max_num_batched_tokens",
-                "max_num_seqs",
-                "page_size",
+                "unified_token_budget",
+                "decode_first",
+                "fcfs",
                 "chunked_prefill",
-                "policy",
-                "preemption",
+                "preemption_recompute",
+                "composable_sources",
+                "completion_feedback",
+                "prefix_cache_lookup",
+                "shared_kv_eviction",
+                "speculative_decoding",
             ),
+            (
+                "Composable continuous batcher wired to prefix_cache@1 or tiered_cache@1 via "
+                "cache_req/cache_res. Skips cached prefix tokens in prefill, pins matched blocks, "
+                "avoids double-charging shared kv_pool pages, and evicts idle cache blocks on pressure."
+            ),
+            (*batcher_needs, "cache_prefix_write"),
+            param_specs={
+                **batcher_specs,
+                "cache_prefix_write": (
+                    "'on_complete' (default) | 'none': whether to populate the prefix cache "
+                    "with full page-aligned prompt+generated context when a request completes."
+                ),
+            },
         ),
         "request_source@1": Card(
             req_src,
@@ -368,6 +497,24 @@ def inference_cards():
             ("open_loop", "constant_rate", "poisson_arrivals", "tidal_phases", "mixed_profiles"),
             "Deterministic open-loop workload generator (constant, poisson or multi-phase tidal/burst).",
             ("mode", "seed", "count", "interval_ns", "phases", "profiles", "prefix_pool"),
+            param_specs={
+                "mode": "'constant' (default) | 'poisson' | 'phases'.",
+                "seed": "int>=0 (default 0): deterministic RNG seed for arrivals and profile sampling.",
+                "count": "int>=0 (default 0): total requests in constant/poisson modes (ignored in phases).",
+                "interval_ns": "int>=1 (default 100): inter-arrival gap (constant) or mean gap (poisson) in ns.",
+                "phases": (
+                    "list[[start_ns>=0, interval_ns>=1, count>=1]] (default []): nondecreasing "
+                    "start_ns phase windows for mode='phases' (burst/tidal traffic)."
+                ),
+                "profiles": (
+                    "nonempty list[[weight>=1, prompt_tokens>=1, max_new_tokens>=1, "
+                    "kv_bytes_per_token>=1, slo_ns>=0]]: weighted request templates."
+                ),
+                "prefix_pool": (
+                    "list[str] (default []): optional prefix keys sampled uniformly per request; "
+                    "empty emits ''."
+                ),
+            },
         ),
         "closed_loop_source@1": Card(
             closed_src,
@@ -380,8 +527,28 @@ def inference_cards():
                 "jittered_think_spans",
                 "session_timeout_rate",
             ),
-            "Closed-loop multi-turn / agentic session generator with think spans and per-session SLO metrics.",
+            (
+                "Closed-loop multi-turn / agentic session generator with think spans and per-session "
+                "SLO metrics. External session@1 payload: "
+                "[session_id, turns>=1, base_prompt>=1, new_prompt_per_turn>=0, max_new_tokens>=1, "
+                "think_time_ns>=0, prefix_key, kv_bytes_per_token>=1, slo_ns>=0]."
+            ),
             ("accumulate_context", "max_context_tokens", "think_jitter_ns", "seed", "stage"),
+            param_specs={
+                "accumulate_context": (
+                    "bool (default True): if True, turn k prompt = prev_prompt + prev_generated + "
+                    "new_prompt_per_turn; if False, base_prompt + new_prompt_per_turn."
+                ),
+                "max_context_tokens": (
+                    "int>=0 (default 0): upper clamp for accumulated prompt_tokens (0 disables)."
+                ),
+                "think_jitter_ns": (
+                    "int>=0 (default 0): deterministic uniform jitter +-J ns around think_time_ns "
+                    "(clamped at 0), seeded by (seed, session_id, turn)."
+                ),
+                "seed": "int>=0 (default 0): RNG seed for think_jitter_ns.",
+                "stage": "nonempty str (default 'think'): span stage label for client think intervals.",
+            },
         ),
         "attention_op@1": Card(
             attention,
@@ -397,12 +564,29 @@ def inference_cards():
                 "streams",
                 "stage",
             ),
+            param_specs={
+                "flops_per_token": "int>=1 FLOP: dense/FFN FLOPs per prefill or decode token.",
+                "attention_flops_per_kv_token": (
+                    "int>=0 FLOP: attention FLOPs per (query_token * kv_token) interaction."
+                ),
+                "weight_bytes": "int>=1 B: model weights read once per step.",
+                "kv_bytes_per_token": "int>=1 B: KV bytes read/written per active KV token.",
+                "launch_overhead_ns": "int>=0 (default 0): fixed pre-compute launch span in ns.",
+                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
+                "stage": "nonempty str (default 'attention'): compute span stage label.",
+            },
         ),
         "curve_op@1": Card(
             curve,
             "serving_operator",
             ("empirical_curve", "piecewise_linear", "fifo_streams"),
-            "Piecewise-linear latency table mapped onto a shared SM flow for contention scaling.",
+            (
+                "Piecewise-linear additive latency table mapped onto a shared SM flow: "
+                "solo_ns = base_ns + interp(prefill_points, prefill) + "
+                "interp(decode_points, decode) + interp(kv_points, total_kv). "
+                "Empty table or x=0 contributes 0; 0<x<=x0 scales linearly from origin (or returns y0 "
+                "if x0==0); x>x_last extrapolates with the last segment slope."
+            ),
             (
                 "ref_sm_rate",
                 "base_ns",
@@ -412,12 +596,44 @@ def inference_cards():
                 "streams",
                 "stage",
             ),
+            param_specs={
+                "ref_sm_rate": "int>=1 FLOP/ns: reference SM rate scaling solo_ns into Flow work.",
+                "base_ns": "int>=0 (default 0): constant per-step baseline latency in ns.",
+                "prefill_points": (
+                    "list[[prefill_tokens>=0, ns>=0]] (default []): strictly increasing x, "
+                    "nondecreasing ns; x=0 contributes 0."
+                ),
+                "decode_points": (
+                    "list[[decode_tokens>=0, ns>=0]] (default []): strictly increasing x, "
+                    "nondecreasing ns; x=0 contributes 0."
+                ),
+                "kv_points": (
+                    "list[[total_kv_tokens>=0, ns>=0]] (default []): strictly increasing x, "
+                    "nondecreasing ns; x=0 contributes 0."
+                ),
+                "streams": "int>=1 (default 1): concurrent FIFO device streams.",
+                "stage": "nonempty str (default 'compute'): span stage label.",
+            },
         ),
         "cache_driver@1": Card(
             cache_drv,
             "workload",
             ("cache_arrivals",),
             "External workload driver and result collector for tiered_cache@1.",
+        ),
+        "prefix_cache@1": Card(
+            p_cache,
+            "cache",
+            (
+                "l1_prefix_cache",
+                "nonblocking_probe",
+                "lease_protected_eviction",
+                "on_demand_evict",
+            ),
+            (
+                "Single-tier GPU L1 prefix cache (RadixCache) sharing cache_op@1/cache_slice@1 "
+                "ports with tiered_cache@1 without requiring L2 pools or PCIe links."
+            ),
         ),
         "tiered_cache@1": Card(
             t_cache,
@@ -430,6 +646,11 @@ def inference_cards():
             ),
             "Two-tier SlotCache over kernel L1/L2 page pools with restore, write_through and write_back.",
             ("write_policy", "restore_overhead_ns", "evict_overhead_ns"),
+            param_specs={
+                "write_policy": "'write_back' (default) | 'write_through' | 'none'.",
+                "restore_overhead_ns": "int>=0 (default 0): fixed setup latency before L2->L1 restore.",
+                "evict_overhead_ns": "int>=0 (default 0): fixed setup latency before L1->L2 write-back.",
+            },
         ),
         "comm_driver@1": Card(
             comm_drv,
@@ -443,6 +664,7 @@ def inference_cards():
             ("all_reduce", "alpha_beta", "size_efficiency_curve"),
             "Collective AllReduce with ring/tree/flat factor, startup alpha and piecewise busbw curve.",
             ("ranks", "algo", "alpha_ns", "bw_curve", "stage"),
+            param_specs=allreduce_specs,
         ),
         "all_reduce_sm@1": Card(
             allreduce_sm,
@@ -450,6 +672,12 @@ def inference_cards():
             ("all_reduce", "alpha_beta", "size_efficiency_curve", "sm_contention"),
             "Collective AllReduce that also consumes GPU SM capacity while transmitting.",
             ("ranks", "algo", "alpha_ns", "bw_curve", "stage", "sm_flops_per_byte"),
+            param_specs={
+                **allreduce_specs,
+                "sm_flops_per_byte": (
+                    "int>=1 FLOP/B: SM demand coupled with every transferred byte during comm."
+                ),
+            },
         ),
         "rdma_sm_path@1": Card(
             rdma_sm,
@@ -457,6 +685,13 @@ def inference_cards():
             ("coupled_path", "alpha_beta", "sm_contention"),
             "Coupled RDMA path with optional startup alpha and GPU SM contention (e.g. DeepEP).",
             ("src", "dst", "phase", "alpha_ns", "sm_flops_per_byte"),
+            param_specs={
+                **endpoint_specs,
+                "alpha_ns": "int>=0 (default 0): fixed startup latency per transfer in ns.",
+                "sm_flops_per_byte": (
+                    "int>=0 (default 0) FLOP/B: SM demand coupled per byte (0 disables SM contention)."
+                ),
+            },
         ),
         "kv_transfer@1": Card(
             kv_xfer,
@@ -464,5 +699,10 @@ def inference_cards():
             ("coupled_path", "lease_backpressure", "pd_transfer"),
             "Coupled 3-hop RDMA KV transfer holding a kernel kv_pool lease until completion.",
             ("bytes_per_page", "alpha_ns", "stage"),
+            param_specs={
+                "bytes_per_page": "int>=1 B: bytes per kv_pool page held while transfer is in flight.",
+                "alpha_ns": "int>=0 (default 0): fixed startup latency per KV transfer in ns.",
+                "stage": "nonempty str (default 'kv_transfer'): span stage label.",
+            },
         ),
     }

@@ -112,6 +112,12 @@ def _cards():
             ("ordered_pairs",),
             "Serial pairs of [id, prepare_ns, bytes, compute_ns].",
             ("pairs",),
+            param_specs={
+                "pairs": (
+                    "nonempty list of [[id, prepare_ns, bytes, compute_ns], "
+                    "[id, prepare_ns, bytes, compute_ns]] pairs; durations accept int>=0 or 'p/q'."
+                ),
+            },
         ),
         "admission@1": Card(
             replace(base["admission@1"], finish=_admission_report),
@@ -119,6 +125,7 @@ def _cards():
             ("credit",),
             "Finite window.",
             ("window",),
+            param_specs={"window": "int>=1: maximum concurrent admitted jobs in flight."},
         ),
         "staging@1": Card(
             base["staging@1"],
@@ -138,6 +145,11 @@ def _cards():
             post,
             limit + "On transfer, move one compute suffix after preparation.",
             ("tail_ns",),
+            param_specs={
+                "tail_ns": (
+                    "int>=1 or exact 'p/q' ns: compute suffix launched after host preparation."
+                ),
+            },
         ),
         "submit_burst@1": Card(
             _window("segments_ns"),
@@ -145,6 +157,12 @@ def _cards():
             (*post, "launch_gaps"),
             limit + "On transfer, move a list of [gap, active] pairs after preparation.",
             ("segments_ns",),
+            param_specs={
+                "segments_ns": (
+                    "nonempty list of [gap_ns>=0, active_ns>0] segments launched after "
+                    "host preparation; entries accept int or exact 'p/q' ns."
+                ),
+            },
         ),
     }
 
@@ -168,6 +186,7 @@ def describe():
             family=card.family,
             provides=card.provides,
             needs=card.needs,
+            param_specs=dict(card.param_specs),
             assumptions=card.assumptions,
             requires=card.block.requires,
             costs=card.block.costs,

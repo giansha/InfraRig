@@ -66,6 +66,9 @@ def continuous_batcher(
     chunked_prefill=True,
     policy="decode_first",
     preemption="recompute",
+    spec_draft_tokens=0,
+    spec_accept_weights=(),
+    seed=0,
 ):
     return Block(
         "continuous_batcher@1",
@@ -76,6 +79,9 @@ def continuous_batcher(
             chunked_prefill=chunked_prefill,
             policy=policy,
             preemption=preemption,
+            spec_draft_tokens=spec_draft_tokens,
+            spec_accept_weights=list(spec_accept_weights),
+            seed=seed,
         ),
         {"kv_pool": kv_pool},
     )
@@ -90,6 +96,9 @@ def serving_batcher(
     chunked_prefill=True,
     policy="decode_first",
     preemption="recompute",
+    spec_draft_tokens=0,
+    spec_accept_weights=(),
+    seed=0,
 ):
     return Block(
         "serving_batcher@1",
@@ -100,6 +109,41 @@ def serving_batcher(
             chunked_prefill=chunked_prefill,
             policy=policy,
             preemption=preemption,
+            spec_draft_tokens=spec_draft_tokens,
+            spec_accept_weights=list(spec_accept_weights),
+            seed=seed,
+        ),
+        {"kv_pool": kv_pool},
+    )
+
+
+def cached_serving_batcher(
+    kv_pool,
+    *,
+    max_num_batched_tokens,
+    max_num_seqs,
+    page_size=16,
+    chunked_prefill=True,
+    policy="decode_first",
+    preemption="recompute",
+    cache_prefix_write="on_complete",
+    spec_draft_tokens=0,
+    spec_accept_weights=(),
+    seed=0,
+):
+    return Block(
+        "cached_serving_batcher@1",
+        dict(
+            max_num_batched_tokens=max_num_batched_tokens,
+            max_num_seqs=max_num_seqs,
+            page_size=page_size,
+            chunked_prefill=chunked_prefill,
+            policy=policy,
+            preemption=preemption,
+            cache_prefix_write=cache_prefix_write,
+            spec_draft_tokens=spec_draft_tokens,
+            spec_accept_weights=list(spec_accept_weights),
+            seed=seed,
         ),
         {"kv_pool": kv_pool},
     )
@@ -208,6 +252,10 @@ def curve_op(
 
 def cache_driver():
     return Block("cache_driver@1")
+
+
+def prefix_cache(l1_pool):
+    return Block("prefix_cache@1", bind={"l1_pool": l1_pool})
 
 
 def tiered_cache(
