@@ -65,6 +65,7 @@ OP_SCHEMAS: dict[str, dict[str, tuple[str, ...]]] = {
             "pv_compute_key",
             "kv_budget",
             "kv_stride",
+            "include_pv",
         ),
         "axis_cols": ("phase", "tokens", "kv_len"),
     },
@@ -90,6 +91,8 @@ OP_SCHEMAS: dict[str, dict[str, tuple[str, ...]]] = {
 
 _RATIONAL_COLS = frozenset({"weight_bits", "act_bits", "kv_bits", "state_bits"})
 _STR_COLS = frozenset({"compute_key", "qk_compute_key", "pv_compute_key", "phase"})
+_BOOL_INT_COLS = frozenset({"include_pv"})
+_OPTIONAL_ID_DEFAULTS: dict[tuple[str, str], int] = {("gqa_attention", "include_pv"): 1}
 _VALID_PHASES = frozenset({"prefill", "decode", "any"})
 _META_COLS = ("source", "measured_at", "notes")
 
@@ -153,21 +156,39 @@ def _norm_int(value: Any, label: str, *, minimum: int = 0) -> int:
     return iv
 
 
+def _norm_bool_int(value: Any, label: str) -> int:
+    if type(value) is bool:
+        return 1 if value else 0
+    if type(value) is int and value in (0, 1):
+        return value
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in ("1", "true"):
+            return 1
+        if low in ("0", "false"):
+            return 0
+    raise ValueError(f"{label} must be boolean or 0/1, got {value!r}")
+
+
 def canonicalize_signature(op_kind: str, signature: Mapping[str, Any]) -> dict[str, int | str]:
     """Validate and canonicalize an operator's static geometry + precision signature."""
     if op_kind not in OP_SCHEMAS:
         raise ValueError(f"unsupported op_kind {op_kind!r}")
     id_cols = OP_SCHEMAS[op_kind]["id_cols"]
-    missing = [c for c in id_cols if c not in signature]
+    missing = [
+        c for c in id_cols if c not in signature and (op_kind, c) not in _OPTIONAL_ID_DEFAULTS
+    ]
     if missing:
         raise ValueError(f"{op_kind} signature missing columns: {missing}")
     out: dict[str, int | str] = {}
     for col in id_cols:
-        val = signature[col]
+        val = signature[col] if col in signature else _OPTIONAL_ID_DEFAULTS[(op_kind, col)]
         if col in _RATIONAL_COLS:
             out[col] = _norm_bits(val)
         elif col in _STR_COLS:
             out[col] = _norm_tag(str(val), f"{op_kind}.{col}")
+        elif col in _BOOL_INT_COLS:
+            out[col] = _norm_bool_int(val, f"{op_kind}.{col}")
         else:
             min_v = (
                 0
@@ -247,18 +268,18 @@ class CalibrationRecord:
         return row
 
 
+def _required_csv_cols(op_kind: str) -> set[str]:
+    schema = OP_SCHEMAS[op_kind]
+    req_id = {c for c in schema["id_cols"] if (op_kind, c) not in _OPTIONAL_ID_DEFAULTS}
+    return req_id | set(schema["axis_cols"]) | {"latency_ns"}
+
+
 def _infer_op_kind_from_header(fieldnames: Sequence[str], path: Path) -> str:
     cols = set(fieldnames)
     stem = path.stem.lower()
-    if stem in OP_SCHEMAS:
-        req = set(OP_SCHEMAS[stem]["id_cols"]) | set(OP_SCHEMAS[stem]["axis_cols"]) | {"latency_ns"}
-        if req.issubset(cols):
-            return stem
-    matches = []
-    for kind, schema in OP_SCHEMAS.items():
-        req = set(schema["id_cols"]) | set(schema["axis_cols"]) | {"latency_ns"}
-        if req.issubset(cols):
-            matches.append(kind)
+    if stem in OP_SCHEMAS and _required_csv_cols(stem).issubset(cols):
+        return stem
+    matches = [kind for kind in OP_SCHEMAS if _required_csv_cols(kind).issubset(cols)]
     if len(matches) == 1:
         return matches[0]
     raise ValueError(
@@ -340,7 +361,7 @@ class CalibrationStore:
                     hardware_id=raw["hardware_id"],
                     backend=raw.get("backend") or "default",
                     op_kind=kind,
-                    signature={c: raw[c] for c in schema["id_cols"]},
+                    signature={c: raw[c] for c in schema["id_cols"] if c in raw},
                     point={c: raw[c] for c in schema["axis_cols"]},
                     latency_ns=raw["latency_ns"],
                     source=raw.get("source", ""),
@@ -608,6 +629,7 @@ def operator_signature_from_params(
                 "pv_compute_key": compute_keys["pv_compute_key"],
                 "kv_budget": params["kv_budget"],
                 "kv_stride": params["kv_stride"],
+                "include_pv": params.get("include_pv", True),
             },
         )
     if op_kind == "linear_attn":
@@ -668,22 +690,27 @@ def _single_layer_roofline_ns(
         hq, hkv, dh = params["num_q_heads"], params["num_kv_heads"], params["head_dim"]
         kv_bpe = pos_rational(params["kv_bits"]) / 8
         a_bpe = pos_rational(params["act_bits"]) / 8
-        inv_prec = Fraction(1) / pos_rational(params["qk_precision_mult"]) + Fraction(
-            1
-        ) / pos_rational(params["pv_precision_mult"])
+        include_pv = params.get("include_pv", True)
+        tile_union = pos_rational(params.get("tile_union_factor", 1))
+        inv_prec = Fraction(1) / pos_rational(params["qk_precision_mult"]) + (
+            Fraction(1) / pos_rational(params["pv_precision_mult"]) if include_pv else Fraction(0)
+        )
+        kv_factor = 2 if include_pv else 1
+        act_factor = 2 if include_pv else 1
         kv_budget = params.get("kv_budget", 0)
         kv_stride = params.get("kv_stride", 1)
+        pref_budget = Fraction(kv_budget) * tile_union if kv_budget > 0 else Fraction(0)
         if phase == "decode":
             eff_kv = min(kv_len, kv_budget) if kv_budget > 0 else kv_len
             pairs = Fraction(tokens * eff_kv, kv_stride)
             kv_io = Fraction(tokens * eff_kv + tokens, kv_stride)
         else:
             cached = max(0, kv_len - tokens)
-            pairs = _bounded_prefill_pairs(tokens, cached, kv_budget) / kv_stride
-            kv_read = min(kv_len, kv_budget) if kv_budget > 0 else kv_len
-            kv_io = Fraction(kv_read + tokens, kv_stride)
+            pairs = _bounded_prefill_pairs(tokens, cached, pref_budget) / kv_stride
+            kv_read = min(Fraction(kv_len), pref_budget) if pref_budget > 0 else Fraction(kv_len)
+            kv_io = (kv_read + Fraction(tokens)) / kv_stride
         raw_c = Fraction(2 * hq * dh) * pairs * inv_prec
-        raw_m = 2 * hkv * dh * kv_io * kv_bpe + 2 * hq * dh * tokens * a_bpe
+        raw_m = kv_factor * hkv * dh * kv_io * kv_bpe + act_factor * hq * dh * tokens * a_bpe
         return roofline_solo_ns(raw_c, raw_m, ref_compute_rate, ref_memory_rate)
     if op_kind == "linear_attn":
         phase, tokens = str(point[0]), int(point[1])
@@ -1101,7 +1128,11 @@ def make_pytorch_runner(*, device: str = "cuda", warmup: int = 10, iters: int = 
             return _time_fn(lambda: [torch.mm(x, w) for w in ws])
 
         if task.op_kind == "gqa_attention":
-            if sig["kv_bits"] != sig["act_bits"] or int(sig["kv_stride"]) != 1:
+            if (
+                sig["kv_bits"] != sig["act_bits"]
+                or int(sig["kv_stride"]) != 1
+                or int(sig.get("include_pv", 1)) == 0
+            ):
                 return None
             dt = _torch_dtype(str(sig["act_bits"]), str(sig["qk_compute_key"]))
             if dt is None:

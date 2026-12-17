@@ -606,6 +606,8 @@ def inference_cards():
                 "pv_precision_mult",
                 "kv_budget",
                 "kv_stride",
+                "include_pv",
+                "tile_union_factor",
                 "mfu_bps",
                 "mbu_bps",
                 "streams",
@@ -629,6 +631,14 @@ def inference_cards():
                 ),
                 "kv_stride": (
                     "int>=1 (default 1): KV compression stride (e.g. >1 for low-res sparse indexers)."
+                ),
+                "include_pv": (
+                    "bool (default True): True = full QK^T + PV with K/V and Q/O traffic; "
+                    "False = score-only QK^T with K-only and Q-only traffic (e.g. DSA/QSA indexers)."
+                ),
+                "tile_union_factor": (
+                    "int>=1 or 'p/q' rational >= 1 (default 1): prefill block-sparse tile-union "
+                    "amplification factor scaling effective prefill kv_budget (capped by causal length)."
                 ),
                 "mfu_bps": "int in 1..10000 (default 10000): achievable compute utilization in bps.",
                 "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",

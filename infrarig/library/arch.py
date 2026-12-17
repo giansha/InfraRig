@@ -8,9 +8,11 @@ ParallelSpec into per-operator parameter dictionaries and compute-unit routing.
 from __future__ import annotations
 
 import math
+from collections.abc import Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
+from typing import Any
 
 from .calibration import (
     CalibrationStore,
@@ -23,6 +25,22 @@ from .quant import QuantPolicy
 
 def _ceil_int(value: Fraction) -> int:
     return int(math.ceil(value))
+
+
+def _norm_tile_union(value: int | str | Fraction) -> int | str:
+    if isinstance(value, bool):
+        raise ValueError("attn_tile_union_factor must be a rational >= 1, not bool")
+    if isinstance(value, Fraction):
+        frac = value
+    elif type(value) is int:
+        frac = Fraction(value)
+    elif isinstance(value, str) and value.strip():
+        frac = Fraction(value.strip())
+    else:
+        raise ValueError(f"invalid attn_tile_union_factor {value!r}")
+    if frac < 1:
+        raise ValueError(f"attn_tile_union_factor must be >= 1, got {value!r}")
+    return frac.numerator if frac.denominator == 1 else f"{frac.numerator}/{frac.denominator}"
 
 
 @dataclass(frozen=True)
@@ -250,6 +268,7 @@ def derive_operator_specs(
     efficiency: EfficiencySpec = EfficiencySpec(),
     *,
     routing_skew_bps: int = 0,
+    attn_tile_union_factor: int | str | Fraction = 1,
 ) -> dict[str, tuple[str, dict, dict[str, int | str], str]]:
     """Derive canonical operator specs from architecture, hardware, quantization, and TP/EP splits.
 
@@ -260,9 +279,12 @@ def derive_operator_specs(
               out_features = (1 + 1_{attn_q_gate}) * q_dim + 2 * kv_dim + q_dim
           with ``q_dim = (H_q // tp) * d_h``, ``kv_dim = H_kv_local * d_h``, ``matrices = 1``.
         - ``gqa_attention``: ``(H_q_local, H_kv_local, d_h)``, ``kv_budget = attn_kv_budget``,
-          ``kv_stride = 1``, independent ``(qk_precision_mult, pv_precision_mult)``.
+          ``kv_stride = 1``, ``include_pv = True``, ``tile_union_factor = attn_tile_union_factor``,
+          independent ``(qk_precision_mult, pv_precision_mult)``.
         - ``attn_indexer`` (``gqa_attention``, when ``indexer_num_heads > 0``):
-          unbounded (``kv_budget = 0``) compressed indexer with ``kv_stride = indexer_compress_ratio``.
+          unbounded (``kv_budget = 0``), score-only (``include_pv = False``: QK^T and K/Q traffic
+          only, omitting non-existent PV and V reads) compressed indexer with
+          ``kv_stride = indexer_compress_ratio``.
         - ``linear_proj`` (``gemm``, when ``linear_attn_layers > 0``): approximates Q/K/V/Z/G/Beta/O
           linear projection width as ``2 * H_k_local * d_k + 3 * H_v_local * d_v``, ``matrices = 1``.
         - ``linear_attn``: O(1) recurrent state operator using ``quant.recurrent_state.bits``.
@@ -292,6 +314,7 @@ def derive_operator_specs(
     """
     tp, ep = parallel.tp, parallel.ep
     h = arch.hidden_size
+    tile_union = _norm_tile_union(attn_tile_union_factor)
     specs: dict[str, tuple[str, dict, dict[str, int | str], str]] = {}
 
     full_layers = arch.full_attn_layers or 0
@@ -341,6 +364,8 @@ def derive_operator_specs(
             pv_precision_mult=device.precision_mult(pv_key, op_kind="attention"),
             kv_budget=arch.attn_kv_budget,
             kv_stride=1,
+            include_pv=True,
+            tile_union_factor=tile_union,
             mfu_bps=efficiency.attn_mfu_bps,
             mbu_bps=efficiency.attn_mbu_bps,
             stage="gqa_attention",
@@ -364,8 +389,8 @@ def derive_operator_specs(
             idx_rule = quant.rule_for("attn_indexer")
             idx_act = quant.activation_for("attn_indexer")
             idx_qk = idx_rule.qk_compute_key or idx_rule.compute_key or idx_act.compute_key
-            idx_pv = idx_rule.pv_compute_key or idx_rule.compute_key or idx_act.compute_key
             idx_kv_bits = idx_rule.weight.bits if idx_rule.weight is not None else idx_act.bits
+            idx_qk_mult = device.precision_mult(idx_qk, op_kind="attention")
             idx_params = dict(
                 num_q_heads=idx_hq,
                 num_kv_heads=min(idx_hkv, idx_hq),
@@ -373,10 +398,12 @@ def derive_operator_specs(
                 layers=full_layers,
                 kv_bits=idx_kv_bits,
                 act_bits=idx_act.bits,
-                qk_precision_mult=device.precision_mult(idx_qk, op_kind="attention"),
-                pv_precision_mult=device.precision_mult(idx_pv, op_kind="attention"),
+                qk_precision_mult=idx_qk_mult,
+                pv_precision_mult=idx_qk_mult,
                 kv_budget=0,
                 kv_stride=arch.indexer_compress_ratio,
+                include_pv=False,
+                tile_union_factor=1,
                 mfu_bps=efficiency.attn_mfu_bps,
                 mbu_bps=efficiency.attn_mbu_bps,
                 stage="attn_indexer",
@@ -387,7 +414,7 @@ def derive_operator_specs(
                 operator_signature_from_params(
                     "gqa_attention",
                     idx_params,
-                    compute_keys={"qk_compute_key": idx_qk, "pv_compute_key": idx_pv},
+                    compute_keys={"qk_compute_key": idx_qk, "pv_compute_key": idx_qk},
                 ),
                 device.compute_unit_name("attention"),
             )
@@ -592,6 +619,7 @@ def derive_layer_params(
     graph_max_seqs: int = 0,
     graph_prefill: bool = False,
     routing_skew_bps: int = 0,
+    attn_tile_union_factor: int | str | Fraction = 1,
     fixed_host_ns: int = 0,
     prefill_fixed_host_ns: int = 0,
     decode_fixed_host_ns: int = 0,
@@ -635,7 +663,13 @@ def derive_layer_params(
     h = arch.hidden_size
 
     specs = derive_operator_specs(
-        arch, device, quant, parallel, efficiency, routing_skew_bps=routing_skew_bps
+        arch,
+        device,
+        quant,
+        parallel,
+        efficiency,
+        routing_skew_bps=routing_skew_bps,
+        attn_tile_union_factor=attn_tile_union_factor,
     )
     out: dict[str, dict] = {}
     routing: dict[str, str] = {}
@@ -694,6 +728,21 @@ def derive_layer_params(
         kv_bytes_per_token += (
             full_layers * 2 * hkv_local * arch.head_dim * quant.kv_cache.bytes_per_element
         )
+        if arch.indexer_num_heads > 0 and arch.indexer_head_dim > 0:
+            idx_hq = _shard(arch.indexer_num_heads, tp, "indexer_num_heads", allow_replicate=True)
+            idx_hkv = _shard(
+                arch.indexer_kv_heads or 1, tp, "indexer_kv_heads", allow_replicate=True
+            )
+            idx_w = quant.weight_for("attn_indexer")
+            idx_proj_w = (
+                full_layers
+                * h
+                * (idx_hq + min(idx_hkv, idx_hq))
+                * arch.indexer_head_dim
+                * idx_w.bytes_per_element
+            )
+            total_weight_bytes += idx_proj_w
+            active_weight_t1 += idx_proj_w
 
     if arch.linear_attn_layers > 0:
         hv_local = _shard(arch.linear_num_v_heads, tp, "linear_num_v_heads")
@@ -775,3 +824,192 @@ def derive_layer_params(
         memory_headroom_bytes=headroom,
     )
     return out
+
+
+def _nonneg_int(value: Any, name: str) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{name} must be a nonnegative integer, got {value!r}")
+    return value
+
+
+def _bps_range(value: Any, name: str) -> int:
+    if type(value) is not int or not (1 <= value <= 10_000):
+        raise ValueError(f"{name} must be an integer in 1..10000, got {value!r}")
+    return value
+
+
+def _pos_rational_ge_one(value: int | str | Fraction, name: str) -> Fraction:
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a rational >= 1, not bool")
+    if isinstance(value, Fraction):
+        frac = value
+    elif type(value) is int:
+        frac = Fraction(value)
+    elif isinstance(value, str) and value.strip():
+        frac = Fraction(value.strip())
+    else:
+        raise ValueError(f"invalid {name} {value!r}")
+    if frac < 1:
+        raise ValueError(f"{name} must be >= 1, got {value!r}")
+    return frac
+
+
+@dataclass(frozen=True)
+class MemoryBudget:
+    """Full-stack per-device memory footprint and headroom analysis.
+
+    Mathematical Model:
+        Aggregates static weights, KV cache pool, recurrent state pool (with optional framework
+        checkpoint/rollback buffer multiplier ``m_rec >= 1``), graph/runtime reserves, and dynamic
+        activation/workspace scratchpad:
+
+            kv_pool_bytes        = kv_total_tokens * kv_bytes_per_token
+            recurrent_pool_bytes = ceil(recurrent_state_slots * linear_state_bytes_per_seq * m_rec)
+            total_required_bytes = (
+                model_weight_bytes
+                + extra_weight_bytes
+                + kv_pool_bytes
+                + recurrent_pool_bytes
+                + graph_and_runtime_bytes
+                + activation_scratch_bytes
+            )
+
+        Against usable device memory ``C_usable = floor(C_device * usable_memory_fraction_bps / 10_000)``
+        (when ``device.memory_capacity_bytes()`` is provided):
+
+            headroom_bytes   = C_usable - total_required_bytes   (negative on overcommit)
+            overflow_bytes   = max(0, total_required_bytes - C_usable)
+            utilization_bps  = round(10_000 * total_required_bytes / C_usable)
+            exceeds_capacity = total_required_bytes > C_usable
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` full-stack memory capacity budgeting; Kwon et al.
+        PagedAttention (SOSP 2023); hybrid attention+recurrent serving pool sizing.
+
+    Applicability:
+        Pre-run capacity verification, KV/state pool sizing, and long-context OOM or host-paging
+        risk detection across GPUs, NPUs, TPUs, and custom ``DeviceSpec`` targets.
+
+    Simplifications & Omissions:
+        - Requires explicit caller-provided budgets for ``extra_weight_bytes``,
+          ``graph_and_runtime_bytes``, and ``activation_scratch_bytes`` rather than hardcoding
+          allocator fragmentation or OS/driver reservation heuristics.
+        - Represents framework-specific auxiliary state caches (e.g. radix checkpoint buffers) via
+          the scalar ``recurrent_state_multiplier``.
+    """
+
+    device_capacity_bytes: int | None
+    usable_capacity_bytes: int | None
+    model_weight_bytes: int
+    extra_weight_bytes: int
+    kv_pool_bytes: int
+    recurrent_pool_bytes: int
+    graph_and_runtime_bytes: int
+    activation_scratch_bytes: int
+    total_required_bytes: int
+    headroom_bytes: int | None
+    overflow_bytes: int
+    utilization_bps: int | None
+    exceeds_capacity: bool
+    warnings: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize budget breakdown into a JSON-compatible dictionary."""
+        return {
+            "device_capacity_bytes": self.device_capacity_bytes,
+            "usable_capacity_bytes": self.usable_capacity_bytes,
+            "model_weight_bytes": self.model_weight_bytes,
+            "extra_weight_bytes": self.extra_weight_bytes,
+            "kv_pool_bytes": self.kv_pool_bytes,
+            "recurrent_pool_bytes": self.recurrent_pool_bytes,
+            "graph_and_runtime_bytes": self.graph_and_runtime_bytes,
+            "activation_scratch_bytes": self.activation_scratch_bytes,
+            "total_required_bytes": self.total_required_bytes,
+            "headroom_bytes": self.headroom_bytes,
+            "overflow_bytes": self.overflow_bytes,
+            "utilization_bps": self.utilization_bps,
+            "exceeds_capacity": self.exceeds_capacity,
+            "warnings": list(self.warnings),
+        }
+
+
+def estimate_memory_budget(
+    summary: Mapping[str, Any],
+    device: DeviceSpec,
+    *,
+    kv_total_tokens: int = 0,
+    recurrent_state_slots: int = 0,
+    recurrent_state_multiplier: int | str | Fraction = 1,
+    extra_weight_bytes: int = 0,
+    graph_and_runtime_bytes: int = 0,
+    activation_scratch_bytes: int = 0,
+    usable_memory_fraction_bps: int = 10_000,
+    high_watermark_bps: int = 9_500,
+) -> MemoryBudget:
+    """Compute a full-stack per-device ``MemoryBudget`` from ``derive_layer_params()['summary']``.
+
+    Mathematical Model:
+        See ``MemoryBudget`` for exact pool summation, usable-capacity scaling, signed headroom,
+        utilization basis points, and overflow/high-watermark warning criteria.
+    """
+    model_w = _nonneg_int(summary["total_weight_bytes"], "summary.total_weight_bytes")
+    kv_bpt = _nonneg_int(summary.get("kv_bytes_per_token", 0), "summary.kv_bytes_per_token")
+    lin_bps = _nonneg_int(
+        summary.get("linear_state_bytes_per_seq", 0), "summary.linear_state_bytes_per_seq"
+    )
+    kv_toks = _nonneg_int(kv_total_tokens, "kv_total_tokens")
+    rec_slots = _nonneg_int(recurrent_state_slots, "recurrent_state_slots")
+    rec_mult = _pos_rational_ge_one(recurrent_state_multiplier, "recurrent_state_multiplier")
+    extra_w = _nonneg_int(extra_weight_bytes, "extra_weight_bytes")
+    rt_bytes = _nonneg_int(graph_and_runtime_bytes, "graph_and_runtime_bytes")
+    act_bytes = _nonneg_int(activation_scratch_bytes, "activation_scratch_bytes")
+    usable_bps = _bps_range(usable_memory_fraction_bps, "usable_memory_fraction_bps")
+    warn_bps = _bps_range(high_watermark_bps, "high_watermark_bps")
+
+    kv_pool_b = kv_toks * kv_bpt
+    rec_pool_b = _ceil_int(Fraction(rec_slots * lin_bps) * rec_mult)
+    total_req = model_w + extra_w + kv_pool_b + rec_pool_b + rt_bytes + act_bytes
+
+    cap = device.memory_capacity_bytes()
+    warnings_list: list[str] = []
+    if cap is None:
+        usable = None
+        headroom = None
+        overflow = 0
+        util_bps = None
+        exceeds = False
+    else:
+        usable = (cap * usable_bps) // 10_000
+        headroom = usable - total_req
+        overflow = max(0, total_req - usable)
+        exceeds = total_req > usable
+        util_bps = (
+            round(10_000 * total_req / usable) if usable > 0 else (10_001 if total_req else 0)
+        )
+        if exceeds:
+            warnings_list.append(
+                f"required device memory ({total_req} B) exceeds usable capacity ({usable} B) "
+                f"by {overflow} B ({util_bps / 100:.2f}% utilization): OOM or host-memory paging risk"
+            )
+        elif util_bps >= warn_bps:
+            warnings_list.append(
+                f"device memory utilization ({util_bps / 100:.2f}%) reached high watermark "
+                f"({warn_bps / 100:.2f}%): low headroom ({headroom} B) for fragmentation or scratchpad growth"
+            )
+
+    return MemoryBudget(
+        device_capacity_bytes=cap,
+        usable_capacity_bytes=usable,
+        model_weight_bytes=model_w,
+        extra_weight_bytes=extra_w,
+        kv_pool_bytes=kv_pool_b,
+        recurrent_pool_bytes=rec_pool_b,
+        graph_and_runtime_bytes=rt_bytes,
+        activation_scratch_bytes=act_bytes,
+        total_required_bytes=total_req,
+        headroom_bytes=headroom,
+        overflow_bytes=overflow,
+        utilization_bps=util_bps,
+        exceeds_capacity=exceeds,
+        warnings=tuple(warnings_list),
+    )

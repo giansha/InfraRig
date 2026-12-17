@@ -2,10 +2,12 @@
 
 from .arch import (
     EfficiencySpec,
+    MemoryBudget,
     ModelArch,
     ParallelSpec,
     derive_layer_params,
     derive_operator_specs,
+    estimate_memory_budget,
 )
 from .calibration import (
     BenchPlan,
@@ -91,6 +93,7 @@ __all__ = [
     "GPU",
     "INT8",
     "MXFP4",
+    "MemoryBudget",
     "MemoryTierSpec",
     "ModelArch",
     "NPU",
@@ -110,6 +113,7 @@ __all__ = [
     "derive_operator_specs",
     "describe",
     "device",
+    "estimate_memory_budget",
     "gpu",
     "gpu_node",
     "make_pytorch_runner",

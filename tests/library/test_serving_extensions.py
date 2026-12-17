@@ -20,14 +20,17 @@ from infrarig.library import (
     GPU,
     NVFP4,
     W4A16_G128,
+    CalibrationStore,
     DispatchSpec,
     EfficiencySpec,
+    MemoryBudget,
     ModelArch,
     QuantPolicy,
     QuantRule,
     Workspace,
     derive_layer_params,
     device,
+    estimate_memory_budget,
     replay,
     subsystem,
 )
@@ -256,11 +259,22 @@ def test_hf_config_parses_output_gate_type_and_sparse_indexer_geometry():
     assert params["full_proj"]["out_features"] == 13_312
     assert params["gqa_attention"]["kv_budget"] == 2048
     assert params["gqa_attention"]["kv_stride"] == 1
+    assert params["gqa_attention"]["include_pv"] is True
+    assert params["gqa_attention"]["tile_union_factor"] == 1
     assert params["attn_indexer"]["num_q_heads"] == 4
     assert params["attn_indexer"]["kv_stride"] == 4
     assert params["attn_indexer"]["kv_bits"] == 8
+    assert params["attn_indexer"]["include_pv"] is False
+    assert params["attn_indexer"]["tile_union_factor"] == 1
     assert params["launch"]["prefill_fixed_host_ns"] == 5_000
     assert params["launch"]["decode_fixed_host_ns"] == 500
+
+    # Rational attn_tile_union_factor propagates cleanly to gqa_attention only (not indexer).
+    union_params = derive_layer_params(
+        arch, _trivial_gpu(), quant, attn_tile_union_factor=Fraction(3, 2)
+    )
+    assert union_params["gqa_attention"]["tile_union_factor"] == "3/2"
+    assert union_params["attn_indexer"]["tile_union_factor"] == 1
 
     # output_gate_type="none" keeps attn_q_gate=False; sliding window works when enabled.
     sw_cfg = {
@@ -993,3 +1007,375 @@ def test_quant_policy_from_hf_config_and_mixed_precision_shared_expert_split():
     )
     assert awq_qp.weight == W4A16_G128 and awq_qp.activation == FP16
     assert awq_qp.weight_for("lm_head") == FP16
+
+
+def test_gqa_attention_include_pv_and_tile_union_factor(tmp_path):
+    def run_gqa(
+        prompt: int,
+        max_new: int = 1,
+        *,
+        kv_budget: int = 0,
+        kv_stride: int = 1,
+        include_pv: bool = True,
+        tile_union_factor: int | str = 1,
+        qk_mult: int = 1,
+        pv_mult: int = 1,
+        compute_rate: int = 1_000,
+        memory_rate: int = 1_000,
+    ) -> tuple[Fraction, Fraction]:
+        w = Workspace()
+        dev = w.add("gpu0", device(GPU(compute=compute_rate, memory=memory_rate)))
+        kv = w.pool("kv", "page", 2048)
+        src = w.add("src", request_source(), scope="client")
+        sched = w.add(
+            "sched",
+            serving_batcher(kv, max_num_batched_tokens=2048, max_num_seqs=1, page_size=16),
+            scope="gpu0",
+        )
+        gqa = w.add(
+            "gqa",
+            gqa_attention_op(
+                dev.compute("attention"),
+                dev.memory(),
+                num_q_heads=16,
+                num_kv_heads=2,
+                head_dim=256,
+                layers=4,
+                qk_precision_mult=qk_mult,
+                pv_precision_mult=pv_mult,
+                kv_budget=kv_budget,
+                kv_stride=kv_stride,
+                include_pv=include_pv,
+                tile_union_factor=tile_union_factor,
+            ),
+            scope="gpu0",
+        )
+        fin = w.add("fin", step_finish(), scope="gpu0")
+        w.connect(src["send"], sched["arrive"])
+        w.connect(sched["completed"], src["done"])
+        w.connect(sched["dispatch"], gqa["work"])
+        w.connect(gqa["next"], fin["work"])
+        w.connect(fin["done"], sched["step_done"])
+        w.send(0, src["arrive"], ["r0", prompt, max_new, "", 64, 0])
+        r0 = replay(w.compile())["actor_reports"]["sched"]["requests"]["r0"]
+        return r0["ttft_ns"], r0["tpot_ns"]
+
+    # 1. Score-only (include_pv=False) cuts both compute-bound and memory-bound work exactly in half
+    # when qk_precision_mult == pv_precision_mult, and ignores pv_precision_mult completely.
+    full_c, _ = run_gqa(1024, compute_rate=100, memory_rate=10_000_000, include_pv=True)
+    score_c, _ = run_gqa(1024, compute_rate=100, memory_rate=10_000_000, include_pv=False)
+    score_c_diff_pv, _ = run_gqa(
+        1024, compute_rate=100, memory_rate=10_000_000, include_pv=False, pv_mult=8
+    )
+    assert full_c == 2 * score_c
+    assert score_c == score_c_diff_pv
+
+    full_m, _ = run_gqa(64, max_new=4, compute_rate=10_000_000, memory_rate=100, include_pv=True)
+    score_m, _ = run_gqa(64, max_new=4, compute_rate=10_000_000, memory_rate=100, include_pv=False)
+    assert full_m == 2 * score_m
+
+    # 2. tile_union_factor amplifies prefill kv_budget while staying capped by causal length
+    # and leaving single-token decode bounded by kv_budget.
+    within_u1, _ = run_gqa(1024, kv_budget=2048, tile_union_factor=1)
+    within_u2, _ = run_gqa(1024, kv_budget=2048, tile_union_factor=2)
+    assert within_u1 == within_u2
+
+    ttft_b2048_u2, tpot_b2048_u2 = run_gqa(
+        10_240,
+        max_new=4,
+        kv_budget=2048,
+        tile_union_factor=2,
+        compute_rate=1_000,
+        memory_rate=1_000,
+    )
+    ttft_b4096_u1, _ = run_gqa(
+        10_240,
+        max_new=4,
+        kv_budget=4096,
+        tile_union_factor=1,
+        compute_rate=1_000,
+        memory_rate=1_000,
+    )
+    ttft_b2048_u1, tpot_b2048_u1 = run_gqa(
+        10_240,
+        max_new=4,
+        kv_budget=2048,
+        tile_union_factor=1,
+        compute_rate=1_000,
+        memory_rate=1_000,
+    )
+    assert ttft_b2048_u2 == ttft_b4096_u1
+    assert ttft_b2048_u2 > ttft_b2048_u1
+    assert tpot_b2048_u2 == tpot_b2048_u1  # single-token decode unaffected by prefill tile union
+
+    # Rational tile_union_factor="3/2" sits strictly between u=1 and u=2.
+    ttft_u15, _ = run_gqa(10_240, kv_budget=2048, tile_union_factor="3/2")
+    assert ttft_b2048_u1 < ttft_u15 < ttft_b2048_u2
+
+    # 3. Validation rejects invalid include_pv / tile_union_factor.
+    with pytest.raises(ValueError):
+        run_gqa(64, tile_union_factor="1/2")
+    with pytest.raises(ValueError):
+        run_gqa(64, include_pv=1)  # type: ignore[arg-type]
+
+    # 4. CalibrationStore isolates include_pv=True vs False and stays backward compatible with legacy CSVs.
+    arch = ModelArch(
+        hidden_size=1024,
+        num_layers=4,
+        num_q_heads=8,
+        num_kv_heads=2,
+        head_dim=128,
+        intermediate_size=2048,
+        attn_kv_budget=2048,
+        indexer_num_heads=4,
+        indexer_kv_heads=1,
+        indexer_head_dim=128,
+        indexer_compress_ratio=4,
+    )
+    gpu = GPU(compute=1_000, memory=1_000, compute_rates={"fp8": 2_000})
+    qp = QuantPolicy(
+        weight=BF16,
+        activation=BF16,
+        kv_cache=BF16,
+        overrides={"attn_indexer": QuantRule(weight=FP8, activation=FP8, compute_key="fp8")},
+    )
+    legacy_csv = tmp_path / "gqa_attention.csv"
+    legacy_csv.write_text(
+        "hardware_id,backend,num_q_heads,num_kv_heads,head_dim,kv_bits,act_bits,"
+        "qk_compute_key,pv_compute_key,kv_budget,kv_stride,phase,tokens,kv_len,latency_ns\n"
+        "test_gpu,sglang,8,2,128,16,16,bf16,bf16,2048,1,prefill,512,512,999999\n",
+        encoding="utf-8",
+    )
+    store = CalibrationStore.open(legacy_csv)
+    p_cal = derive_layer_params(
+        arch, gpu, qp, calibration=store, hardware_id="test_gpu", backend="sglang"
+    )
+    assert "gqa_attention" in p_cal["calibration_report"]["calibrated"]
+    assert "attn_indexer" in p_cal["calibration_report"]["fallback_to_roofline"]
+
+    # Adding an explicit include_pv=0 record matches attn_indexer without touching gqa_attention.
+    store.add_record(
+        hardware_id="test_gpu",
+        backend="sglang",
+        op_kind="gqa_attention",
+        signature={
+            "num_q_heads": 4,
+            "num_kv_heads": 1,
+            "head_dim": 128,
+            "kv_bits": 8,
+            "act_bits": 8,
+            "qk_compute_key": "fp8",
+            "pv_compute_key": "fp8",
+            "kv_budget": 0,
+            "kv_stride": 4,
+            "include_pv": False,
+        },
+        point={"phase": "prefill", "tokens": 512, "kv_len": 512},
+        latency_ns=50_000,
+    )
+    p_cal2 = derive_layer_params(
+        arch, gpu, qp, calibration=store, hardware_id="test_gpu", backend="sglang"
+    )
+    assert "attn_indexer" in p_cal2["calibration_report"]["calibrated"]
+    assert p_cal2["attn_indexer"]["calib_points"] == [["prefill", 512, 512, 50_000]]
+
+
+def test_memory_budget_full_stack_and_overflow_warnings():
+    arch = ModelArch(
+        hidden_size=2048,
+        num_layers=8,
+        num_q_heads=16,
+        num_kv_heads=2,
+        head_dim=256,
+        vocab_size=32_000,
+        full_attn_layers=2,
+        linear_attn_layers=6,
+        linear_num_k_heads=16,
+        linear_num_v_heads=32,
+        linear_key_head_dim=128,
+        linear_value_head_dim=128,
+        num_experts=64,
+        top_k=8,
+        moe_intermediate_size=512,
+        shared_intermediate_size=512,
+        indexer_num_heads=4,
+        indexer_kv_heads=1,
+        indexer_head_dim=128,
+        indexer_compress_ratio=4,
+    )
+    gpu_32g = GPU(
+        compute=200_000,
+        memory=1_792,
+        compute_rates={"fp8": 400_000, "fp4": 1_000_000},
+        memory_bytes=32 * 1024**3,
+    )
+    qp = QuantPolicy(
+        weight=BF16,
+        activation=BF16,
+        kv_cache=NVFP4,
+        recurrent_state=BF16,
+        overrides={
+            "moe_ffn": QuantRule(weight=NVFP4, activation=NVFP4, compute_key="fp4"),
+            "attn_indexer": QuantRule(weight=FP8, activation=FP8, compute_key="fp8"),
+        },
+    )
+    params = derive_layer_params(arch, gpu_32g, qp)
+    summary = params["summary"]
+
+    # 1. Healthy headroom regime (no warnings).
+    ok = estimate_memory_budget(
+        summary,
+        gpu_32g,
+        kv_total_tokens=131_072,
+        recurrent_state_slots=11,
+        recurrent_state_multiplier=3,
+        extra_weight_bytes=1 * 1024**3,
+        graph_and_runtime_bytes=512 * 1024**2,
+        activation_scratch_bytes=256 * 1024**2,
+        usable_memory_fraction_bps=9200,
+    )
+    assert isinstance(ok, MemoryBudget)
+    assert ok.exceeds_capacity is False
+    assert ok.overflow_bytes == 0
+    assert ok.warnings == ()
+    assert ok.kv_pool_bytes == 131_072 * summary["kv_bytes_per_token"]
+    assert ok.recurrent_pool_bytes == 11 * summary["linear_state_bytes_per_seq"] * 3
+    assert ok.usable_capacity_bytes == (32 * 1024**3 * 9200) // 10_000
+    assert ok.headroom_bytes == ok.usable_capacity_bytes - ok.total_required_bytes
+    assert json.loads(json.dumps(ok.to_dict()))["exceeds_capacity"] is False
+
+    # 2. High-watermark warning regime (95%..100% usable capacity).
+    usable = ok.usable_capacity_bytes
+    assert usable is not None
+    near_full = estimate_memory_budget(
+        summary,
+        gpu_32g,
+        extra_weight_bytes=int(usable * 0.97) - summary["total_weight_bytes"],
+        usable_memory_fraction_bps=9200,
+        high_watermark_bps=9500,
+    )
+    assert near_full.exceeds_capacity is False
+    assert near_full.overflow_bytes == 0
+    assert len(near_full.warnings) == 1
+    assert "high watermark" in near_full.warnings[0]
+
+    # 3. Overflow regime (> usable capacity -> explicit OOM / paging warning).
+    overflow = estimate_memory_budget(
+        summary,
+        gpu_32g,
+        kv_total_tokens=524_288,
+        extra_weight_bytes=28 * 1024**3,
+        activation_scratch_bytes=4 * 1024**3,
+        usable_memory_fraction_bps=9380,
+    )
+    assert overflow.exceeds_capacity is True
+    assert overflow.overflow_bytes > 0
+    assert overflow.headroom_bytes is not None and overflow.headroom_bytes < 0
+    assert len(overflow.warnings) == 1
+    assert "exceeds usable capacity" in overflow.warnings[0]
+
+    # 4. Device without memory_bytes returns None capacity/headroom cleanly.
+    gpu_unbounded = GPU(compute=200_000, memory=1_792)
+    unb = estimate_memory_budget(summary, gpu_unbounded, kv_total_tokens=4096)
+    assert unb.device_capacity_bytes is None
+    assert unb.headroom_bytes is None
+    assert unb.exceeds_capacity is False
+    assert unb.warnings == ()
+
+
+def test_native_peak_kv_and_cache_occupancy_reports():
+    # Two concurrent requests sharing a warm prefix + third request evicting/overflowing L1 -> L2.
+    w = Workspace()
+    dev = w.add("gpu0", device(_trivial_gpu()))
+    kv_pool = w.pool("kv_pool", "page", 20)
+    host_kv = w.pool("host_kv", "page", 40)
+    h2d = w.flow("h2d", "B/ns", 100)
+    d2h = w.flow("d2h", "B/ns", 100)
+    src = w.add("client", request_source(), scope="client")
+    cache = w.add(
+        "hicache",
+        tiered_cache(kv_pool, host_kv, h2d, evict_link=d2h, write_policy="write_through"),
+        scope="node0",
+    )
+    sched = w.add(
+        "sched",
+        cached_serving_batcher(
+            kv_pool,
+            max_num_batched_tokens=64,
+            max_num_seqs=2,
+            page_size=16,
+            chunked_prefill=True,
+            policy="fcfs",
+        ),
+        scope="host",
+    )
+    op = w.add(
+        "op",
+        gemm_op(dev.compute("matmul"), dev.memory(), in_features=64, out_features=64, layers=1),
+        scope="gpu0",
+    )
+    fin = w.add("fin", step_finish(), scope="gpu0")
+    w.connect(src["send"], sched["arrive"])
+    w.connect(sched["completed"], src["done"])
+    w.connect(sched["cache_req"], cache["request"])
+    w.connect(cache["result"], sched["cache_res"])
+    w.connect(sched["dispatch"], op["work"])
+    w.connect(op["next"], fin["work"])
+    w.connect(fin["done"], sched["step_done"])
+
+    # r0 populates prefix "shared" (64 prompt + 2 gen -> 4 pages = 64 tok -> 4*16*10 = 640 B).
+    # r1 & r2 arrive together at t=100_000 with max_new=3, both hit and pin "shared" (3 matched
+    # pages = 48 tok) concurrently; shared pinned pages must be counted once, plus 2 private pages
+    # each once both enter decode (end_kv=66 and end_kv=65 -> 3 + 2 + 2 = 7 pages, 131 active tok).
+    w.send(0, src["arrive"], ["r0", 64, 2, "shared", 10, 0])
+    w.send(100_000, src["arrive"], ["r1", 64, 3, "shared", 10, 0])
+    w.send(100_000, src["arrive"], ["r2", 64, 3, "shared", 10, 0])
+
+    model = w.compile()
+    rep = replay(model)
+    srep = rep["actor_reports"]["sched"]
+    crep = rep["actor_reports"]["hicache"]
+
+    assert srep["peak_running_seqs"] == 2
+    assert srep["cache_l1_hits"] == 2
+    assert srep["peak_kv_pages_used"] == 7
+    assert srep["peak_kv_pool_pages_used"] >= 7
+    assert srep["peak_active_kv_tokens"] == 131
+    assert crep["peak_l1_pages"] == 4
+    assert crep["peak_l1_bytes"] == 640
+    assert crep["peak_l2_pages"] == 4
+    assert crep["peak_l2_bytes"] == 640
+
+    # Also verify single-tier prefix_cache peak L1 reporting.
+    w2 = Workspace()
+    dev2 = w2.add("gpu0", device(_trivial_gpu()))
+    kv2 = w2.pool("kv", "page", 20)
+    src2 = w2.add("client", request_source(), scope="client")
+    pc = w2.add("pc", prefix_cache(kv2), scope="gpu0")
+    sc2 = w2.add(
+        "sched",
+        cached_serving_batcher(kv2, max_num_batched_tokens=64, max_num_seqs=1, page_size=16),
+        scope="host",
+    )
+    op2 = w2.add(
+        "op",
+        gemm_op(dev2.compute("matmul"), dev2.memory(), in_features=64, out_features=64, layers=1),
+        scope="gpu0",
+    )
+    fin2 = w2.add("fin", step_finish(), scope="gpu0")
+    w2.connect(src2["send"], sc2["arrive"])
+    w2.connect(sc2["completed"], src2["done"])
+    w2.connect(sc2["cache_req"], pc["request"])
+    w2.connect(pc["result"], sc2["cache_res"])
+    w2.connect(sc2["dispatch"], op2["work"])
+    w2.connect(op2["next"], fin2["work"])
+    w2.connect(fin2["done"], sc2["step_done"])
+    w2.send(0, src2["arrive"], ["r0", 48, 2, "p1", 8, 0])
+    rep2 = replay(w2.compile())
+    assert rep2["actor_reports"]["pc"]["peak_l1_pages"] == 3
+    assert rep2["actor_reports"]["pc"]["peak_l1_bytes"] == 3 * 16 * 8
+    assert rep2["actor_reports"]["sched"]["peak_kv_pages_used"] == 4  # ceil(49/16)
+    assert rep2["actor_reports"]["sched"]["peak_active_kv_tokens"] == 49
+    pytest.importorskip("simpy")
+    assert replay(model, scheduler=SimPyScheduler)["actor_reports"]["sched"] == srep
+    assert replay(model, scheduler=SimPyScheduler)["actor_reports"]["hicache"] == crep

@@ -170,6 +170,10 @@ class _CacheState:
     write_throughs: int = 0
     restored_bytes: int = 0
     written_back_bytes: int = 0
+    peak_l1_pages: int = 0
+    peak_l1_bytes: int = 0
+    peak_l2_pages: int = 0
+    peak_l2_bytes: int = 0
 
 
 def _touch(lru: tuple[str, ...], key: str) -> tuple[str, ...]:
@@ -178,6 +182,20 @@ def _touch(lru: tuple[str, ...], key: str) -> tuple[str, ...]:
 
 def _drop_lru(lru: tuple[str, ...], key: str) -> tuple[str, ...]:
     return tuple(k for k in lru if k != key)
+
+
+def _with_cache_peaks(state: _CacheState) -> _CacheState:
+    l1_pages = sum(entry.units for _, entry in state.l1.entries)
+    l1_bytes = sum(state.meta[k].size_bytes for k, _ in state.l1.entries if k in state.meta)
+    l2_pages = sum(entry.units for _, entry in state.l2.entries)
+    l2_bytes = sum(state.meta[k].size_bytes for k, _ in state.l2.entries if k in state.meta)
+    return replace(
+        state,
+        peak_l1_pages=max(state.peak_l1_pages, l1_pages),
+        peak_l1_bytes=max(state.peak_l1_bytes, l1_bytes),
+        peak_l2_pages=max(state.peak_l2_pages, l2_pages),
+        peak_l2_bytes=max(state.peak_l2_bytes, l2_bytes),
+    )
 
 
 def tiered_cache(ctx: Binding):
@@ -724,15 +742,17 @@ def tiered_cache(ctx: Binding):
                 l1_dirty = (
                     cur.l1_dirty | {req.key} if write_policy == "write_back" else cur.l1_dirty
                 )
-                cur = replace(
-                    cur,
-                    l1=l1,
-                    l1_lru=_touch(cur.l1_lru, req.key),
-                    meta=meta,
-                    l1_dirty=l1_dirty,
-                    putting=cur.putting - {req.key},
-                    next_version=ver + 1,
-                    puts=cur.puts + 1,
+                cur = _with_cache_peaks(
+                    replace(
+                        cur,
+                        l1=l1,
+                        l1_lru=_touch(cur.l1_lru, req.key),
+                        meta=meta,
+                        l1_dirty=l1_dirty,
+                        putting=cur.putting - {req.key},
+                        next_version=ver + 1,
+                        puts=cur.puts + 1,
+                    )
                 )
                 effects = [
                     Publish(l1_ref, ver, (actor,)),
@@ -893,14 +913,16 @@ def tiered_cache(ctx: Binding):
             if xfer.kind == "restore":
                 ver = cur.next_version
                 l1 = cur.l1.install(xfer.key, xfer.l1_ref, ver, xfer.units)
-                cur = replace(
-                    cur,
-                    l1=l1,
-                    l1_lru=_touch(cur.l1_lru, xfer.key),
-                    restoring=cur.restoring - {xfer.key},
-                    next_version=ver + 1,
-                    l2_restores=cur.l2_restores + 1,
-                    restored_bytes=cur.restored_bytes + xfer.size_bytes,
+                cur = _with_cache_peaks(
+                    replace(
+                        cur,
+                        l1=l1,
+                        l1_lru=_touch(cur.l1_lru, xfer.key),
+                        restoring=cur.restoring - {xfer.key},
+                        next_version=ver + 1,
+                        l2_restores=cur.l2_restores + 1,
+                        restored_bytes=cur.restored_bytes + xfer.size_bytes,
+                    )
                 )
                 effects = [
                     Publish(xfer.l1_ref, ver, (actor,)),
@@ -949,13 +971,15 @@ def tiered_cache(ctx: Binding):
             if xfer.kind == "wt":
                 ver = cur.next_version
                 l2 = cur.l2.install(xfer.key, xfer.l2_ref, ver, xfer.units)
-                cur = replace(
-                    cur,
-                    l2=l2,
-                    l2_lru=_touch(cur.l2_lru, xfer.key),
-                    next_version=ver + 1,
-                    write_throughs=cur.write_throughs + 1,
-                    written_back_bytes=cur.written_back_bytes + xfer.size_bytes,
+                cur = _with_cache_peaks(
+                    replace(
+                        cur,
+                        l2=l2,
+                        l2_lru=_touch(cur.l2_lru, xfer.key),
+                        next_version=ver + 1,
+                        write_throughs=cur.write_throughs + 1,
+                        written_back_bytes=cur.written_back_bytes + xfer.size_bytes,
+                    )
                 )
                 effects = [
                     Publish(xfer.l2_ref, ver, (actor,)),
@@ -970,18 +994,20 @@ def tiered_cache(ctx: Binding):
                 ver = cur.next_version
                 l2 = cur.l2.install(xfer.key, xfer.l2_ref, ver, xfer.units)
                 remaining_l1 = tuple(pair for pair in cur.l1.entries if pair[0] != xfer.key)
-                cur = replace(
-                    cur,
-                    l1=SlotCache(remaining_l1),
-                    l2=l2,
-                    l1_lru=_drop_lru(cur.l1_lru, xfer.key),
-                    l2_lru=_touch(cur.l2_lru, xfer.key),
-                    l1_dirty=cur.l1_dirty - {xfer.key},
-                    writing_back=cur.writing_back - {xfer.key},
-                    next_version=ver + 1,
-                    l1_evictions=cur.l1_evictions + 1,
-                    writebacks=cur.writebacks + 1,
-                    written_back_bytes=cur.written_back_bytes + xfer.size_bytes,
+                cur = _with_cache_peaks(
+                    replace(
+                        cur,
+                        l1=SlotCache(remaining_l1),
+                        l2=l2,
+                        l1_lru=_drop_lru(cur.l1_lru, xfer.key),
+                        l2_lru=_touch(cur.l2_lru, xfer.key),
+                        l1_dirty=cur.l1_dirty - {xfer.key},
+                        writing_back=cur.writing_back - {xfer.key},
+                        next_version=ver + 1,
+                        l1_evictions=cur.l1_evictions + 1,
+                        writebacks=cur.writebacks + 1,
+                        written_back_bytes=cur.written_back_bytes + xfer.size_bytes,
+                    )
                 )
                 effects = [
                     Publish(xfer.l2_ref, ver, (actor,)),
@@ -1013,6 +1039,10 @@ def cache_report(state: _CacheState | None, params: dict) -> dict:
             "write_throughs": 0,
             "restored_bytes": 0,
             "written_back_bytes": 0,
+            "peak_l1_pages": 0,
+            "peak_l1_bytes": 0,
+            "peak_l2_pages": 0,
+            "peak_l2_bytes": 0,
             "l1_keys": [],
             "l2_keys": [],
         }
@@ -1040,6 +1070,10 @@ def cache_report(state: _CacheState | None, params: dict) -> dict:
         "write_throughs": state.write_throughs,
         "restored_bytes": state.restored_bytes,
         "written_back_bytes": state.written_back_bytes,
+        "peak_l1_pages": state.peak_l1_pages,
+        "peak_l1_bytes": state.peak_l1_bytes,
+        "peak_l2_pages": state.peak_l2_pages,
+        "peak_l2_bytes": state.peak_l2_bytes,
         "l1_keys": list(state.l1_lru),
         "l2_keys": list(state.l2_lru),
     }
@@ -1061,6 +1095,9 @@ class _PrefixState:
     puts: int = 0
     put_skipped: int = 0
     l1_evictions: int = 0
+    meta_bytes: dict[str, int] = field(default_factory=dict)
+    peak_l1_pages: int = 0
+    peak_l1_bytes: int = 0
 
 
 def prefix_cache(ctx: Binding):
@@ -1319,6 +1356,9 @@ def prefix_cache(ctx: Binding):
                 (l1_write,) = event.leases
                 ver = cur.next_version
                 l1 = cur.l1.install(req.key, l1_ref, ver, req.units)
+                meta_bytes = {**cur.meta_bytes, req.key: req.size_bytes}
+                l1_pages = sum(entry.units for _, entry in l1.entries)
+                l1_bytes = sum(meta_bytes.get(k, 0) for k, _ in l1.entries)
                 cur = replace(
                     cur,
                     l1=l1,
@@ -1326,6 +1366,9 @@ def prefix_cache(ctx: Binding):
                     putting=cur.putting - {req.key},
                     next_version=ver + 1,
                     puts=cur.puts + 1,
+                    meta_bytes=meta_bytes,
+                    peak_l1_pages=max(cur.peak_l1_pages, l1_pages),
+                    peak_l1_bytes=max(cur.peak_l1_bytes, l1_bytes),
                 )
                 effects = [
                     Publish(l1_ref, ver, (actor,)),
@@ -1391,6 +1434,8 @@ def prefix_cache_report(state: _PrefixState | None, params: dict) -> dict:
             "puts": 0,
             "put_skipped": 0,
             "l1_evictions": 0,
+            "peak_l1_pages": 0,
+            "peak_l1_bytes": 0,
             "l1_keys": [],
         }
     if state.pending_acquires or state.blocked or state.putting:
@@ -1403,5 +1448,7 @@ def prefix_cache_report(state: _PrefixState | None, params: dict) -> dict:
         "puts": state.puts,
         "put_skipped": state.put_skipped,
         "l1_evictions": state.l1_evictions,
+        "peak_l1_pages": state.peak_l1_pages,
+        "peak_l1_bytes": state.peak_l1_bytes,
         "l1_keys": list(state.l1_lru),
     }

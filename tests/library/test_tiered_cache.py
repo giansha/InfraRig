@@ -150,6 +150,10 @@ def test_pinned_l1_block_resists_eviction_until_unpinned():
     assert done["p2"]["outcome"] == "populated"
     assert done["p2"]["completed_ns"] == 50
     assert out["actor_reports"]["cache"]["l1_keys"] == ["k2"]
+    assert out["actor_reports"]["cache"]["peak_l1_pages"] == 2
+    assert out["actor_reports"]["cache"]["peak_l1_bytes"] == 400
+    assert out["actor_reports"]["cache"]["peak_l2_pages"] == 0
+    assert out["actor_reports"]["cache"]["peak_l2_bytes"] == 0
 
 
 def test_write_back_eviction_stall_vs_write_none():

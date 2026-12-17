@@ -174,6 +174,10 @@ class _State:
     cache_misses: int = 0
     cache_matched_tokens: int = 0
     cache_evict_requests: int = 0
+    peak_running_seqs: int = 0
+    peak_kv_pages_used: int = 0
+    peak_kv_pool_pages_used: int = 0
+    peak_active_kv_tokens: int = 0
 
 
 def _pages_for(tokens: int, page_size: int) -> int:
@@ -529,8 +533,31 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
             "dispatch", _make_batch_payload(batch_id, entries)
         )
 
+    def _record_peaks(
+        state: _State, running: tuple[_Req, ...], entries: tuple[_Entry, ...], view
+    ) -> _State:
+        pinned_pages: dict[str, int] = {}
+        for r in running:
+            if r.pinned_prefix_key is not None:
+                p_pages = r.cached_prefix_tokens // page_size
+                if p_pages > pinned_pages.get(r.pinned_prefix_key, 0):
+                    pinned_pages[r.pinned_prefix_key] = p_pages
+        active_pages = sum(r.held_pages for r in running) + sum(pinned_pages.values())
+        pool = view.pool(kv_pool)
+        pool_used = max(pool.capacity - pool.free, active_pages)
+        entry_end = {e.req_id: e.end_kv for e in entries}
+        active_tokens = sum(entry_end.get(r.req_id, r.computed) for r in running)
+        return replace(
+            state,
+            peak_running_seqs=max(state.peak_running_seqs, len(running)),
+            peak_kv_pages_used=max(state.peak_kv_pages_used, active_pages),
+            peak_kv_pool_pages_used=max(state.peak_kv_pool_pages_used, pool_used),
+            peak_active_kv_tokens=max(state.peak_active_kv_tokens, active_tokens),
+        )
+
     def _dispatch_or_acquire(
         state: _State,
+        view,
         *,
         allow_new: bool,
         wait_if_busy: bool,
@@ -573,6 +600,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                 in_flight=flight,
                 steps=step_num,
             )
+            new_state = _record_peaks(new_state, running, entries, view)
             return new_state, (emit_eff,)
 
         attempt_num = state.attempts + 1
@@ -599,7 +627,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
         view,
     ):
         if allow_new and cur.running:
-            return _dispatch_or_acquire(cur, allow_new=False, wait_if_busy=False)
+            return _dispatch_or_acquire(cur, view, allow_new=False, wait_if_busy=False)
 
         pool_cap = view.pool(kv_pool).capacity
         by_id = {r.req_id: r for r in cur.running}
@@ -634,7 +662,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                 preemptions=cur.preemptions + 1,
                 recomputed_tokens=cur.recomputed_tokens + victim.computed,
             )
-            next_state, more = _dispatch_or_acquire(cur, allow_new=False, wait_if_busy=False)
+            next_state, more = _dispatch_or_acquire(cur, view, allow_new=False, wait_if_busy=False)
             return next_state, (*effects, *more)
 
         # If a queued waiting request holds a pinned prefix while the lone running request
@@ -666,7 +694,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                     )
 
         return _dispatch_or_acquire(
-            cur, allow_new=not cur.running, wait_if_busy=True, tried_evict=True
+            cur, view, allow_new=not cur.running, wait_if_busy=True, tried_evict=True
         )
 
     def react(state: _State | None, event, view):
@@ -703,7 +731,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                 )
             cur = replace(cur, waiting=(*cur.waiting, req))
             if _is_idle(cur):
-                return _dispatch_or_acquire(cur, allow_new=True, wait_if_busy=False)
+                return _dispatch_or_acquire(cur, view, allow_new=True, wait_if_busy=False)
             return cur, ()
 
         if use_cache and isinstance(event, Message) and event.port == "cache_res":
@@ -731,7 +759,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                 cur = replace(cur, pending_evict=None)
                 if outcome == "evicted" and units > 0:
                     return _dispatch_or_acquire(
-                        cur, allow_new=ev.allow_new, wait_if_busy=False, tried_evict=True
+                        cur, view, allow_new=ev.allow_new, wait_if_busy=False, tried_evict=True
                     )
                 return _fallback_after_busy(
                     cur, allow_new=ev.allow_new, alloc_reqs=ev.alloc_reqs, view=view
@@ -762,7 +790,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                     cache_misses=cur.cache_misses + 1,
                 )
                 if _is_idle(cur):
-                    return _dispatch_or_acquire(cur, allow_new=True, wait_if_busy=False)
+                    return _dispatch_or_acquire(cur, view, allow_new=True, wait_if_busy=False)
                 return cur, ()
 
             if op_id in cur.cache_pinning:
@@ -784,7 +812,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                     )
                 cur = replace(cur, waiting=(*cur.waiting, req))
                 if _is_idle(cur):
-                    return _dispatch_or_acquire(cur, allow_new=True, wait_if_busy=False)
+                    return _dispatch_or_acquire(cur, view, allow_new=True, wait_if_busy=False)
                 return cur, ()
 
             raise RuntimeError(f"unexpected cache_res {event.payload!r} for {ctx.actor}")
@@ -818,6 +846,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                 pending_acquire=None,
                 steps=cur.steps + 1,
             )
+            new_state = _record_peaks(new_state, running, pending.entries, view)
             return new_state, (emit_eff,)
 
         if isinstance(event, Denied):
@@ -853,7 +882,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
             if status != "ok":
                 cur = replace(cur, in_flight=None)
                 if cur.running or cur.waiting:
-                    return _dispatch_or_acquire(cur, allow_new=True, wait_if_busy=False)
+                    return _dispatch_or_acquire(cur, view, allow_new=True, wait_if_busy=False)
                 return cur, ()
             next_idx = flight.draft_idx + 1
             next_flight = replace(flight, draft_idx=next_idx)
@@ -997,7 +1026,9 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                 )
 
             if cur.running or cur.waiting:
-                next_state, more = _dispatch_or_acquire(cur, allow_new=True, wait_if_busy=False)
+                next_state, more = _dispatch_or_acquire(
+                    cur, view, allow_new=True, wait_if_busy=False
+                )
                 return next_state, (*effects, *more)
             return cur, tuple(effects)
 
@@ -1018,6 +1049,10 @@ def batcher_report(state: _State | None, params: dict) -> dict:
             "spec_verify_tokens": 0,
             "spec_accepted_tokens": 0,
             "avg_accept_length": Fraction(1),
+            "peak_running_seqs": 0,
+            "peak_kv_pages_used": 0,
+            "peak_kv_pool_pages_used": 0,
+            "peak_active_kv_tokens": 0,
             "requests": {},
         }
         if use_draft:
@@ -1078,6 +1113,10 @@ def batcher_report(state: _State | None, params: dict) -> dict:
         "spec_verify_tokens": state.spec_verify_tokens,
         "spec_accepted_tokens": state.spec_accepted_tokens,
         "avg_accept_length": avg_accept,
+        "peak_running_seqs": state.peak_running_seqs,
+        "peak_kv_pages_used": state.peak_kv_pages_used,
+        "peak_kv_pool_pages_used": state.peak_kv_pool_pages_used,
+        "peak_active_kv_tokens": state.peak_active_kv_tokens,
         "requests": requests,
     }
     if use_draft:

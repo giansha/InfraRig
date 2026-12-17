@@ -182,6 +182,8 @@ def gqa_attention_op(
     pv_precision_mult=1,
     kv_budget=0,
     kv_stride=1,
+    include_pv=True,
+    tile_union_factor=1,
     mfu_bps=10_000,
     mbu_bps=10_000,
     streams=1,
@@ -192,9 +194,11 @@ def gqa_attention_op(
 ):
     """Build a ``gqa_attention_op@1`` MHA/GQA/Sparse-Window/Indexer operator with split QK^T & PV precisions.
 
-    Supports ``kv_budget`` bounded attention, ``kv_stride`` compressed indexers, speculative KV
-    tile sharing, and optional 2D ``calib_points`` ``[['prefill'|'decode'|'any', tokens, kv_len, ns]]``.
-    Full formulas and omissions live in ``infrarig.components.operators.attention.gqa_attention_op``.
+    Supports ``kv_budget`` bounded attention, ``tile_union_factor`` block-sparse prefill union
+    amplification, ``kv_stride`` compressed indexers, ``include_pv=False`` score-only mode (QK^T
+    + K-only traffic), speculative KV tile sharing, and optional 2D ``calib_points``
+    ``[['prefill'|'decode'|'any', tokens, kv_len, ns]]``. Full formulas and omissions live in
+    ``infrarig.components.operators.attention.gqa_attention_op``.
     """
     return Block(
         "gqa_attention_op@1",
@@ -210,6 +214,8 @@ def gqa_attention_op(
                 pv_precision_mult=pv_precision_mult,
                 kv_budget=kv_budget,
                 kv_stride=kv_stride,
+                include_pv=include_pv,
+                tile_union_factor=tile_union_factor,
                 mfu_bps=mfu_bps,
                 mbu_bps=mbu_bps,
                 streams=streams,
