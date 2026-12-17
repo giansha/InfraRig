@@ -11,7 +11,7 @@ from fractions import Fraction
 import pytest
 
 from infrarig import Model, SimPyScheduler
-from infrarig.analysis import export_dot, export_mermaid
+from infrarig.analysis import RooflineGap, export_dot, export_mermaid, roofline_gap
 from infrarig.library import (
     BF16,
     FP8,
@@ -38,6 +38,7 @@ from infrarig.library.blocks import (
     attention_op,
     batch_transfer_op,
     cached_serving_batcher,
+    closed_loop_source,
     curve_op,
     elementwise_op,
     gemm_op,
@@ -1379,3 +1380,109 @@ def test_native_peak_kv_and_cache_occupancy_reports():
     pytest.importorskip("simpy")
     assert replay(model, scheduler=SimPyScheduler)["actor_reports"]["sched"] == srep
     assert replay(model, scheduler=SimPyScheduler)["actor_reports"]["hicache"] == crep
+
+
+def test_roofline_gap_decouples_ingress_launch_and_think():
+    arch = ModelArch(
+        hidden_size=256,
+        num_layers=2,
+        num_q_heads=4,
+        num_kv_heads=2,
+        head_dim=64,
+        intermediate_size=512,
+    )
+    gpu = GPU(
+        compute=1_000,
+        memory=1_000,
+        dispatch_spec=DispatchSpec("cuda_graph", eager_launch_ns=5_000, graph_launch_ns=2_000),
+    )
+    p_ideal = derive_layer_params(
+        arch,
+        gpu,
+        efficiency=EfficiencySpec.roofline(),
+        prefill_fixed_host_ns=10_000,
+        decode_fixed_host_ns=1_000,
+        ideal_launch=True,
+    )
+    assert p_ideal["launch"]["eager_per_kernel_ns"] == 0
+    assert p_ideal["launch"]["graph_replay_ns"] == 0
+    assert p_ideal["launch"]["prefill_fixed_host_ns"] == 0
+    assert p_ideal["launch"]["decode_fixed_host_ns"] == 0
+
+    def build_closed_loop(*, eff: EfficiencySpec, ideal_launch: bool, ingress_fixed: int):
+        w = Workspace()
+        dev = w.add("gpu0", device(gpu))
+        host = w.flow("host", "cycle/ns", 1)
+        kv = w.pool("kv", "page", 256)
+        sess = w.add(
+            "sessions",
+            closed_loop_source(accumulate_context=True, think_jitter_ns=0, stage="think"),
+            scope="client",
+        )
+        ing = w.add(
+            "ingress",
+            request_ingress(
+                host, fixed_cycles=ingress_fixed, cycles_per_token=0, workers=1, stage="ingress"
+            ),
+            scope="host",
+        )
+        sched = w.add(
+            "sched",
+            serving_batcher(kv, max_num_batched_tokens=128, max_num_seqs=1, page_size=16),
+            scope="host",
+        )
+        launch = w.add(
+            "launch",
+            launch_overhead_op(
+                kernels_per_step=10,
+                eager_per_kernel_ns=0 if ideal_launch else 5_000,
+                graph_replay_ns=0,
+                prefill_fixed_host_ns=0 if ideal_launch else 20_000,
+                stage="launch",
+            ),
+            scope="gpu0",
+        )
+        op = w.add(
+            "proj",
+            gemm_op(
+                dev.compute("matmul"),
+                dev.memory(),
+                in_features=256,
+                out_features=256,
+                layers=2,
+                mfu_bps=eff.gemm_mfu_bps,
+                mbu_bps=eff.gemm_mbu_bps,
+                stage="proj_gemm",
+            ),
+            scope="gpu0",
+        )
+        fin = w.add("fin", step_finish(), scope="gpu0")
+        w.connect(sess["send"], ing["arrive"])
+        w.connect(ing["forward"], sched["arrive"])
+        w.connect(sched["completed"], sess["done"])
+        w.connect(sched["dispatch"], launch["work"])
+        w.connect(launch["next"], op["work"])
+        w.connect(op["next"], fin["work"])
+        w.connect(fin["done"], sched["step_done"])
+        w.send(0, sess["arrive"], ["s0", 2, 32, 32, 2, 100_000, "s0_pfx", 64, 0])
+        return replay(w.compile())
+
+    # Baseline: 50% MFU/MBU, 50_000 ns ingress/turn, eager launch + 20_000 ns prefill host, 100_000 ns think.
+    base_eff = EfficiencySpec(gemm_mfu_bps=5000, gemm_mbu_bps=5000)
+    base_rep = build_closed_loop(eff=base_eff, ideal_launch=False, ingress_fixed=50_000)
+    # Even if roof_rep still carries ingress & think in simulation_end_ns, roofline_gap decouples them cleanly.
+    roof_rep = build_closed_loop(
+        eff=EfficiencySpec.roofline(), ideal_launch=True, ingress_fixed=50_000
+    )
+
+    gap = roofline_gap(base_rep, roof_rep, device_scopes=("gpu0",))
+    assert isinstance(gap, RooflineGap)
+    assert gap.baseline_device_ops_ns == 2 * gap.roofline_device_ops_ns
+    assert gap.operator_efficiency_pct == 50.0
+    assert gap.baseline_client_wait_ns == 100_000
+    assert gap.baseline_active_wall_ns == gap.baseline_wall_ns - 100_000
+    assert gap.overhead_breakdown_ns["ingress"] == 100_000  # 2 turns * 50_000
+    assert gap.overhead_breakdown_ns["launch"] > 0
+    assert gap.active_system_efficiency_pct < gap.operator_efficiency_pct
+    assert gap.stage_headroom_ns["proj_gemm"]["headroom_ns"] == gap.roofline_device_ops_ns
+    assert json.loads(json.dumps(gap.to_dict()))["operator_efficiency_pct"] == 50.0

@@ -623,6 +623,7 @@ def derive_layer_params(
     fixed_host_ns: int = 0,
     prefill_fixed_host_ns: int = 0,
     decode_fixed_host_ns: int = 0,
+    ideal_launch: bool = False,
     kernels_per_layer: int = 6,
     calibration: CalibrationStore | Path | str | None = None,
     hardware_id: str | None = None,
@@ -800,14 +801,14 @@ def derive_layer_params(
 
     out["launch"] = dict(
         kernels_per_step=arch.num_layers * kernels_per_layer + 2,
-        eager_per_kernel_ns=device.dispatch.eager_launch_ns,
-        graph_replay_ns=device.dispatch.graph_launch_ns,
+        eager_per_kernel_ns=0 if ideal_launch else device.dispatch.eager_launch_ns,
+        graph_replay_ns=0 if ideal_launch else device.dispatch.graph_launch_ns,
         graph_max_tokens=graph_max_tokens,
         graph_max_seqs=graph_max_seqs,
         graph_prefill=graph_prefill,
-        fixed_host_ns=fixed_host_ns,
-        prefill_fixed_host_ns=prefill_fixed_host_ns,
-        decode_fixed_host_ns=decode_fixed_host_ns,
+        fixed_host_ns=0 if ideal_launch else fixed_host_ns,
+        prefill_fixed_host_ns=0 if ideal_launch else prefill_fixed_host_ns,
+        decode_fixed_host_ns=0 if ideal_launch else decode_fixed_host_ns,
         stage="launch",
     )
 
