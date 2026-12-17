@@ -4,7 +4,7 @@
 
 </div>
 
-# Agent-Driven General Inference System Simulation Platform
+# InfraRig Inference System Simulation and Design Space Exploration
 
 ## Research Goals & Core Stance
 
@@ -12,9 +12,16 @@ The performance of an inference system emerges jointly from model structure, act
 
 Consider reallocating fixed homogeneous instances between Decode and Prefill roles: expanding Prefill capacity can reduce queuing for long prompts while shrinking decode service capacity, and co-locating KV Cache hits onto fewer instances may bottleneck local egress bandwidth. Average arrival rate, isolated peak FLOPS, or single-run throughput alone rarely settles that trade-off.
 
-InfraRig investigates an industrial-style simulation workflow: **the platform supplies composable modeling primitives while AI agents construct executable models from source code, configs, and observations, then refine models and evaluate optimizations against targeted real experiments.** Every model declares which question it answers, what assumptions it rests on, and which conclusions enjoy empirical evidence—aiming to make trustworthy architectural decisions across unseen stacks under bounded measurement cost. [1, 2, 11–15]
+InfraRig supports multi-scale performance simulation and design space exploration (DSE) for inference infrastructure. **How can a simulation predict the gains, bottleneck shifts and operating conditions of an optimization before anyone measures the target or even implements the change? Which unknowns could reverse the decision, and how much simulation time is worth spending to resolve them?**
 
-Every model must run standalone without the agent that generated it: another engineer must be able to inspect derivations, swap local assumptions, replay workloads, and trace why decisions shift. Existing simulators, domain blocks, and profiling tools are reused whenever their expressible semantics and validation evidence match.
+Two research tracks share execution semantics, a model library and user workspaces. Each delivers useful results independently. [1, 2, 11–15]
+
+| Track | Starting point | Deliverable and evaluation |
+|---|---|---|
+| Predictive simulation and DSE | Hardware specifications, algorithm and implementation descriptions, configuration and expected traffic | Screen designs against quality, capacity and service constraints. Predict gains and reversal conditions, then test on unseen designs when available |
+| Diagnosis and model correction | Deployed source, configuration, traces and measurements | Locate the earliest divergence and distinguish competing explanations. Test revisions under independent conditions |
+
+**Engineers can use the simulation engine, exploration tools and agent workflows in layers.** The engine must support building and running models without an agent, target profiles or a calibration store. Exploration compares alternatives under matched workloads. An agent can propose designs, select local refinements and plan experiments. Users own the system design and experimental policy in their workspace. Other researchers should be able to inspect derivations, replace assumptions and replay results.
 
 ### Scope From Single GPU to Heterogeneous Clusters
 
@@ -124,25 +131,36 @@ Observability determines safe coarsening: consumers needing whole-tensor complet
 
 Unknown parameters may remain open during graph exploration yet must resolve to explicit assumptions or ranges prior to execution; lattice/graph provenance checks expose which predictions depend on uncalibrated extrapolations. [2, 3, 15]
 
-## Dual Feedback Loop: Calibrating Models & Tuning Systems
+## Predictive Simulation and Retrospective Diagnosis
 
-Simulation models and live inference stacks co-evolve from shared traces with distinct objectives: refining the model improves out-of-distribution generalization, while modifying the live stack raises real Goodput within quality and SLO limits. [11–13, 15]
+An optimization can remove work and introduce new costs. Switching the probability–value product (PV) in sparse attention from FP16 to FP4 may save arithmetic time while adding layout conversions, dynamic quantization and synchronization. Changing only peak throughput leaves the break-even point unexplored. Replay the same requests and trace which local changes reach the system critical path. [8, 9]
 
 ~~~mermaid
 flowchart TD
-    S["Live Inference System · Source, Config, Traffic"] --> M["Agent Builds Executable Simulation"]
-    M --> P["Predict Bottlenecks & Candidate Rankings"]
-    P --> Q{"Could unresolved divergence flip the choice?"}
-    Q -->|"Yes, and probe ROI is high"| E["Run Discriminating Measurement"]
-    E --> C["Revise Params, Wiring, or Local Fidelity"]
+    S["Hardware, algorithms, implementation assumptions and traffic"] --> M["Build baseline and candidate models"]
+    M --> P["Compare feasibility, bottlenecks and gains"]
+    P --> Q{"Could the unknowns change the choice?"}
+    Q -->|"Yes, refinement is worthwhile"| F["Expand sensitive regions or compare alternative structures"]
+    F --> M
+    Q -->|"Stable or budget exhausted"| B["Freeze forecasts and report choices, ties or reversal conditions"]
+    B -->|"Independent measurements available"| V["Check gains, quality and rankings"]
+    R["Existing traces and configuration"] --> D["Locate divergence and design discriminating tests"]
+    V -->|"Disagreement"| D
+    D --> C["Revise parameters, dependencies or policies and reserve a new holdout"]
     C --> M
-    Q -->|"Winner stable within tolerable regret"| V["Independently Validate Top Candidate & Quality"]
-    Q -->|"Undecidable or probe cost too high"| B["Report Conditional Choice / Inversion Bounds"]
-    V -->|"Meets SLO & quality"| S
-    V -->|"Measured != Predicted"| E
 ~~~
 
-*Closed-loop research workflow: measurements and optimization compete for GPU/engineering budget, allowing justified early stops or explicit uncertainty bounds.*
+### Choosing Fidelity Before Measuring the Target
+
+Start where designs differ in execution and uncertainty can change feasibility or ranking. Use the same scenarios for shared hardware parameters and external arrivals. Let batching, queues and contention evolve separately in each design. Keep a region coarse when its error largely cancels across designs and leaves constraints intact. Report the conditions that reverse a choice and the quantities still unknown.
+
+Let $X$ contain the candidate designs and $\Theta$ the stated parameter and structural scenarios. Let $X_\theta$ contain the designs satisfying all constraints in scenario $\theta$. For a design $x$ feasible across all scenarios, the worst excess latency is
+
+$$
+R(x)=\sup_{\theta\in\Theta}\left[T(x,\theta)-\min_{y\in X_\theta} T(y,\theta)\right].
+$$
+
+Use the same latency definition throughout. If no common feasible design exists, report feasibility by scenario. A finite sweep supports claims only over the scanned scenarios. A confidence interval requires a probability model. Use this risk for screening and the measured decision regret below for subsequent independent evaluation.
 
 ### From Operation Intents to Execution Traces
 
@@ -158,14 +176,17 @@ Align source-permitted paths, runtime flags, and trace-confirmed paths to classi
 - **Structural Error**: Missing dependencies, host serialization, or hidden shared bottlenecks (fitting total duration by throttling link rate mispredicts host parallelization benefits).
 - **Policy / Workload Error**: Batching rules, preemption, cache eviction, burstiness, or multi-turn state growth hidden under single-request tests.
 - **Measurement Error**: Timing boundary mismatches, profiling sync overhead, warm/cold OS caches, or cross-device clock skew.
+- **Runtime state changes** include first-use compilation, resource degradation and isolated stalls. Preserve the observations and separate steady costs from transitions. Replacing outliers yields a diagnostic counterfactual.
 
 ### Value-of-Information Measurement Selection & Stopping Criteria
 
-Prefer experiments where surviving hypotheses predict opposite directions—e.g. comparing concurrent same-egress vs isolated transfers to test link contention—rather than repeating low-information solo runs. Stop refining once decision regret across the surviving plausible model set $H \in \mathcal H$ falls below acceptable tolerance (and flag shared unverified assumptions even when surviving models agree). [15]
+Prefer experiments where surviving hypotheses predict opposite directions, such as concurrent transfers over shared versus independent egress. Stop when a design remains feasible with tolerable regret across plausible structures. Report shared unverified assumptions. A reversal boundary is a useful result even without a target machine. Evaluate realized gains separately when independent evidence arrives. [15]
 
 Consider a colocated baseline taking `50 ms` to reach two KV-dependent decode tokens vs PD disaggregation at `42 ms` plus critical-path KV transfer time: transfer latency `< 8 ms` cleanly locates the decision boundary without waiting for full end-to-end exhaustive grid sweeps.
 
 ## Evaluating Trustworthiness
+
+Declare the permitted evidence before prediction and score pure analytical, zero-shot target and calibrated results separately under the [library validation rules](MODEL_LIBRARY.md#prediction-evidence). Freeze designs, assumptions, model versions and forecasts before opening the holdout. Cases used to revise a model remain useful regressions. Generalization requires fresh blind tests.
 
 | Verification Question | Required Evidence |
 |---|---|
@@ -200,6 +221,7 @@ Evaluate long-term memory strictly on unseen stacks by measuring total adaptatio
 
 ## Long-Term Research Questions
 
+- **Predicting gains on unseen designs.** Under a fixed simulation budget, which execution details improve direction accuracy and reduce regret across unseen shapes, implementations and hardware? Do they save enough wasted development and testing to justify their cost? See the [roadmap](ROADMAP.md#predictive-track).
 - **Cross-System Transfer**: Preserving diagnostic invariants (e.g., *"check if host prep stalls async copy submit"*) alongside failure triggers rather than brittle hardware constants. [16]
 - **Adaptive Multi-Fidelity Modeling**: Choosing automatically where to expand or coarsen subgraphs based on decision sensitivity while preserving boundary consistency. [5, 6, 11, 15]
 - **Bootstrap Self-Optimization**: Using InfraRig to tune the very inference stack hosting the agent—accounting for cross-version continuity, in-flight request draining, fallback safety on bad builds, and net token/time balance. [14, 18, 19]

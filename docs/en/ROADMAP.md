@@ -6,9 +6,9 @@
 
 # InfraRig Research & Development Roadmap
 
-InfraRig enables engineers and AI agents facing unfamiliar inference systems to start from hardware specs, model architectures, engine source code, and limited observations to build standalone discrete-event simulations, isolate critical-path and contention bottlenecks, and evaluate scheduling or topology trade-offs. Simulation scope spans steady-state throughput and time-to-first-token (TTFT) as well as transient phenomena such as traffic bursts, multi-turn closed loops, mixed long/short concurrency, link degradation, and failover recovery.
+InfraRig lets engineers explore designs before buying hardware, implementing an optimization or deploying a service. They can build white-box models from hardware specifications, algorithms, implementation assumptions and expected traffic. Once a system exists, they can align traces, diagnose discrepancies and test optimizations. Both tracks cover steady service, bursts, closed-loop conversations, mixed request lengths, link degradation and recovery.
 
-> **Status Note**: Phases and milestone versions specify research questions and user-facing capability boundaries; timelines adapt continuously as real-system studies validate assumptions.
+> **Version numbers are proposals.** v0.1 describes the current foundation. Later milestones identify independently testable capabilities. A and B can proceed in parallel and have separate acceptance criteria. Prediction can proceed without target hardware, calibration data or an agent.
 
 ## 1. Current Baseline (v0.1 Foundation Ready)
 
@@ -19,6 +19,8 @@ InfraRig already ships the deterministic reference kernel, 7-layer composable st
 - **First-Principles Operators, Heterogeneous Hardware & Microbenchmark Calibration**: Provides vendor-neutral hardware abstractions (`DeviceSpec`: `GPU` / `NPU` / `TPU` and heterogeneous `NodeSpec`), extensible quantization rules (`DType` / `QuantPolicy.from_hf_config()`), model derivation (`ModelArch` / `derive_layer_params()` / `EfficiencySpec.roofline()`), and reusable per-layer CSV microbenchmark tooling (`CalibrationStore` / `build_bench_plan` / `run_microbench`).
 - **Standalone Workspaces & Zero-Code Exports**: Engineers and agents assemble mixed-fidelity graphs via `Workspace`, `@subsystem`, `refine`, and `expand` while preserving `metadata.hierarchy`; compiled models replay standalone via `python -m infrarig <model.json>` and export Perfetto Trace JSON, collapsible hierarchical Mermaid/DOT topologies, and standalone SVG swimlanes (L1 visualization baseline).
 
+Users can already vary candidates manually and replay them. Peak rates and fixed utilization assumptions provide a baseline. Predictive accuracy on unseen shapes, optimizations and hardware still requires independent tests. Systematic search, uncertainty analysis and autonomous research are planned.
+
 See [Simulation Principles](INFERENCE_SIMULATION_PRINCIPLES.md), [Workspace Guide](WORKSPACE.md), and [Model Library Spec](MODEL_LIBRARY.md).
 
 ## 2. Research Phases & Evolution
@@ -28,10 +30,10 @@ See [Simulation Principles](INFERENCE_SIMULATION_PRINCIPLES.md), [Workspace Guid
 | **0 · Scope & Positioning** | Which inference system decisions justify simulation? | Evidence boundaries, decision regret framework, and core design principles | Completed |
 | **1 · Execution Semantics & Contract** | Can frameworks and hardware share unified time, lease, flow, and visibility semantics? | v0.1 core semantic contract and C1–C9 counterexample suite | Completed |
 | **2 · Reference DES Kernel** | Can contention, cancellation, in-place overwrites, and in-flight rate updates stay strictly consistent? | Reference kernel, Heap/SimPy parity tests, and deterministic replay | Completed |
-| **3 · Multi-Scale Catalog & Single/Multi-GPU Modeling** | Can one composable block library assemble both single-GPU operator pipelines and multi-node serving? | 7-layer catalog, heterogeneous device specs, standalone example workspaces & single/multi-node structural alignment | **In Progress** |
-| **4 · Autonomous Agent Modeling** | Can agents pick granularity by decision sensitivity, surface missing mechanisms, and design discriminating runs? | Source/Profile → selective expansion → competing hypothesis pruning → held-out validation loop | Planned |
+| **3 · Multi-scale modeling and validation** | Can shared blocks model one GPU and multiple nodes and predict changes without target calibration? | Standalone workspaces, analytical baselines, held-out shapes, trace alignment and error decomposition | **In progress** |
+| **4 · Design space exploration and agent modeling** | When is an optimization worth developing? Where does fidelity matter? | Independent constrained search, ranking and reversal boundaries. Agents propose alternatives, compare hypotheses and design tests | Planned |
 | **5 · Cross-Architecture Knowledge Transfer** | Do historical mechanisms, counterexamples, and signatures cut adaptation cost on unseen systems? | "From-scratch vs knowledge-reuse" benchmark on held-out systems (including negative-transfer cost) | Planned |
-| **6 · Cluster Extrapolation & Resilience** | What are the limits when extrapolating single-node measurements to cluster failover and bursts? | Burst/tidal transients, link failover, decision-inversion boundaries, and minimal calibration recipes | Planned |
+| **6 · Cluster extrapolation and resilience** | Which deployment and recovery decisions can analytical models, transferred priors and partial calibration each support? | Bursts, periodic loads, degradation, rerouting and recovery, with tests of reversal conditions and minimal probes | Planned |
 | **7 · Bootstrap Self-Optimization** | Can an agent use simulation loops to safely optimize the serving stack running the agent itself? | Independent gating, safe rollback, and full accounting of inference & switching overhead | Long-Term |
 
 ## 3. Release Capability Milestones
@@ -39,15 +41,36 @@ See [Simulation Principles](INFERENCE_SIMULATION_PRINCIPLES.md), [Workspace Guid
 | Version | User-Facing Capabilities | Target Phases |
 |---|---|---|
 | **v0.1** | Assemble single- and multi-node topologies (operator pipelines, MoE EP, PD disaggregation, continuous batching, tiered caching, speculative decoding, open/closed workloads) in standalone Python workspaces using the 7-layer library and `@subsystem`, with optional CSV microbenchmark calibration, zero-code JSON replay, and L1 exports (Perfetto / Mermaid / DOT / SVG) | Phases 2–3 |
-| **v0.2** | Import real hardware profiles and traces for automatic object-to-event correlation and earliest-divergence attribution across scopes, paired with a lightweight read-only interactive inspector | Phases 3–4 |
-| **v0.3** | Autonomous competing-hypothesis generation, minimal measurement scheduling, and candidate ranking by agents; upgrades UI into a human-in-the-loop review workbench (model structural diffs, decision-inversion bounds & live what-if sweeps) | Phase 4 |
-| **v0.4** | Cross-experiment retrieval of component structures, evidence bounds, and failure regimes, plus a graphical topology editor synchronized bidirectionally with Python workspaces atop stabilized port contracts | Phase 5 |
-| **v0.5** | Extrapolate single-node or partial measurements to multi-node heterogeneous clusters under traffic spikes, PD ratio tuning, EP load balancing, link degradation, instance failure, and timeout rerouting, outputting robust choices and minimal cluster probe recommendations | Phase 6 |
+| **v0.2A · Analytical prediction** | Predict cost changes across unseen shapes and optimizations from algorithmic work, implementation paths and hardware resources. Select fidelity by decision sensitivity. Report assumptions, validity and simulation cost | Phase 3 |
+| **v0.2B · Measured comparison** | Import profiles and traces, correlate objects and events, and locate the earliest divergence by scope. Separate structural, parameter, measurement and runtime state effects. Provide a read-only inspector | Phases 3–4 |
+| **v0.3A · Design space exploration** | Declare variables, constraints and objectives in a workspace. Compare parameters, implementations, algorithms, topologies, devices and workloads. Screen infeasible designs and report Pareto frontiers, sensitivities and reversal conditions | Phase 4 |
+| **v0.3B · Agent research** | Agents assemble models, propose candidates and competing explanations, select local refinements and plan minimal probes. Review structural changes alongside evidence | Phase 4 |
+| **v0.4** | Transfer structures, priors, counterexamples and failure conditions across architectures. Evaluate benefits and negative transfer. Synchronize graphical topology editing with user workspaces | Phase 5 |
+| **v0.5** | Evaluate PD ratios, EP balancing, degraded links, restarts, timeout rerouting and state recovery in heterogeneous clusters. Compare zero-shot and partially calibrated recommendations and probe plans | Phase 6 |
 | **Future** | Self-hosted inference infrastructure bootstrap optimization, cross-generation state handoff, and safe rollback | Phase 7 |
+
+<a id="predictive-track"></a>
+
+### Near-term evaluation and research cases
+
+| Track | Evidence of progress |
+|---|---|
+| v0.2A | Freeze inputs, models, forecasts and compute budget. Compare latency error, direction of gains, bottlenecks and simulation time per design with a fixed-efficiency baseline on independently held-out shapes and implementations. Mark unmeasured forecasts as awaiting validation |
+| v0.2B | Reconstruct timing boundaries and review the earliest divergence and competing explanations. Preserve raw anomalies and evaluate corrections on fresh holdouts |
+| v0.3A | Reproduce screening, rankings or ties under matched quality constraints, service objectives and offered traffic. Report reversal conditions, decision regret and search cost |
+| v0.3B | Compare against a human-authored workspace given the same evidence and budget. Check whether the agent cuts modeling or measurement cost while preserving decision quality |
+
+Start with these cases under the [library validation rules](MODEL_LIBRARY.md#prediction-evidence). Reserve known outcomes for diagnosis and regression, and unseen combinations for blind tests. Specific formulas, interfaces and parameter selection remain open for v0.2A design.
+
+- **Exact-V versus FP4 PV.** Can arithmetic savings offset layout changes, quantization and extra compute? Check direction even when absolute times agree.
+- **Prefill chunks of 1024–8192 tokens.** How do operator shape, launch amortization, scratch memory and queues affect the choice?
+- **DFlash block size and concurrency.** When does speculative decoding improve SLO-compliant Goodput across acceptance lengths and state budgets?
+
+Keep Strata expert prefetch and multi-node MoE as structurally different transfer checks. Fitting a known single-GPU case cannot establish predictive accuracy on other hardware.
 
 ## 4. Visualization & Human-Interactive Progression (L1 / L2 / L3)
 
-To deliver immediate debugging value for infrastructure engineers while keeping kernel contracts agile, visual and interactive tooling rolls out in three tiers:
+L1–L3 here describe visualization only. Simulation and search should also work independently through the CLI and Python workspaces.
 
 | Tier | Capabilities | Target Milestone | Design Principle |
 |---|---|---|---|

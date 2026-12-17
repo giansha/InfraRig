@@ -8,7 +8,7 @@
 
 InfraRig 采用 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 编译式装配** 的架构：运行库负责稳定组件行为、异构硬件资源组（`device` / `node` / `gpu` / `gpu_node`）、命名空间封装与契约校验；完整服务拓扑、专家放置、通信选路、负载条件和局部细化策略由工程师或 Agent 在独立 Python 工作区中自由编排。框架版本、实测标定包与适用范围随具体实验或工作区管理，不硬编码进标准目录。
 
-组件编排、导出与标定调用方式见[工作区指南](WORKSPACE.md)，演进计划见[路线图](ROADMAP.md)。
+标准库同时服务于部署前的白盒推演与部署后的轨迹诊断。工程师应能仅凭硬件规格、算法与实现描述、负载和显式假设比较方案。Agent、目标机实测与标定包都是可选输入。组件使用见[工作区指南](WORKSPACE.md)，研究目标见[项目原理](INFERENCE_SIMULATION_PRINCIPLES.md)，交付计划见[路线图](ROADMAP.md#predictive-track)。
 
 ## 先从用户工作区开始
 
@@ -21,7 +21,7 @@ InfraRig 采用 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 
 
 标准化能力体系按 7 层结构尺度统一组织，支持**零实测先验推导 + 可选微基准标定 + Roofline 上限分析**：
 - **异构硬件（亚卡资源级 / 卡级 / 节点级）**：[infrarig/library/hardware](../../infrarig/library/hardware) 定义亚卡原语 `ComputeUnitSpec` / `MemoryTierSpec` / `DispatchSpec`、统一抽象基类 `DeviceSpec` 与 `NodeSpec`，内置 `GPU`（统一 `compute` 争用）、`NPU`（Cube + Vector 解耦）、`TPU`（MXU + VPU + 编译态低发射），支持单节点混部异构加速卡。
-- **去厂商化数据类型与架构推导**：[infrarig/library/quant.py](../../infrarig/library/quant.py) 提供可扩展 `DType`（内置 `FP32` / `FP16` / `BF16` / `FP8` / `INT8` / `NVFP4("9/2")` / `MXFP4("17/4")` / `W4A16_G128("33/8")`）与作用域规则 `QuantPolicy` / `QuantRule`（含 `QuantPolicy.from_hf_config()` 自动解析 `compressed-tensors` / `modelopt` / `fp8` / `awq` / `gptq` 的 `quantization_config` 与 `ignore`）；[infrarig/library/arch.py](../../infrarig/library/arch.py) 提供 `ModelArch.from_hf_config`（支持 `attn_output_gate` / `output_gate_type` 与滑窗/稀疏索引器几何）、`EfficiencySpec.roofline()`、`derive_layer_params()`（混合精度下自动拆分 `shared_ffn`，稀疏索引器自动启用 `include_pv=False`）以及全栈显存核算 `estimate_memory_budget()` / `MemoryBudget`，统一对接任意 `DeviceSpec`。
+- **去厂商化数据类型与架构推导**：[infrarig/library/quant.py](../../infrarig/library/quant.py) 提供可扩展 `DType`（内置 `FP32` / `FP16` / `BF16` / `FP8` / `INT8` / `NVFP4("9/2")` / `MXFP4("17/4")` / `W4A16_G128("33/8")`）与作用域规则 `QuantPolicy` / `QuantRule`（含 `QuantPolicy.from_hf_config()` 自动解析 `compressed-tensors` / `modelopt` / `fp8` / `awq` / `gptq` 的 `quantization_config` 与 `ignore`）；[infrarig/library/arch.py](../../infrarig/library/arch.py) 提供 `ModelArch.from_hf_config`（支持 `attn_output_gate` / `output_gate_type` 与滑窗/稀疏索引器几何）、`EfficiencySpec.roofline()`、`derive_layer_params()`（混合精度下自动拆分 `shared_ffn`，稀疏索引器自动启用 `include_pv=False`）以及静态显存预算估算 `estimate_memory_budget()` / `MemoryBudget`，统一对接任意 `DeviceSpec`。
 - **可复用算子微基准标定**：[infrarig/library/calibration.py](../../infrarig/library/calibration.py) 提供 `CalibrationStore`、`BenchPlan`、`build_bench_plan()`、`run_microbench()`、`make_pytorch_runner()` 与 CLI（`python -m infrarig.library.calibration inspect|run`），支持命中 CSV 时生成校准 `Flow`、未命中自动回退几何 Roofline 公式。
 - **分层算子与系统组件**：算子级 `gemm_op@1`、`gqa_attention_op@1`（支持 `kv_budget` 滑窗/Top-K 稀疏、`tile_union_factor` 块稀疏并集放大、`kv_stride` 压缩索引器与 `include_pv=False` 纯评分模式）、`linear_attn_op@1`（GDN/Mamba $O(1)$ 状态）、`grouped_moe_op@1`（Coupon Collector + 共享专家 + 路由倾斜）、`elementwise_op@1`、`attention_op@1`、`curve_op@1`、`roofline_op@1`、`expert_stage@1`、`expert_work@1`、`batch_join@1`、`step_finish@1`（资源角色统一为 `compute` / `memory`）；执行流级 `host_thread@1`、`request_ingress@1`（HTTP/Tokenizer/IPC 前端主机流）、`launch_overhead_op@1`（支持分离的 `prefill_fixed_host_ns` / `decode_fixed_host_ns`）与流水线分段模板；卡级 `continuous_batcher@1` / `serving_batcher@1` / `cached_serving_batcher@1` / `spec_serving_batcher@1`（独立 Draft + Target Verify 两阶段投机解码，原生上报 `peak_kv_pages_used` / `peak_kv_pool_pages_used` / `peak_active_kv_tokens` / `peak_running_seqs`）、`state_pool_gate@1`（混合递归状态槽池准入与前缀检查点开关）及 `prefix_cache@1` / `tiered_cache@1`（原生上报 `peak_l1_pages` / `peak_l1_bytes` / `peak_l2_pages` / `peak_l2_bytes`）、`admission@1` / `staging@1` / `compute@1`；通信级 `topk_router@1`、`barrier@1`、`p2p_link@1`、`rdma_path@1`、`rdma_compute_path@1`、`all_reduce@1`、`all_reduce_compute@1`、`kv_transfer@1`、`batch_transfer_op@1`（步级卸载/嵌入搬运，与 `tiered_cache` 共享物理链路争用）；集群控制 `rate_control@1`；可配置开环/闭环流量源 `open_workload@1`、`closed_loop_source@1`、`request_source@1`、`operator_source@1`、`cache_driver@1`、`comm_driver@1`。
 
@@ -81,6 +81,50 @@ for model in (coarse, tail, burst):
 ### 3. 证据与适用范围
 
 相同的组件拓扑可以绑定不同来源的参数包：理论硬件峰值、单算子微基准、端到端校准曲线，或用于探索边界的显式假设值。模型迁移到新硬件、新框架版本或新并发区间时，组件结构与连接契约可以直接复用，带宽、启动开销、效率系数和重叠前提必须重新核验并标注来源。
+
+## 面向事前预测的模型要求
+
+以下是模型贡献和评审的依据。当前版本已支持工作量推导、固定效率先验、可选标定与变体重放。更细的解析模型、自动探索和跨硬件预测验证仍在规划中。
+
+### 对照同一算法的不同实现
+
+| 建模问题 | 组件应说明的内容 |
+|---|---|
+| 算法需要完成什么工作？ | 给出输入形状、数学语义、有效工作量和质量约束。说明哪些工作由输入内容或运行状态决定 |
+| 实现如何改变工作？ | 列出分块、融合、重排、量化、填充、临时存储和同步的增减。分别记录存储、计算与累加精度 |
+| 硬件如何执行？ | 标明共享资源身份、可重叠条件、容量限制与代价归属。区分规格上限、推导量、效率假设与校准值 |
+
+对每项优化同时写出节省和新增的成本，检查哪一项可能改变关键路径。若模型只允许单调加速，说明在什么假设下成立、遗漏哪些反向代价。例如只调整 PV 峰值倍率可以估计理想算术收益，尚不足以推荐需要动态量化和重排的 FP4 实现。
+
+### 混合保真度与局部替换
+
+快速筛选可从理想 Roofline 开始，逐步引入架构感知的解析估计、分块与资源驻留分析、更细的执行流水线。实测标定或轨迹重放提供另一种证据来源，其外推范围需要单独核验。结构尺度、行为保真度与证据来源彼此独立。一个子系统可以采用细粒度解析模型，其他区域继续使用粗模型。
+
+优先展开会改变候选可行性、排序或选型损失的局部。替换时保持端口语义、外部请求和共享资源身份可比，说明物理工作量为何变化，避免父子重复计费。保留粗模型，对照预测改善与每个设计点的仿真成本。
+
+<a id="prediction-evidence"></a>
+
+### 预测所用证据与验证范围
+
+实验前声明目标硬件、软件版本、工作负载和留出范围。对照以下三种模式分别报告结果。
+
+| 模式 | 预测阶段允许的证据 |
+|---|---|
+| 纯解析（Pure Analytical） | 硬件规格、算法、源码、解析推导与明确的未拟合假设。不得以性能实测拟合或挑选模型、参数 |
+| 目标零标定（Zero-shot Target） | 可复用其他系统的经验先验，注明来源和迁移假设。目标系统的性能观测只在冻结预测后用于评分 |
+| 目标已标定（Calibrated） | 可用目标机微基准或历史轨迹拟合。记录命中、插值、回退和外推范围，留出独立条件评分 |
+
+没有加载 CSV 不能证明零标定。若根据目标性能实测选择了分支、效率或固定开销，须披露该依赖并归入目标已标定。只对部分组件做过目标标定时，整图按已标定报告，另列各组件的来源。`EfficiencySpec.roofline()` 描述理想速率，默认 `EfficiencySpec()` 给出固定利用率先验。二者的仿真耗时比不能充当硬件实测利用率。
+
+| 验证范围 | 所需检验 |
+|---|---|
+| V0 数学与实现 | 手算工作量、单位、容量与资源守恒 |
+| V1 物理趋势 | 改变带宽、并发或依赖，验证在声明的假设下瓶颈如何转移 |
+| V2 未见形状 | 隔离目标形状，检验代价与趋势 |
+| V3 未见优化 | 先预测再揭示实现对照结果，检验收益方向、幅度和排序 |
+| V4 未见硬件或系统 | 整体留出目标设备或框架，比较纯解析与迁移先验的预测表现 |
+
+V0–V4 描述证据覆盖范围，须同时注明预测模式。对固定负载与服务目标，记录绝对误差、相对基线的收益误差、方向正确率、Top-K 命中率、选型损失与搜索成本。报告有效样本数和并列、无法判断的比例。没有独立实测时只给出条件性预测与未验证项。
 
 ## 领域端口与消息契约
 
@@ -182,11 +226,11 @@ flowchart LR
 - **按作用域统计忙碌与重叠**：[轨迹统计模块](../../infrarig/analysis/intervals.py)支持在 `Workspace(stages=..., overlap=...)` 中声明任意领域阶段名，并在 CLI 与报告中同时输出整图 `global` 并发指标与按设备/作用域分组的 `by_scope` 忙碌与重叠指标，避免多卡并发时将不同设备的传输与计算误算为单卡重叠。
 - **层次元数据与标准观测导出（L1）**：`Workspace.compile()` 在 `metadata.hierarchy` 保留 `@subsystem` 嵌套层级树与暴露端口；[Perfetto 导出](../../infrarig/analysis/trace_export.py)与[拓扑/SVG 导出](../../infrarig/analysis/topology_export.py)及 CLI 开关（`--export-trace`、`--export-mermaid`、`--export-dot`、`--export-svg`、`--collapse`）可直接产出 Perfetto Trace JSON、可折叠分层拓扑图与纯 SVG 泳道时间线。
 
-## Agent 工作流程
+## 工程师与 Agent 的建模流程
 
 1. **明确问题与反例。** 指定候选方案、不可破坏的质量与资源条件、目标指标（吞吐、TTFT、TPOT、尾延迟或方案排序）以及可接受的决策损失。在拟合前切分校准、诊断与留出范围，保存粗粒度基线模型与结果摘要。
 2. **在独立工作区映射源码与拓扑。** 在 Agent 自己的工作区（单文件或按硬件、路由、通信、子系统拆分的多文件目录）中，将目标系统的设备、线程、执行流、同步屏障、缓存池和路由策略映射到标准组件。逐条区分源码允许的边、当前配置启用的边、实测轨迹证实的边和待检验的边，使用关联标识而非时间接近度核验因果依赖。
 3. **优先拼装标准组件与 `@subsystem`。** 用 `python -m infrarig.library` 和 `--templates` 检索标准组件与硬件资源组，在工作区先以最简粒度拼出端到端可运行图，通过 `Workspace.compile()` 与 CLI 校验重放，确认共享链路、多卡算力和容量池的物理身份唯一后再填入校准或假设参数。
-4. **在校准数据中按作用域定位最早分歧。** 结合 `by_scope` 报告逐设备对齐请求准入、缓存命中、分片路由、主机提交、设备执行区间与结果可见时刻。若真实系统出现了当前粒度在结构上无法产生的行为，优先检查对应组件的边界假设。
-5. **按决策敏感性局部展开。** 先评估某处缺失细节能否改变目标指标或推翻候选方案排序；能证明不影响决策的局部保留粗模型。确需细化时，在工作区用自定义 `@subsystem` 替换目标局部，或对已有 JSON 调用 `refine` / `expand`，核对替换前后工作量守恒、新增参数来源及仿真区间增长成本。
+4. **按可用证据选择分析路径。** 事前推演在各候选间配对外部请求与共享假设，重新推导工作量，检查约束、瓶颈和排序反转条件。事后诊断结合 `by_scope` 对齐准入、缓存、路由、主机提交、设备执行与可见时刻，定位最早分歧。
+5. **按决策敏感性局部展开。** 在工作区用自定义 `@subsystem` 替换目标局部，或对已有 JSON 调用 `refine` / `expand`。核对语义等价条件、各项成本的变化及新增参数的来源。
 6. **隔离局部扩展，保留竞争解释并独立评分。** 标准库缺少某项运行时机制时，先在工作区通过 `Workspace(extra=...)` 实现并验证，经两个系统或独立反例核实共性后再沉淀进运行库。锁定模型结构与参数后再计算留出集误差；若总误差很小但分项偏差互相抵消，继续标记未解耦的机制。对于缺乏目标集群实测的多卡/跨节点推演，显式区分已校准的局部模型与外推假设，输出导致推荐方案反转的边界条件与最小补测实验。

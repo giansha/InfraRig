@@ -8,7 +8,7 @@
 
 InfraRig follows a **Python Workspace + Composable Blocks + `@subsystem` Decorator + Compiled Assembly** architecture: the runtime package owns stable block semantics, heterogeneous hardware resource templates (`device` / `node` / `gpu` / `gpu_node`), namespace isolation, and static contract checking, while engineers and AI agents own system topologies, expert placement, communication routing, workload drivers, and selective refinement inside standalone Python workspaces. Framework versions, calibration bundles, and validity bounds live alongside experiments or user workspaces rather than being hardcoded into the catalog.
 
-See [Workspace Guide](WORKSPACE.md) for wiring, export, and calibration workflows, and [Roadmap](ROADMAP.md) for version progression.
+The library supports prediction before deployment and trace diagnosis afterwards. Engineers should be able to compare designs using only hardware specifications, algorithm and implementation descriptions, workloads and explicit assumptions. Agents, target measurements and calibration data are optional. See the [workspace guide](WORKSPACE.md), [research principles](INFERENCE_SIMULATION_PRINCIPLES.md) and [roadmap](ROADMAP.md#predictive-track).
 
 ## Start from a User Workspace
 
@@ -21,7 +21,7 @@ Run `python -m infrarig.library` to inspect all **46** registered blocks, layer 
 
 The catalog is structured across 7 architectural layers supporting **zero-measurement prior derivation + optional microbenchmark calibration + Roofline ceiling analysis**:
 - **Heterogeneous Hardware (Sub-Device / Device / Node)**: [infrarig/library/hardware](../../infrarig/library/hardware) defines sub-device primitives (`ComputeUnitSpec` / `MemoryTierSpec` / `DispatchSpec`), abstract base `DeviceSpec` and `NodeSpec`, and built-in `GPU` (unified `compute` contention), `NPU` (decoupled Cube + Vector), and `TPU` (MXU + VPU + compiled low-launch overhead), supporting heterogeneous multi-accelerator nodes.
-- **Vendor-Neutral DTypes & Architecture Derivation**: [infrarig/library/quant.py](../../infrarig/library/quant.py) provides extensible `DType` (`FP32` / `FP16` / `BF16` / `FP8` / `INT8` / `NVFP4("9/2")` / `MXFP4("17/4")` / `W4A16_G128("33/8")`) and `QuantPolicy` / `QuantRule` (`QuantPolicy.from_hf_config()` parses `compressed-tensors` / `modelopt` / `fp8` / `awq` / `gptq` `quantization_config` and `ignore` rules); [infrarig/library/arch.py](../../infrarig/library/arch.py) adds `ModelArch.from_hf_config` (`attn_output_gate` / `output_gate_type` plus sliding-window/sparse indexer geometry), `EfficiencySpec.roofline()`, `derive_layer_params()` (automatically splitting mixed-precision `shared_ffn` layers and setting `include_pv=False` on sparse indexers), and full-stack device memory budgeting via `estimate_memory_budget()` / `MemoryBudget` for any `DeviceSpec`.
+- **Vendor-Neutral DTypes & Architecture Derivation**: [infrarig/library/quant.py](../../infrarig/library/quant.py) provides extensible `DType` (`FP32` / `FP16` / `BF16` / `FP8` / `INT8` / `NVFP4("9/2")` / `MXFP4("17/4")` / `W4A16_G128("33/8")`) and `QuantPolicy` / `QuantRule` (`QuantPolicy.from_hf_config()` parses `compressed-tensors` / `modelopt` / `fp8` / `awq` / `gptq` `quantization_config` and `ignore` rules); [infrarig/library/arch.py](../../infrarig/library/arch.py) adds `ModelArch.from_hf_config` (`attn_output_gate` / `output_gate_type` plus sliding-window/sparse indexer geometry), `EfficiencySpec.roofline()`, `derive_layer_params()` (automatically splitting mixed-precision `shared_ffn` layers and setting `include_pv=False` on sparse indexers), and static device memory budgeting via `estimate_memory_budget()` / `MemoryBudget` for any `DeviceSpec`.
 - **Reusable Operator Microbenchmark Store**: [infrarig/library/calibration.py](../../infrarig/library/calibration.py) exposes `CalibrationStore`, `BenchPlan`, `build_bench_plan()`, `run_microbench()`, `make_pytorch_runner()`, and CLI (`python -m infrarig.library.calibration inspect|run`), embedding matched CSV anchors as calibrated `Flow` schedules while seamlessly falling back to analytical Roofline formulas on misses.
 - **Layered Operator & System Blocks**: Operator blocks `gemm_op@1`, `gqa_attention_op@1` (`kv_budget` sparse window, `tile_union_factor` block-sparse prefill union amplification, `kv_stride` compressed indexer, and `include_pv=False` score-only mode), `linear_attn_op@1` (GDN/Mamba $O(1)$ state), `grouped_moe_op@1` (Coupon Collector + shared experts + routing skew), `elementwise_op@1`, `attention_op@1`, `curve_op@1`, `roofline_op@1`, `expert_stage@1`, `expert_work@1`, `batch_join@1`, `step_finish@1` (binding vendor-neutral `compute` / `memory` roles); execution blocks `host_thread@1`, `request_ingress@1` (HTTP/tokenizer/IPC frontend stream), `launch_overhead_op@1` (`prefill_fixed_host_ns` / `decode_fixed_host_ns` + Eager/Graph launch) and window pipeline blocks; device blocks `continuous_batcher@1` / `serving_batcher@1` / `cached_serving_batcher@1` / `spec_serving_batcher@1` (two-phase Draft + Target Verify speculative decoding, natively reporting `peak_kv_pages_used`, `peak_kv_pool_pages_used`, `peak_active_kv_tokens`, and `peak_running_seqs`), `state_pool_gate@1` (recurrent state-slot pool admission & prefix checkpoint flag), `prefix_cache@1` / `tiered_cache@1` (natively reporting `peak_l1_pages`, `peak_l1_bytes`, `peak_l2_pages`, and `peak_l2_bytes`), `admission@1` / `staging@1` / `compute@1`; communication blocks `topk_router@1`, `barrier@1`, `p2p_link@1`, `rdma_path@1`, `rdma_compute_path@1`, `all_reduce@1`, `all_reduce_compute@1`, `kv_transfer@1`, `batch_transfer_op@1` (step-level offload/embedding transfers sharing physical link contention with `tiered_cache`); cluster control `rate_control@1`; configurable workloads `open_workload@1`, `closed_loop_source@1`, `request_source@1`, `operator_source@1`, `cache_driver@1`, `comm_driver@1`.
 
@@ -81,6 +81,50 @@ One structural object may offer multiple coarse-to-fine block variants, allowing
 ### 3. Evidence & Validity Bounds
 
 Identical wiring topologies bind parameter sets from distinct provenance tiers: analytical hardware peaks, per-op microbenchmarks, end-to-end calibration curves, or explicit exploratory assumptions. When migrating across hardware, engine releases, or concurrency regimes, component structures and port contracts transfer cleanly while bandwidths, fixed launch latencies, efficiency factors, and overlap conditions must be re-verified and labeled with provenance.
+
+## Requirements for Predictive Models
+
+Use these criteria when contributing or reviewing models. The current release supports work derivation, fixed utilization priors, optional calibration and replay of variants. Detailed analytical models, automated exploration and cross-hardware predictive validation are planned.
+
+### Comparing Implementations of the Same Algorithm
+
+| Modeling question | What the block should document |
+|---|---|
+| What work does the algorithm require? | Input shapes, mathematical semantics, useful work and quality constraints. Identify dependencies on input content and runtime state |
+| How does the implementation change that work? | Account for tiling, fusion, layout conversions, quantization, padding, scratch space and synchronization. Distinguish storage, compute and accumulation precision |
+| How does the hardware execute it? | Identify shared resources, overlap conditions, capacity limits and cost ownership. Distinguish peak specifications, derived quantities, assumed efficiencies and fitted values |
+
+For each optimization, account for savings and additional costs and check which changes can reach the critical path. If the model only permits speedups, document the assumptions and omitted penalties. Changing just the peak PV rate estimates ideal arithmetic savings. Recommending an FP4 implementation also requires considering dynamic quantization and layout changes.
+
+### Mixed Fidelity and Local Substitution
+
+Start screening with an ideal Roofline bound. Possible refinements include architecture-aware estimates, tile and resource residency analysis, and detailed execution pipelines. Calibration and trace replay bring additional evidence with their own limits on extrapolation. Structural scale, behavioral fidelity and evidence source are independent. A detailed analytical subsystem can coexist with coarse models elsewhere.
+
+Refine where unknowns could change feasibility, ranking or decision regret. Preserve comparable port semantics, offered traffic and shared resource identities. Explain changes in physical work and avoid billing a cost at both parent and child. Keep the coarse model to compare forecast improvements against simulation time per design.
+
+<a id="prediction-evidence"></a>
+
+### Prediction Evidence and Validation Scope
+
+Define the target hardware, software, workload and holdout boundary before each study. Report the following modes separately.
+
+| Mode | Evidence allowed during prediction |
+|---|---|
+| Pure Analytical | Hardware specifications, algorithms, source code, analytical derivations and explicit unfitted assumptions. No model or parameter selection based on measured performance |
+| Zero-shot Target | Empirical priors from other systems with documented provenance and transfer assumptions. Reveal target performance observations only for scoring after forecasts are frozen |
+| Calibrated | Target microbenchmarks or historical traces may inform fitting. Record matches, interpolation, fallback and extrapolation. Score on independent conditions |
+
+Skipping CSV import does not establish zero-shot status. Disclose any branch, efficiency or fixed cost chosen from target performance measurements and classify the result as calibrated. If only some blocks use target calibration, label the full graph calibrated and report provenance per block. `EfficiencySpec.roofline()` assumes ideal rates and the default `EfficiencySpec()` supplies fixed utilization priors. A ratio of simulated times cannot establish measured hardware utilization.
+
+| Validation scope | Required check |
+|---|---|
+| V0 Mathematics and implementation | Check work, units, capacity and resource conservation by hand |
+| V1 Physical trends | Change bandwidth, concurrency or dependencies and verify predicted bottleneck shifts under declared assumptions |
+| V2 Unseen shapes | Hold out target shapes and check costs and trends |
+| V3 Unseen optimizations | Freeze forecasts before revealing paired implementation results. Check direction, magnitude and ranking |
+| V4 Unseen hardware or system | Hold out a device or framework and compare analytical forecasts with transferred priors |
+
+Report V0–V4 coverage together with the prediction mode. For matched workloads and service objectives, report absolute error, error in predicted gains over baseline, direction accuracy, top-k hit rate, decision regret and search cost. Include sample counts and rates of ties and abstentions. Without independent measurements, report conditional predictions and outstanding checks.
 
 ## Domain Ports & Message Contracts
 
@@ -182,11 +226,11 @@ Programmatically refine exported `Model` JSON (e.g., expanding `expert_stage@1` 
 - **Scoped Busy & Overlap Analytics**: [intervals.py](../../infrarig/analysis/intervals.py) summarizes both graph-wide `global` concurrency and per-`scope` busy/overlap metrics across arbitrary domain stages in `Workspace(stages=..., overlap=...)`, preventing cross-device concurrency from registering as false single-GPU overlap.
 - **Hierarchy Metadata & L1 Exports**: `Workspace.compile()` saves `@subsystem` hierarchy trees and exposed ports in `metadata.hierarchy`; [trace_export.py](../../infrarig/analysis/trace_export.py) and [topology_export.py](../../infrarig/analysis/topology_export.py) expose `--export-trace`, `--export-mermaid`, `--export-dot`, `--export-svg`, and `--collapse`.
 
-## Agent Workflow
+## Workflow for Engineers and Agents
 
 1. **State the Question & Counterexamples**: Fix candidate configs, non-negotiable quality/resource constraints, target metrics (throughput, TTFT, TPOT, tail latency, or ranking), and acceptable decision regret. Partition calibration, diagnostic, and holdout sets before fitting and archive a coarse baseline.
 2. **Map Source & Topology inside a Standalone Workspace**: Map devices, threads, streams, barriers, cache pools, and routing in your workspace, separating source-permitted edges, configured edges, trace-observed edges, and untested hypotheses using correlation IDs rather than timestamp proximity.
 3. **Compose Standard Blocks & `@subsystem` First**: Query `python -m infrarig.library` and `--templates`, assemble an end-to-end running graph at coarse granularity first, validate physical identity uniqueness via `Workspace.compile()`, and then fill calibrated or exploratory parameters.
-4. **Localize Earliest Divergence by Scope**: Align request admission, cache hits, routing, host submission, device `Span`, and `Visibility` in `by_scope` reports. When observed behavior cannot structurally occur at current granularity, inspect boundary assumptions first.
-5. **Expand Selectively by Decision Sensitivity**: Test whether missing detail can alter target metrics or invert candidate rankings; keep proven decision-invariant regions coarse. When refining via `@subsystem` or `refine`/`expand`, confirm workload conservation, new parameter provenance, and interval growth overhead.
+4. **Choose the path supported by the evidence.** Before deployment, pair external arrivals and shared assumptions across designs, recompute work and check feasibility, bottlenecks and reversals. For diagnosis, align admission, cache events, routing, host submissions, device spans and visibility by scope using `by_scope` to locate the earliest divergence.
+5. **Refine by decision sensitivity.** Use a local `@subsystem` or apply `refine` / `expand` to existing JSON. Check semantic equivalence conditions, cost changes and the source of each new parameter.
 6. **Isolate Extensions, Retain Competing Hypotheses & Score Holdouts**: Prototype missing mechanisms inside `Workspace(extra=...)` first and promote only after cross-system or counterexample validation. Freeze structure and params before evaluating holdout sets; report unseparated mechanisms if total error hides canceling sub-errors, and explicitly mark extrapolated assumptions plus decision-inversion bounds and minimal follow-up measurements when cluster traces are absent.
