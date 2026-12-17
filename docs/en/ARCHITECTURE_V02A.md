@@ -1,0 +1,231 @@
+<div align="center">
+
+[中文](../zh/ARCHITECTURE_V02A.md) | English
+
+</div>
+
+# InfraRig v0.2A analytical performance and device execution contract
+
+**Review draft · 2026-12-17 · baseline `72b5098`**. This document proposes behavior and acceptance criteria. Object names describe semantics. Python APIs, package paths and serialized fields remain open. Requirements apply to the proposed implementation. T0–T6 await acceptance.
+
+**Research question.** Can we predict when a proposed optimization will pay off before the target machine or implementation exists? Which costs can reverse that decision, and when is refinement worth its simulation cost? Freeze predictions against a fixed-efficiency Roofline baseline before evaluating independent cases.
+
+[Principles](INFERENCE_SIMULATION_PRINCIPLES.md) · [Roadmap](ROADMAP.md#predictive-track) · [Evidence rules](MODEL_LIBRARY.md#prediction-evidence) · [v0.1 contract](ARCHITECTURE_V01.md) · [Discussion in Chinese](../zh/TRANSCRIPT_V02A.md)
+
+## 1. Scope and decisions
+
+**The main path advances resident cohorts of equivalent workgroups at legal phase boundaries.** Tile analysis derives work and internal pipeline behavior. A device scheduler places and retains workgroups. The discrete-event simulation (DES) kernel arbitrates service. Each phase specifies what it holds, what it consumes and how long progress takes.
+
+| Mode | Scheduling unit | Scope and limits |
+|---|---|---|
+| A Screening | One aggregate Flow per launch | Use when co-residency is feasible and average demand suffices. Report conditional results when spatial interference is unknown. Use `Fixed` for isolated comparisons |
+| **B Main path** | Placed cohort × phase | Check multidimensional local capacity, arbitrate local engines and shared bandwidth, release or reprice future work at declared boundaries |
+| C Research extension | Arbitrary in-flight splitting, rebinding or joint tile scheduling | Outside this release. If B can reverse a decision, record a counterexample and leave the decision unresolved |
+
+A/B/C here describe device execution granularity. Aggregate and phased flows from the earlier discussion correspond to A and B. Prediction evidence is an independent axis.
+
+- **Scope.** Users select plans, enumerate local candidates and compare alternatives in a [workspace](WORKSPACE.md). Preserve an analytical path, optional transferred residuals and separate calibrated comparisons. Global automated search belongs to v0.3A, trace alignment to v0.2B and agent research to v0.3B.
+- **Compatibility.** Inherit v0.1 time, microsteps, grants, visibility, cancellation and rates. Existing [events](../../infrarig/core/events.py) and [View](../../infrarig/core/visibility.py) provide no public contract to read and atomically rebind arbitrary in-flight flows. Add no kernel primitives and never access private simulation state from components.
+- **Dependencies.** Follow [engineering boundaries](DEVELOPMENT.md). Adapt hardware and plans during construction or in optional backends. Domain components consume data or explicitly injected cost providers without importing `library`. Keep TileSight, NumPy and SciPy optional. Users own topology, hardware selection, workloads and experimental assumptions.
+
+~~~mermaid
+flowchart TD
+    A["Operator and implementation intent"] --> P["Candidate plans"]
+    H["Hardware and resource identity"] --> P
+    P --> V["Check legality and backend support"]
+    V --> S["Select placement"]
+    H --> S
+    S --> G["Atomic request and grant"]
+    G --> X["Bind context and remaining state"]
+    X --> K["Evaluate and check phase cost"]
+    K --> F["Submit Fixed or capped Flow"]
+    F --> D["Settle and arbitrate in DES"]
+    D --> B{"Legal boundary"}
+    B -->|"Retain placement"| X
+    B -->|"Release and dispatch"| S
+    B -->|"All branches terminal"| Z["Complete or drain and apply visibility rules"]
+~~~
+
+## 2. Seven objects and state ownership
+
+| Object | Required information | Responsibility and invariant |
+|---|---|---|
+| HardwareSpec | Devices, placement domains, resource IDs, hierarchy, limits, rates, granularity, capabilities and sources | Extend [DeviceSpec](../../infrarig/library/hardware/base.py). Derive both backend and DES capacities from one physical definition |
+| LogicalOperator | Algorithm, shapes, useful work, inputs, outputs and quality | Separate useful work from implementation costs and identify dynamic shape sources |
+| ExecutionPlan | Operator coverage, implementation version, groups, mapping, buffers, layouts, precision, dependencies and legal cuts | Support fusion and multiple launches per operator. Keep launched implementation identity fixed and declare future branches |
+| ExecutionContext | Assigned physical domains, residency, clocks, cache scenario and partitions | Immutable snapshot at a legal boundary. Exclude future requests and rates yet to be solved |
+| KernelCost | Scope, physical demands, solo time, spatial constraints, evidence and diagnostics | Evaluate from plan, remaining state and context. Charge either the whole or its phases |
+| ResidentCohort | Launch, membership, count, placement, leases, phase and ExecutionState | Merge only future-equivalent members. Retain request ancestry |
+| DeviceExecutionScheduler | Ready queues, dispatch policy, placement, pending attempts, active and terminal sets | One logical authority per placement domain. Submission alone grants no rights |
+
+`ExecutionState` records completed tiles or iterations, remaining work, filled buffers, generations and successor dependencies. Context changes preserve this history. Splits partition remaining work without gaps or duplication. Merges cannot satisfy external dependencies early.
+
+**Identity.** Correlate request, batch, logical operator, plan, launch, cohort, phase and activity attempt. Allow many-to-many batching and fusion. Retries receive new attempt IDs with stable lineage. IDs must be independent of memoization, diagnostics, dictionary order and timer reinsertion.
+
+## 3. Plans, legality and precision
+
+### 3.1 Four mapping questions
+
+| Mode | Meaning |
+|---|---|
+| Explicit | Exact implementation from a user, source or compiler artifact with any unverified dispatch assumptions |
+| Framework-Prior | Choices supported by versioned dispatch conditions and heuristics. Preserve alternatives when uncertain |
+| Kernel-Optimal | Fastest solo plan among evaluated legal mappings. Label incomplete search as best found |
+| System-Optimal | Best system objective among evaluated combinations under matched traffic, quality and service constraints. Users supply finite combinations in v0.2A |
+
+Distinguish illegal hardware mappings, unsupported backends, unknown inputs and temporarily unavailable placement. Only temporary scarcity queues. Unsupported predictions can stop or explicitly fall back with diagnostics. Keep best-found results separate from expected framework behavior.
+
+**Pruning counterexample.** Sequential A1 takes 100 μs and evicts data, so B takes 80 μs. A2 takes 110 μs and leaves B at 20 μs. Solo pruning selects 180 μs over 130 μs. Prune by solo cost only with equivalent quality, output layout, caches, releases and successor-visible state, and a monotone objective under earlier completion including arrivals and batching. Disclose any bounded Pareto shortlist as heuristic.
+
+### 3.2 Hardware and compute signatures
+
+The common contract names engines, storage tiers, workgroups and placement domains. GPU-specific SM, CTA, warp and TMA semantics belong to a backend dialect. NPU and TPU paths can declare their own constraints. Engines sharing issue or data paths must also share constraints.
+
+**ComputeSignature** identifies engine, operation, operand formats, accumulator, output, scale grouping and layout, sparsity and instruction family. Do not infer throughput solely from storage width. Report missing support or explicit approximation. Distinguish SKUs, dense and sparse operation, specified and effective clocks. Avoid silently copying all 5090 rates to a 5090 D.
+
+Before placement, check instructions, alignment, per-group and per-unit limits, shared memory configuration and cluster constraints. Apply allocation granularity separately to each dimension. Record compiler version and static versus dynamic allocations. Sweep assumptions for unknown registers, usable cache or sustained frequency. Never grant one resident group to an illegal mapping.
+
+## 4. Cost providers and accounting
+
+Evaluate `KernelCost` from plan, dynamic shape, device, current context and remaining state. Estimates for trial placements must be checked against actual grants. A whole-kernel estimate can support A. Dividing it equally among CTAs does not establish B.
+
+| Quantity | Units and scope | Use |
+|---|---|---|
+| Logical and executed work | Useful FLOPs, executed FLOPs and issue units separately | Attribute padding, repacking, quantization, extra MMA components and rejected work |
+| Spatial footprint | Registers, local storage and contexts per group plus lifetime | Placement, leases and residency |
+| Service demand $D_{ri}$ | Physical units consumed by one phase $i$ on resource $r$, such as B, FLOPs or instruction equivalents | Bind to matching local or shared capacity units |
+| Solo time $T_i$ | Phase critical path in ns under its placement without external interference | Include internal pipeline limits. Record waits, timing scope and clock |
+| Phases and edges | Fill, steady, tail and drain boundaries as applicable, counts, dependencies, buffers and completion | Compose by dependency, retaining legal overlap |
+| Evidence | Version and input digests, sources, fallback, search completeness and unknowns | Support review and replay |
+
+**Accounting rules**
+
+1. Assign each cost once. When the DES owns dispatch, launch and gaps, zero backend overheads or take only `kernel_body_s`. Child phases replace their parent. Reproduce solo time within declared tolerance without adding service times to the body.
+2. Separate payload, transactions, cache requests and device traffic. Avoid adding included read-for-ownership and dirty writebacks twice. Unknown traffic cannot silently become zero. Count main writes and combine reads as distinct accesses.
+3. DES arbitrates external contention. The backend models internal limits under the stated placement. Never divide rates by external competitors and then throttle again. If interference is already internalized, declare a closed scope and price jointly or reject duplicate bindings.
+4. Attribute identifiable residuals to traffic, throughput, waiting or plan choice. Keep unidentified effects as time scenarios with concurrency warnings. The existing [calibrate_work](../../infrarig/components/operators/_common.py) scaling is a legacy comparison.
+
+## 5. Dispatch, residency and completion
+
+### 5.1 Dispatch and placement
+
+Check dependencies and visibility, queue eligibility, placement, grants and then rates. Feasibility alone cannot guarantee dispatch. Compare grid-first, priority backfill, concurrent admission or explicit partitions, logging policy and stable tie keys. A priority hint cannot force preemption. Separate architectural constraints from hypotheses and pair unknown policies across designs. See [CUDA stream priorities](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/asynchronous-execution.html) and [partitioning limits](https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/green-contexts.html).
+
+Let $n_{iu}$ count groups of cohort $i$ on unit $u$, $s_{ir}$ the rounded per-group footprint for dimension $r$, and $C_{ur}$ that unit's available capacity.
+
+$$
+n_{iu}\in\mathbb Z_{\ge0},\qquad \sum_i n_{iu}s_{ir}\le C_{ur}.
+$$
+
+All dimensions must fit the same placement. Fragments on different SMs cannot combine. Solo residency alone cannot decide heterogeneous co-residency. Nonpreemptible residents retain capacity even at zero progress.
+
+Declare physical domains and IDs at assembly. The reference can declare pools and local rate resources per unit, compressing equivalent states only against a small per-unit baseline. Never replicate global capacity. Arbitrate matrix engines locally and bind L2 and device memory to their actual sharing domains. Pure DMA consumes link, engine and actual memory traffic without SM slots. Model SM-assisted transfers separately.
+
+### 5.2 Residency lifecycle
+
+| State or event | Required action |
+|---|---|
+| Waiting to eligible | Check predecessors, data and policy. Choose a deterministic placement for a batch or independently runnable subset |
+| Requested to resident | Use `Acquire(ATOMIC)` for all required capacities in one placement. Record leases only on `Granted`. No progress before grant |
+| Busy, denied or cancelled | Reconsider on relevant changes. Close the old attempt before changing placement. No partial allocations or unconditional retries at the same time |
+| Resident to executing | Issue `Start` with bound context. Confirm via `Started` or valid terminal event. `StartRejected` implies no progress. Clean up or retry explicitly. No shared in-flight use of an exclusive write lease |
+| Phase completion | Only normal completion satisfies success edges. Retain live reservations across phases. `Release` and `Retire` owned allocations at expiry. Use new activity IDs |
+| Cancellation or failure | Cancel outstanding requests, clean up unstarted grants and apply `Stop` according to interruptibility. Retain space through physical drain. `Stopped` and `DRAINED` only allow cleanup |
+| Launch end | Report success after all required branches succeed. Suppress dispatch and publication on cancellation, drain in-flight work before reclaiming. Separate completion, visibility and source reuse |
+
+The scheduler holds shared reservations throughout residency. Use distinct access leases or track a completion barrier at the owner. Respect v0.1 settlement before control, delivery and commit, with rate solving on departure from physical time. Preserve work performed up to cancellation.
+
+### 5.3 Legal cuts
+
+- Reprice future work at declared phases, group completions or wave boundaries. Phase completion alone does not release a CTA. Persistent groups may retain placement across tasks.
+- `SetCapacity` settles old progress and re-solves existing flows. Keep in-flight demands, caps, membership, leases and mapping fixed. Reprice clock changes requiring a higher solo cap at legal cuts.
+- New contention affects only flows bound to that physical domain. If backfill would require splitting an active cohort, replay with finer fixed domains or wait for the next cut and disclose delayed admission. Avoid smearing local contention across the device.
+- If the first 40% of progress prefetched all further inputs on chip, a later L2 eviction adds zero DRAM reads for them. Scale full demand by remaining progress only under uniform residual accesses without such prefetch.
+
+## 6. Connecting phase costs to the DES
+
+### 6.1 Work, weights and rates
+
+Use solo ns as the work unit for a positive duration with resource demand. $C_r$ is in physical units/ns, $w_i>0$ is the policy weight and $v_i$ the fraction of solo speed.
+
+$$
+W_i=T_i,\quad a_{ri}=D_{ri}/T_i,\quad v_{i,\max}=1,\quad
+0\le v_i\le1,\qquad \sum_i a_{ri}v_i\le C_r.
+$$
+
+Check $D_{ri}/T_i\le C_r$ at reference capacity. Investigate units, caps or cost coverage on violation. Do not silently stretch solo time. Runtime throttling can move the bottleneck. Use `Fixed` for pure waits. Follow v0.1 microsteps for zero duration and reject positive demand at zero time.
+
+With work normalized to 1, the [Flow scaling contract](../../infrarig/core/rates.py) gives
+
+$$
+W'_i=1,\quad a'_{ri}=D_{ri},\quad w'_i=w_i/T_i,\quad v'_{i,\max}=1/T_i.
+$$
+
+Transform weights as well. The reference maximizes minimum activity rate divided by weight. Equal weights in solo-time units give equal priority to relative progress. **Splitting a cohort must not create extra entitlement.** Define logical contenders first. For proportional shards with identical shared bottlenecks, transform weights and caps with work units and verify aggregate behavior. If asymmetric constraints change allocation, declare the new policy and compare with per-domain results.
+
+**Worked check.** A and B read 10 and 20 MB in 10 and 20 μs alone on a shared 1000 GB/s device. Equal relative progress initially gives each 500 GB/s. A ends at 20 μs and B at 30 μs. Incorrect equal weights after normalization finish both at 30 μs. The makespan hides the error.
+
+### 6.2 Numerics and determinism
+
+Convert backend seconds, Hz and bytes once at the boundary. A candidate policy rounds to the nearest ps with a 1 ps minimum for positive times. Record original and rounded values, tie rules and errors. Test sensitivity for short phases and simultaneous events. Use one normalized duration for both cap and demand. Keep exact `Fraction` ns inside the kernel without repeated settlement rounding. Monitor denominator size and solver cost without assuming a fixed bound.
+
+## 7. TileSight adapter and replay
+
+Evaluate [TileSight 75428c41](https://github.com/tile-ai/TileSight/tree/75428c41b7a1127497151a3db4316a1223d342cf) first through pinned public interfaces. Require an independent expressiveness counterexample before considering a fork.
+
+| Source | Adapter checks |
+|---|---|
+| [Analysis](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/program/analysis.py#L242-L318) | Auto residency falls back to 1. The unified path rejects schedule sharing for multiple residents. Supply validated residency and record tail policy |
+| [Architecture](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/arch/rtx5090.py#L13-L25) and [Context](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/program/options.py#L338-L369) | Default L2 bandwidth has a frequency scaling error. Audit clocks, derived values, utilization, aliases and measurement provenance. Preset names cannot certify pure analysis |
+| [Semantic work](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/ops/schema.py#L403-L419) and [throughput](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/ops/throughput.py#L255-L274) | Standard GEMM emits `mma` and lookup omits accumulation type. Explore explicit capacities with distinct operation classes. Verify mixed precision and snapshot round trips. For FMA priced in FLOP/s specify 2 FLOPs each for semantics and issue |
+| [Access](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/program/contract.py#L133-L225) | Separate packed data and scales, payload, transactions and allocation. Fractional bytes alone do not implement NVFP4. Account for conversion, quantization, reduction and extra components |
+| [Group results](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/program/analysis.py#L567-L575) and [program aggregation](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/program/analysis.py#L693-L793) | Program times add launches serially. A representative group cannot stand for an entire launch. Record search completeness, sampling, fallback and omissions. Shared low/high evaluations do not provide a predictive interval |
+
+**Four cache layers.** Key plans by operator, shapes, layout, mapping and versions. Geometry and reuse histograms also depend on traversal, SM count, residency, waves, sampling and reuse units. For capacity-only sweeps reuse matching [reuse_digest](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/cache/ir.py#L758-L790) histograms. Traffic additionally depends on cache tiers, capacity and initial state. Phase cost adds hardware, clock, partition, residual state, solver options and residual model version. Bound context scenarios and never feed a simultaneous solver rate back into its own cost input.
+
+**Replay.** Preserve Schema v1 static resources and data-only boundaries. Materialized models carry coverage, values and version digests and replay without TileSight on the same version with registered standard components. For uncovered shapes, fail, explicitly fall back or invoke a trusted provider as declared, disclosing runtime dependencies. JSON executes no code. Avoid interpolation across tile, wave, residency or dispatch discontinuities. Record actual analysis time and memoization separately from virtual time.
+
+**Evidence.** Report pure analytical, zero-shot target and calibrated paths separately. Any plan or parameter chosen on target performance makes the graph calibrated. Train transferred residuals only on source systems and keep raw analytical results. Pair external traffic, seeds and shared hardware assumptions. Allow queues to evolve independently. Report reversals or ties when unknowns affect feasibility or ranking.
+
+<a id="acceptance"></a>
+## 8. T0–T6 acceptance matrix
+
+These are synthetic expectations or identified regression references. They do not establish integrated accuracy. T denotes test groups and [V0–V4](MODEL_LIBRARY.md#prediction-evidence) describes evidence coverage. Assume no unlisted costs or preemption. Use decimal MB and GB/s, and KiB on chip.
+
+| ID | Conditions | Observable result |
+|---|---|---|
+| T0a Precision | Synthetic dense peaks of 400 and 200 TFLOP/s for different accumulators, 2 GFLOP | Compute bounds of 5 and 10 μs. A common 20 μs memory bound gives 20 μs Roofline for both. Mixed-precision snapshots preserve signatures and issue counts |
+| T0b Legality | Bad clock units, missing rates, oversized group, legal but busy | Distinguish unit error, missing evidence, illegal placement and waiting. No invented slot or silent alias |
+| T0c Accounting and replay | Body 20 μs, launch 2 μs, plus the two-flow check in section 6.1 | Total 22 μs. Preserve each completion under rescaling. Same semantic digest across Heap/SimPy, tracing and cold/warm solver memoization |
+| T1 Geometry | 100 single-resident slots, 100 or 101 groups at 1 μs each. Separately M=129, full tiles of 128 | Finish at 1 or 2 μs. Useful ratio 129/256 on M, separating logical from executed work |
+| T2 Split | [Upstream FlashMLA](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/examples/flashmla_decode.py), H200 microbenchmark preset, splits 1/2/4/8/16 | Displayed totals 36.706/27.734/23.017/25.902/38.930 μs including 2 μs per launch. Match ordering and main/combine components. This is upstream regression only |
+| T4 MoE | Four experts with 64 assignments each versus 253/1/1/1. M tile 64, full tail execution, other dimensions fixed | Equal useful work, 4 versus 7 M tiles. No implied 75% latency increase |
+| T5 Known optimization | Revisit Exact-V and FP4 PV from the [handoff](../zh/TRANSCRIPT_V02A.md), separating repacking, quantization and extra MMA | Report whether the slowdown is explained, reversal conditions and unresolved terms. No V3 claim from known timings |
+| T6 Blind test | Commit forecasts before uncovering a configuration or implementation | Score under section 8.2. Keep unmeasured claims pending |
+
+### 8.1 Required T3 contention counterexamples
+
+| ID | Setup | Criterion |
+|---|---|---|
+| T3a Independent copy | GEMM takes 20 μs alone and reads 4 MB. Independent DMA writes 1 MB at 100 GB/s. Shared 1000 GB/s memory, both eligible at time zero | No compute slot for DMA. Finish at 20 and 10 μs. Separate devices introduce no cross-device competition |
+| T3b Saturation and capacity | Compute and DMA each need 10 MB in 10 μs alone. Equal weights, only shared memory bandwidth limits progress. 1000 GB/s drops to zero at 5 μs and recovers at 10 μs | Each has consumed 2.5 MB at 5 μs. No progress during the stall. Both finish at 25 μs exactly once |
+| T3c Exclusive residency | One 100 KiB unit, A and B each require 96 KiB and 20 μs. A wins. Its completion starts a 5 μs independent successor | A and B finish at 20 and 40 μs. Successor ends at 25 μs. Finishing both at 40 μs fails |
+| T3d Stalled residents | T3c with A stalled for bandwidth from 5 to 15 μs. B arrives at 6 μs and needs no such bandwidth | A retains space until 30 μs, B ends at 50 μs. A cancelled noninterruptible activity drains without publishing |
+| T3e Complementary placement | One unit with (100 KiB, 256 KiB, 48 warps). Rounded A (70,40,16), B (20,180,16) | Each can fit only one of its kind. Allow A+B when backfill is enabled with no other constraints. B waits under a blocking grid-first rule with pending A blocks |
+| T3f Fragmentation and tail | Two 100 KiB units each hold 60 KiB until 10 and 20 μs respectively. Request 70 KiB at zero | Initial 80 KiB aggregate free cannot satisfy the request. With backfill, admit at 10 μs |
+| T3g Phase shift | A needs 10 μs of full memory throughput then 20 μs compute only. B needs memory for 10 μs alone. B arrives at 0 versus 10 μs | Equal weights and eligible dispatch. Makespans 40 versus 30 μs. Flag missed differences under A and refine to B |
+| T3h Asymmetric residency | Two equal domains. A1 and B1 share the first, A2 alone on the second. Compute-bound, equal weights, each 10 μs alone | A2 ends at 10 μs, A1 and B1 at 20 μs. Wait for A until 20 μs. The second domain cannot accelerate the first |
+
+Also test equivalent grouping. Split homogeneous work on one bottleneck into two synchronized equal shards. Halve $W,w,v_{\max}$ for each and keep $a_r$ unchanged. Each consumes half the service at the same solo duration. Compare other contenders' progress and completion order. A changed allocation must be reported as a policy change.
+
+### 8.2 Freeze and reveal
+
+1. Hold out a chunk/concurrency combination or Strata prefetch variant. Classify as V2, V3 or V4 by actual holdout. Use existing [Qwen](../../experiments/qwen) and [Strata](../../experiments/strata) outcomes for diagnosis and regression only.
+2. Freeze workspace, hardware and software versions, plans, evidence, traffic, seeds, timing boundaries, warmup, repeats, anomaly policy, tolerances, compute budget, predicted components and reversals. Save digests and the fixed-efficiency baseline.
+3. Report direction and magnitude, latency error, bottlenecks, regret, ties, abstentions, actual solver time per point, events and peak cohorts. Preserve failed forecasts and use fresh holdouts after revision.
+
+## 9. Review before implementation
+
+1. Check T0–T2 identity, units and solo accounting before T3 composition. Keep single-kernel claims separate from system accuracy. Follow with T4–T6 routing, mixed precision and generalization.
+2. If static domains or phase cuts miss backfill that reverses a decision, provide a smaller counterexample and compare finer plans against kernel changes. Retain v0.1 semantics until the need is established.
+3. First supported signatures and operators, lossless low-precision snapshots, default numerical resolution, dynamic cache budgets and T6 targets and thresholds remain open. Keep unknowns visible.
