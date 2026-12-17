@@ -21,7 +21,35 @@ def _valid_stage(value) -> bool:
 
 
 def batch_transfer_op(ctx: Binding):
-    """Per-step link transfer on batch@1 contending physically with other link users (e.g. PCIe)."""
+    """Per-step DMA / host-device transfer stage on ``batch@1`` contending on a shared physical ``link``.
+
+    Mathematical Model:
+        For ``batch@1 = (batch_id, p, d, c, B_seq, S_kv)``, selects active step token count ``T``
+        per ``token_mode`` (``'all' -> p + d``, ``'prefill_only' -> p``, ``'decode_only' -> d``;
+        skipped entirely when selected phase tokens equal ``0``) and transfers bytes:
+
+            size_bytes = fixed_bytes + bytes_per_token * T + bytes_per_seq * B_seq
+
+        If ``size_bytes == 0``, passes immediately in ``0`` ns. Otherwise routes to the least-loaded
+        of ``streams`` FIFO lanes, optionally running ``Fixed(alpha_ns)`` (``{stage}_alpha``) then
+        ``Flow(size_bytes, ((link, 1),))`` so concurrent link users (e.g., ``tiered_cache``) share
+        bandwidth via exact max-min fairness.
+
+    Reference(s):
+        Per-step embedding/weight offload bandwidth contention (e.g., SGLang ``--ple-offload-embedding``,
+        host-offloaded expert/LoRA weight streaming).
+
+    Applicability:
+        Pinned or staged H2D/D2H transfers executed synchronously within every active forward step
+        sharing PCIe / host links with KV cache eviction or restoration.
+
+    Simplifications & Omissions:
+        - Serializes or balances across ``streams`` lanes ahead of downstream compute stages on the
+          ``batch@1`` pipeline rather than automatically overlapping across layer boundaries (wire
+          parallel branches with ``batch_join`` when modeling prefetch overlap).
+        - Assumes pinned host staging (omits OS pageable buffer bounce-copy CPU stalls unless modeled
+          upstream).
+    """
     expected = {
         "fixed_bytes",
         "bytes_per_token",

@@ -267,11 +267,26 @@ def _infer_op_kind_from_header(fieldnames: Sequence[str], path: Path) -> str:
 
 
 class CalibrationStore:
-    """Lazy on-demand operator microbenchmark calibration store backed by CSV files.
+    """Lazy on-demand CSV store matching empirical operator measurements by canonical signature.
 
-    When opened on a directory (recommended), only ``<dir>/<hardware_id>/<op_kind>.csv``
-    files that are actually queried by ``lookup()`` or ``has_point()`` are read from disk.
-    Also accepts a single CSV file for lightweight ad-hoc experiments.
+    Mathematical Model:
+        Keys records strictly by ``(hardware_id, backend, op_kind, signature_tuple, point_tuple)``,
+        normalizing bitwidths cleanly into exact reduced rationals (so ``'4.5' == '9/2'``). Intentionally
+        excludes ``layers`` from ``signature_tuple`` so a single-layer microbenchmark point ``y_ns``
+        reuses linearly across arbitrary model depths (``L * y_ns``). When opened on a directory,
+        performs zero upfront reads beyond the ``<dir>/<hardware_id>/<op_kind>.csv`` partitions
+        actually touched by ``lookup()`` or ``has_point()``.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` & ``WORKSPACE.md`` operator calibration framework.
+
+    Applicability:
+        Sharing real GPU/NPU/TPU kernel latencies across model configs, TP/EP sizes, and workspaces
+        while guaranteeing zero cross-hardware or cross-backend accidental matches.
+
+    Simplifications & Omissions:
+        - Assumes linear depth scaling ``T_total = L * T_layer`` across identical homogeneous layers
+          (omits inter-layer L2 cache state carry-over unless calibrated explicitly per block).
     """
 
     def __init__(self, root: str | Path | None = None):
@@ -708,7 +723,30 @@ def evaluate_calibration_diagnostics(
     ref_compute_rate: int,
     ref_memory_rate: int,
 ) -> dict[str, Any]:
-    """Compare measured points against 100% nominal hardware roofline and flag anomalies."""
+    """Diagnose empirical microbenchmark points against the 100%-efficiency single-layer Roofline.
+
+    Mathematical Model:
+        For each measured anchor ``p_i`` with per-layer measured time ``T_meas(p_i)`` and analytical
+        100% single-layer lower bound ``T_roof(p_i) = _single_layer_roofline_ns(op_kind, params, p_i, ...)``,
+        computes empirical hardware efficiency:
+
+            eff_pct(p_i) = 100 * T_roof(p_i) / T_meas(p_i)   [%]
+
+        Flags ``faster_than_roofline = True`` with a warning whenever any anchor achieves
+        ``T_meas(p_i) < T_roof(p_i)`` (i.e. ``eff_pct > 100%``), signaling boost-clock overshoot,
+        L2-cache weight hits, fused kernel compute reduction, or mismatched ``DeviceSpec``/``QuantPolicy``.
+
+    Reference(s):
+        Roofline efficiency diagnostic (Williams et al., 2009); InfraRig ``CALIBRATION`` workflow.
+
+    Applicability:
+        Sanity verification immediately when injecting CSV measurements via ``derive_layer_params()``.
+
+    Simplifications & Omissions:
+        - Assumes nominal boost-free ``DeviceSpec`` peak rates as the 100% ceiling; hardware running
+          above base TDP boost clocks or benefitting from cross-iteration L2 weight reuse can legitimately
+          exceed ``100%`` slightly on small shapes.
+    """
     ratios: list[float] = []
     faster_points: list[list[Any]] = []
     for row in calib_points:
@@ -974,12 +1012,33 @@ def run_microbench(
 
 
 def make_pytorch_runner(*, device: str = "cuda", warmup: int = 10, iters: int = 50) -> BenchRunner:
-    """Build an optional PyTorch single-layer microbenchmark runner (lazy-imports torch).
+    """Build an optional PyTorch single-layer microbenchmark runner (lazy-imports ``torch``).
 
-    Supports native PyTorch dtypes (BF16/FP16/FP32) for ``gemm``, ``gqa_attention`` (SDPA),
-    ``grouped_moe`` (sequential active-expert GEMM proxy), and ``elementwise`` (HBM copy).
-    Returns ``None`` (clean skip) for framework-specific kernels (FP4/FP8/INT8/linear_attn)
-    so users can supply a framework-specific runner or import external CSV measurements.
+    Mathematical Model:
+        Executes ``warmup`` warm iterations + ``iters`` timed iterations using ``torch.cuda.Event``
+        (on CUDA devices, scaled to integer ns) or ``time.perf_counter_ns`` (on CPU) and reports
+        ``median(samples_ns)`` for each synthetic single-layer operator workload:
+        - ``gemm``: ``matrices`` separate ``torch.mm((tokens, K), (K, N))`` passes.
+        - ``gqa_attention``: dense causal (prefill) or non-causal (decode) ``scaled_dot_product_attention``
+          over effective sequence span ``eff_kv = min(kv_len, kv_budget)`` (when ``kv_stride == 1``).
+        - ``grouped_moe``: runs ``active = round(E_active)`` balanced ``torch.mm((ceil(tokens*top_k/active), H),
+          (H, I_moe))`` loops per matrix (plus optional shared expert), mimicking expected occupancy.
+        - ``elementwise``: mirrors total byte traffic via half-read / half-write ``dst.copy_(src)``.
+        Returns ``None`` (clean skip) for FP4/FP8/INT8/mixed-precision/``linear_attn``/compressed indexer
+        kernels so domain-specific runners (e.g. FlashInfer/SGLang/vLLM kernels) can fill those entries.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` & ``WORKSPACE.md`` microbenchmark runner protocol.
+
+    Applicability:
+        Quick zero-dependency-on-framework baseline kernel timing for native FP16/BF16/FP32 operators.
+
+    Simplifications & Omissions:
+        - **MoE proxy**: uses balanced sequential ``torch.mm`` across ``active`` buckets rather than
+          a single fused CUTLASS/Triton grouped GEMM kernel (overestimates launch count and omits tail imbalance).
+        - **Attention proxy**: executes contiguous PyTorch SDPA without PagedAttention KV gather tables.
+        - **Timing isolation**: measures solo single-stream kernel/dispatch median inside ``torch.inference_mode()``,
+          excluding host continuous-batching scheduler overhead and multi-stream hardware contention.
     """
     try:
         import torch

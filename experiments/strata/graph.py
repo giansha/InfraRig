@@ -11,6 +11,27 @@ def ns(value):
 
 
 def assemble(rows, costs, residual):
+    """Assemble Strata MoE v1 workload as sequential ``paired_windows@1`` blocks on standard catalog.
+
+    Mathematical Model:
+        Translates each layer ``i`` into alternating demand and prefetch window tuples sharing one
+        ``h2d`` flow resource (``capacity = bytes_per_ns``):
+        - ``demand`` leg: ``(host_per_copy['demand'] * d_i, copy_bytes * d_i, 0)``.
+        - ``prefetch`` leg: ``(host_per_copy['prefetch'] * p_i, copy_bytes * p_i, compute_per_layer)``.
+        Refine the ``prefetch`` worker via ``refine(..., {'post_submit_compute'|'launch_gaps'}, ...)``
+        to shift compute segments after host prepare while conserving total work.
+
+    Reference(s):
+        ``experiments/strata/study.py`` & ``docs/M3_STRATA_OVERLAP.md``; ``MODEL_LIBRARY.md``.
+
+    Applicability:
+        Controlled multi-granularity refinement experiments over fixed-window Strata Nsight traces.
+
+    Simplifications & Omissions:
+        - Serializes layers inside one ``pair_sequence@1`` driver (cross-layer prefetching across non-
+          adjacent layers is omitted unless explicitly pipelined); holds fixed scoring residual offset
+          outside simulated kernel spans.
+    """
     pairs = []
     for row in rows:
         for i, (current, predicted) in enumerate(row["layers"]):

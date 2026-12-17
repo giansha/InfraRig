@@ -4,12 +4,22 @@ from infrarig.library.workspace import Block
 
 
 def roofline_op(compute, memory, *, streams=1, stage="compute"):
+    """Build a ``roofline_op@1`` executing ``(id, FLOP, B)`` on shared ``compute``/``memory`` flows.
+
+    Isolated duration follows ``max(FLOP / P_c, B / P_m)``. Full formulation and assumptions live in
+    ``infrarig.components.operators.roofline.roofline_op`` and ``MODEL_LIBRARY.md``.
+    """
     return Block(
         "roofline_op@1", dict(streams=streams, stage=stage), {"compute": compute, "memory": memory}
     )
 
 
 def expert_stage(compute, memory, *, rank, flops_per_token, weight_bytes, streams=1):
+    """Build a coarse EP rank ``expert_stage@1`` billing active-expert weights + token FLOPs.
+
+    Expands to ``expert_work -> host_thread -> roofline_op`` via ``refine()``. Full math and
+    omissions live in ``infrarig.components.operators.moe.expert_stage``.
+    """
     return Block(
         "expert_stage@1",
         dict(
@@ -20,6 +30,10 @@ def expert_stage(compute, memory, *, rank, flops_per_token, weight_bytes, stream
 
 
 def expert_work(*, rank, flops_per_token, weight_bytes):
+    """Build an ``expert_work@1`` adapter converting ``routed_plan@1`` to ``operator_work@1``.
+
+    See ``infrarig.components.operators.moe.project`` and ``expert_work``.
+    """
     return Block(
         "expert_work@1", dict(rank=rank, flops_per_token=flops_per_token, weight_bytes=weight_bytes)
     )
@@ -37,6 +51,11 @@ def attention_op(
     streams=1,
     stage="attention",
 ):
+    """Build a coarse single-block hybrid ``attention_op@1`` Roofline + launch overhead actor.
+
+    Models quadratic prefill + linear KV decode scan on ``batch@1``; full equations and coarse
+    aggregation limits live in ``infrarig.components.operators.attention.attention_op``.
+    """
     return Block(
         "attention_op@1",
         dict(
@@ -63,6 +82,11 @@ def curve_op(
     streams=1,
     stage="compute",
 ):
+    """Build a ``curve_op@1`` additive piecewise-linear LUT proxy mapped onto ``compute`` [FLOP/ns].
+
+    Intended for black-box baselines; interpolation rules, linear extrapolation caveats, and
+    coupled-contention omissions live in ``infrarig.components.operators.curves.curve_op``.
+    """
     return Block(
         "curve_op@1",
         dict(
@@ -113,6 +137,12 @@ def gemm_op(
     calib_ref_compute_rate=0,
     calib_ref_memory_rate=0,
 ):
+    """Build a quantized dense ``gemm_op@1`` Roofline (or CSV-calibrated Flow) operator on ``batch@1``.
+
+    Bitwidths and ``precision_mult`` accept ints or exact ``'p/q'`` rationals; ``calib_points``
+    takes optional 1D ``[[tokens, per_layer_ns], ...]``. Full equations, references, and omitted
+    effects live in ``infrarig.components.operators.gemm.gemm_op`` and ``MODEL_LIBRARY.md``.
+    """
     return Block(
         "gemm_op@1",
         _attach_calib(
@@ -160,6 +190,12 @@ def gqa_attention_op(
     calib_ref_compute_rate=0,
     calib_ref_memory_rate=0,
 ):
+    """Build a ``gqa_attention_op@1`` MHA/GQA/Sparse-Window/Indexer operator with split QK^T & PV precisions.
+
+    Supports ``kv_budget`` bounded attention, ``kv_stride`` compressed indexers, speculative KV
+    tile sharing, and optional 2D ``calib_points`` ``[['prefill'|'decode'|'any', tokens, kv_len, ns]]``.
+    Full formulas and omissions live in ``infrarig.components.operators.attention.gqa_attention_op``.
+    """
     return Block(
         "gqa_attention_op@1",
         _attach_calib(
@@ -209,6 +245,12 @@ def linear_attn_op(
     calib_ref_compute_rate=0,
     calib_ref_memory_rate=0,
 ):
+    """Build a ``linear_attn_op@1`` Gated DeltaNet / Mamba O(1)-state operator on ``batch@1``.
+
+    Models chunkwise prefill, stepwise recurrent state HBM round-trips, short conv1d, and optional
+    phase-tagged 1D ``calib_points``. Full equations and omissions live in
+    ``infrarig.components.operators.linear_attn.linear_attn_op``.
+    """
     return Block(
         "linear_attn_op@1",
         _attach_calib(
@@ -259,6 +301,12 @@ def grouped_moe_op(
     calib_ref_compute_rate=0,
     calib_ref_memory_rate=0,
 ):
+    """Build a ``grouped_moe_op@1`` sparse MoE + shared-expert operator on ``batch@1``.
+
+    Uses coupon-collector expected unique experts blended by ``routing_skew_bps`` (0..10000) and
+    optional 1D ``calib_points``. Full equations, references, and omissions live in
+    ``infrarig.components.operators.moe.grouped_moe_op``.
+    """
     return Block(
         "grouped_moe_op@1",
         _attach_calib(
@@ -298,6 +346,11 @@ def elementwise_op(
     calib_points=(),
     calib_ref_memory_rate=0,
 ):
+    """Build an ``elementwise_op@1`` memory-bandwidth stage for norm/RoPE/activation traffic.
+
+    Supports optional 1D ``calib_points``. Full model details live in
+    ``infrarig.components.operators.elementwise.elementwise_op``.
+    """
     return Block(
         "elementwise_op@1",
         _attach_calib(
@@ -316,8 +369,16 @@ def elementwise_op(
 
 
 def batch_join(*, branches=2):
+    """Build a ``batch_join@1`` zero-time synchronization barrier across ``branches`` ``batch@1`` legs.
+
+    See ``infrarig.components.operators.pipeline.batch_join``.
+    """
     return Block("batch_join@1", dict(branches=branches))
 
 
 def step_finish(*, branches=1):
+    """Build a ``step_finish@1`` barrier turning completed ``batch@1`` leaves into ``step_done@1``.
+
+    See ``infrarig.components.operators.pipeline.step_finish``.
+    """
     return Block("step_finish@1", dict(branches=branches))

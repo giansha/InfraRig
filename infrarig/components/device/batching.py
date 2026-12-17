@@ -339,22 +339,45 @@ def _plan_entries(
 
 
 def continuous_batcher(ctx: Binding):
-    """Unified token-budget batching scheduler backed by kernel capacity pools."""
+    """Unified token-budget batcher accepting external ``request@1`` without cache/draft hooks.
+
+    Mathematical Model:
+        Configured ``_build_batcher(ctx, emit_completed=False, use_cache=False, use_draft=False)``;
+        see ``_build_batcher()`` for the complete queueing, KV paging, preemption, and speculative
+        acceptance equations, references, applicability, and simplifications.
+    """
     return _build_batcher(ctx, emit_completed=False, use_cache=False, use_draft=False)
 
 
 def serving_batcher(ctx: Binding):
-    """Composable continuous batcher accepting internal request@1 streams and emitting completions."""
+    """Composable continuous batcher with internal ``request@1`` arrivals and ``completed`` receipts.
+
+    Mathematical Model:
+        Configured ``_build_batcher(ctx, emit_completed=True, use_cache=False, use_draft=False)``;
+        see ``_build_batcher()`` for full scheduling, KV paging, preemption, and speculative models.
+    """
     return _build_batcher(ctx, emit_completed=True, use_cache=False, use_draft=False)
 
 
 def cached_serving_batcher(ctx: Binding):
-    """Composable continuous batcher integrated with prefix_cache@1 or tiered_cache@1."""
+    """Composable continuous batcher integrated with ``prefix_cache@1`` or ``tiered_cache@1``.
+
+    Mathematical Model:
+        Configured ``_build_batcher(ctx, emit_completed=True, use_cache=True, use_draft=False)``;
+        see ``_build_batcher()`` for prefix truncation ``(prompt_tokens - 1) // page_size``,
+        pin/evict flow, scheduling, preemption, and speculative acceptance models.
+    """
     return _build_batcher(ctx, emit_completed=True, use_cache=True, use_draft=False)
 
 
 def spec_serving_batcher(ctx: Binding):
-    """Two-stage speculative cached batcher with explicit draft_dispatch/draft_done before verify."""
+    """Two-stage speculative cached batcher orchestrating explicit ``draft_dispatch`` before verify.
+
+    Mathematical Model:
+        Configured ``_build_batcher(ctx, emit_completed=True, use_cache=True, use_draft=True)``;
+        see ``_build_batcher()`` for multi-step draft partitioning, cache integration, and
+        weighted speculative acceptance equations.
+    """
     return _build_batcher(ctx, emit_completed=True, use_cache=True, use_draft=True)
 
 
@@ -382,6 +405,53 @@ def _parse_spec_params(p: dict) -> tuple[int, tuple[int, ...], int]:
 
 
 def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_draft: bool):
+    """Build iteration-level continuous batching scheduler with optional cache and spec decode.
+
+    Mathematical Model:
+        1. **Step Token & Concurrency Budgeting** (``_plan_entries``):
+           Respects per-step ceiling ``B_tok = max_num_batched_tokens`` and concurrency limit
+           ``B_seq = max_num_seqs``. Decode requests claim ``min(k + 1, budget)`` verification tokens
+           (``k = spec_draft_tokens``). Running/waiting prefill requests take ``min(rem, budget)``
+           under ``chunked_prefill=True``, or full ``rem`` when ``rem <= budget`` or ``entries`` is
+           empty under ``chunked_prefill=False``. Ordering follows ``policy``:
+           - ``'decode_first'``: running decodes -> running prefills -> waiting prefills (vLLM V1).
+           - ``'prefill_first'``: running prefills -> waiting prefills -> running decodes.
+           - ``'fcfs'``: running sequences in arrival order (prefill or decode) -> waiting prefills.
+        2. **Paged KV Allocation & Eviction/Preemption**:
+           Private tokens per request ``max(0, end_kv - cached_prefix_tokens)`` map to page delta
+           ``ceil(private_tokens / page_size) - held_pages``. Atomic acquisition retries without
+           new admissions first, then emits cache ``evict`` (if cached), then preempts newest active
+           request (``running[-1]`` LIFO) via ``recompute`` (``computed = 0``, ``target_prompt =
+           prompt_tokens + generated``).
+        3. **Prefix Lookup & Pinning** (when ``use_cache=True``):
+           Queries ``prefix_key`` (if non-empty and ``prompt_tokens >= page_size``), truncating
+           cached pages to ``min(units, (prompt_tokens - 1) // page_size)`` so at least 1 uncached
+           tail token executes prefill to yield a concrete first-token timestamp. Pins matched L1
+           blocks until completion or eviction preemption.
+        4. **Speculative Decoding** (``spec_draft_tokens >= 1``):
+           Two-stage mode (``use_draft=True``) emits ``min(spec_draft_steps, max_draft)`` sequential
+           ``draft_dispatch`` steps partitioning ``k`` draft tokens before ``dispatch`` verify.
+           Target step acceptance draws deterministic ``tau in {1..take}`` from normalized weights
+           ``spec_accept_weights``; ITL records ``(t_now - last_token_ns)`` on token 1 of the block
+           and ``0`` for the remaining ``tau - 1`` co-emitted tokens, so ``tpot_ns = (t_end - t_first) / N_gen``.
+
+    Reference(s):
+        - Yu et al., Orca (OSDI 2022); Kwon et al., PagedAttention / vLLM V1 (SOSP 2023).
+        - Agrawal et al., Sarathi-Serve (OSDI 2024) unified chunked prefill & decode-prioritized stall-free batching.
+        - Leviathan et al. (ICML 2023), EAGLE, and DFLASH block speculative decoding; SGLang RadixCache / FCFS.
+
+    Applicability:
+        Single-device or replicated serving schedulers supporting mixed prefill+decode steps, prefix
+        caching, KV pressure recomputation, and speculative draft+verify loops.
+
+    Simplifications & Omissions:
+        - Omits ``swap`` preemption to host CPU memory (only ``preemption='recompute'`` is modeled).
+        - Zero scheduler CPU planning latency (step arbitration emits the next step immediately at
+          ``step_done``; model scheduler CPU delays via upstream/downstream host blocks if needed).
+        - Prefix cache matches flat whole ``prefix_key`` prefixes aligned to integer pages rather than
+          splitting an arbitrary token sequence at internal trie divergence points.
+        - Models single batched ``dispatch`` per step without multi-step asynchronous output overlap.
+    """
     required = {
         "max_num_batched_tokens",
         "max_num_seqs",

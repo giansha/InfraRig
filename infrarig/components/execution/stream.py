@@ -9,12 +9,25 @@ from infrarig.core.events import Finished, Message, Start
 
 @dataclass(frozen=True, slots=True)
 class StreamQueue:
-    """One serial stream in a component's private state.
+    """Single non-preemptive FIFO execution stream enforcing causal head-of-line order.
 
-    The caller submits commands in FIFO order, returns dispatched starts to
-    the kernel, and shares successful activity IDs across its streams. Only
-    call complete() for a successful Finished event. Rejection, cancellation
-    and lease lifetimes belong to the calling component.
+    Mathematical Model:
+        Maintains an ordered waiting queue ``pending`` and at most one ``active`` in-flight
+        activity. ``dispatch(ready)`` launches ``head = pending[0]`` if and only if
+        ``active is None`` and ``head.dependencies <= ready``. Thus completion timestamps satisfy
+        ``t_start(k+1) >= max(t_end(k), max_{d in deps(k+1)} t_end(d))``.
+
+    Reference(s):
+        CUDA Stream / ACL Stream / NPU Command Queue FIFO serialization semantics;
+        InfraRig ``ARCHITECTURE_V01.md`` §5.
+
+    Applicability:
+        Device compute/copy queues, host worker threads, and multi-stage ``overlap_window`` lanes.
+
+    Simplifications & Omissions:
+        - Strictly single-command head-of-line per stream (models hardware multi-stream hardware
+          scheduling via explicit multiple ``StreamQueue`` lanes in ``streams()``).
+        - Zero inter-command stream switch latency when ``dependencies`` are already satisfied.
     """
 
     pending: tuple[Start, ...] = ()
@@ -49,7 +62,25 @@ class StreamQueue:
 
 
 def streams(count, stage, work, receipt):
-    """Place new commands on the least occupied stream. Completion frees that FIFO."""
+    """Multi-stream FIFO dispatcher assigning arriving jobs to the least-occupied lane.
+
+    Mathematical Model:
+        Routes each arriving payload ``job`` with non-``None`` work ``cost = work(job)`` to lane:
+        ``lane = argmin_{i in 0..count-1} (len(pending_i) + int(active_i is not None))``
+        (lowest index breaks ties), ensuring up to ``count`` concurrent in-flight activities across
+        lanes while keeping strict FIFO execution within each lane. Bypasses queues if ``cost is None``.
+
+    Reference(s):
+        Join-the-Shortest-Queue (JSQ) stream scheduling across CUDA/NPU streams.
+
+    Applicability:
+        Stateless operator stages (``gemm_op``, ``gqa_attention_op``, ``linear_attn_op``,
+        ``grouped_moe_op``, ``elementwise_op``, ``request_ingress``, ``batch_transfer_op``).
+
+    Simplifications & Omissions:
+        - Balances by queue item count rather than remaining work duration (does not migrate queued
+          work once assigned to a stream lane).
+    """
 
     def react(state, event, view):
         streams, jobs = state or ((StreamQueue(),) * count, {})

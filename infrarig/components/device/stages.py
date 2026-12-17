@@ -30,10 +30,25 @@ def _take(pending, key):
 
 
 def staging(*, slots: str, link: str, consumer: str, visibility_ns: int = 0):
-    """Hold a slot from dispatch through the consumer's explicit acknowledgement.
+    """Bounded staging producer linking host preparation, shared DMA ``link``, and ``Publish`` leases.
 
-    Input ports are dispatch(job, prepare_ns, bytes, compute_ns) and consumed(job, ref).
-    Connect handoff to the named consumer and credit back to the dispatcher.
+    Mathematical Model:
+        For each ``dispatch(job, prepare_ns, bytes, compute_ns)``:
+        1. Atomically allocates 1 unit from bounded ``slots`` pool (write lease held on slot).
+        2. Executes ``Fixed(prepare_ns)`` sequentially before starting ``Flow(bytes, ((link, 1),))``.
+        3. Registers ``Publish(ref, 1, (consumer,), ready_after=(transfer,), delay=visibility_ns)``
+           so consumer reads cannot begin until ``t_transfer_end + visibility_ns``, releasing the
+           write lease on transfer completion while preserving ownership until ``consumed(job, ref)``
+           arrives to trigger ``Retire(ref)`` and upstream ``credit``.
+
+    Reference(s):
+        InfraRig ``ARCHITECTURE_V01.md`` §4.2 & §6 (async transfer lease lifetime + visibility delay).
+
+    Applicability:
+        Bounded host-staging / network staging pipelines enforcing capacity backpressure.
+
+    Simplifications & Omissions:
+        Uses uniform single-unit slot sizing regardless of payload byte size ``bytes``.
     """
     _name(consumer)
     _quantities(visibility_ns)
@@ -85,7 +100,23 @@ def staging(*, slots: str, link: str, consumer: str, visibility_ns: int = 0):
 
 
 def compute(*, engines: str):
-    """Await a handoff, acquire read and engine together, then acknowledge consumption."""
+    """Bounded-engine consumer awaiting data visibility, atomically acquiring read+engine leases.
+
+    Mathematical Model:
+        Waits via ``Await(ref, version)`` until ``DataReady`` (``t >= t_ready + visibility_ns``),
+        atomically acquires ``Borrow(ref, 'READ')`` alongside ``Allocate(engines, 1)``, runs
+        ``Fixed(compute_ns)``, releases both leases, retires engine slot, and replies ``consumed``.
+
+    Reference(s):
+        InfraRig ``ARCHITECTURE_V01.md`` §4–§6; consumer-side visibility barrier pattern.
+
+    Applicability:
+        Fixed-duration compute consumer paired with ``staging()``.
+
+    Simplifications & Omissions:
+        Compute duration is statically supplied as scalar ``compute_ns`` rather than derived from
+        dynamic tensor/batch shapes or contending on shared FLOP/bandwidth ``Flow`` resources.
+    """
 
     def react(state, event, view):
         pending = dict(state or ())

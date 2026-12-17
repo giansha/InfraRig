@@ -70,6 +70,13 @@ def _efficiency(curve: tuple[tuple[int, int], ...], size_bytes: int) -> Fraction
 
 
 def _bus_factor(ranks: int, algo: str) -> Fraction:
+    """Algorithmic collective bus-traffic factor gamma(N, algo).
+
+    Mathematical Model:
+        Returns ``0`` for ``N == 1``; else ``2*(N - 1)/N`` for ``'ring'`` (Reduce-Scatter +
+        All-Gather), ``2`` for ``'tree'`` (Double-Binary Tree bidirectional phases), and ``1``
+        for ``'flat'`` (unit pass-through ``algbw`` link rate or in-network SHARP/NVLS reduction).
+    """
     if ranks == 1:
         return Fraction(0)
     if algo == "ring":
@@ -129,6 +136,40 @@ def comm_driver_report(state, params: dict) -> dict:
 
 
 def _build_all_reduce(ctx: Binding, *, with_compute: bool):
+    """Hockney alpha-beta AllReduce collective model with size-efficiency curve and SM contention.
+
+    Mathematical Model:
+        Given message size ``S`` (bytes), ``N = ranks``, link bandwidth ``C_link`` (B/ns),
+        startup latency ``alpha_ns >= 0``, bus factor ``gamma = _bus_factor(N, algo)`` (``0`` if
+        ``N == 1``; ``2*(N-1)/N`` for ``ring``; ``2`` for ``tree``; ``1`` for ``flat``), and
+        piecewise-linear efficiency ``eta(S) = _efficiency(bw_curve, S) in (0, 1]``:
+
+            eff_bytes = (S * gamma) / eta(S)                  [if N > 1 and S > 0 else 0]
+            T_isolated = (alpha_ns if N > 1 and S + alpha_ns > 0 else 0) + eff_bytes / C_link
+
+        If ``with_compute=True`` and ``compute_flops_per_byte = f_cb > 0``, the transfer submits
+        ``Flow(eff_bytes, ((link, 1), (compute, f_cb)), weight=Fraction(1, f_cb))``; weight
+        normalization in ``1 / f_cb`` aligns competition on ``compute`` in comparable FLOP/ns
+        compute units against concurrent GPU kernels (modeling NCCL / NVLS / kernel reduction SMs).
+
+    Reference(s):
+        - Hockney, "The communication challenge for MPP: Intel Paragon and Meiko CS-2" (1994).
+        - NVIDIA ``nccl-tests`` ``algbw`` vs ``busbw`` scaling and efficiency curves.
+        - DeepSeek ``DeepEP`` / SGLang TBO / vLLM DBO SM-contention latency reversal findings.
+
+    Applicability:
+        Single-domain Tensor-Parallel / Data-Parallel AllReduce steps parameterized either via peak
+        physical link rate + algorithm factor (``ring``/``tree``) or pre-measured ``algbw``/SHARP
+        throughput (``flat``).
+
+    Simplifications & Omissions:
+        - Abstracts multi-rank collective exchange onto one shared ``link`` resource rather than
+          modeling per-rank ring hops, switch port congestion, or packet-level head-of-line delay.
+        - Computes reduction ``compute`` demand proportionally to transmitted ``eff_bytes`` across
+          ``compute_flops_per_byte`` rather than separating packet-packing vs math accumulation phases.
+        - Serializes messages per actor on one FIFO ``StreamQueue``; bypasses immediately when
+          ``ranks == 1`` or both ``size_bytes`` and ``alpha_ns`` equal ``0``.
+    """
     expected = {"ranks", "algo", "alpha_ns", "bw_curve", "stage"}
     if with_compute:
         expected = expected | {"compute_flops_per_byte"}
@@ -199,17 +240,54 @@ def _build_all_reduce(ctx: Binding, *, with_compute: bool):
 
 
 def all_reduce(ctx: Binding):
-    """Collective AllReduce with alpha startup latency and size-dependent bus efficiency."""
+    """Collective AllReduce flow without compute contention.
+
+    Mathematical Model:
+        Executes Hockney ``alpha_ns + Flow((S * gamma(N, algo)) / eta(S), ((link, 1),))``
+        via ``_build_all_reduce(ctx, with_compute=False)``, where ``gamma`` is ``0`` (``N=1``),
+        ``2*(N-1)/N`` (``ring``), ``2`` (``tree``), or ``1`` (``flat``). See ``_build_all_reduce()``
+        for full references, applicability, and omitted effects.
+    """
     return _build_all_reduce(ctx, with_compute=False)
 
 
 def all_reduce_compute(ctx: Binding):
-    """Collective AllReduce that also contends on device compute capacity while transmitting."""
+    """Collective AllReduce flow coupled with concurrent device ``compute`` contention.
+
+    Mathematical Model:
+        Executes ``_build_all_reduce(ctx, with_compute=True)``, attaching demand
+        ``(compute, compute_flops_per_byte)`` with weight ``1 / compute_flops_per_byte`` alongside
+        ``link``. See ``_build_all_reduce()`` for full equations, DeepEP references, and omissions.
+    """
     return _build_all_reduce(ctx, with_compute=True)
 
 
 def rdma_compute_path(ctx: Binding):
-    """Directed RDMA path for routed_plan@1 with optional alpha latency and compute contention."""
+    """Coupled 3-hop (``tx``, ``fabric``, ``rx``) RDMA path with optional ``alpha_ns`` and SM contention.
+
+    Mathematical Model:
+        Reads traffic matrix cell ``S = plan.traffic[src][dst] * plan.width`` bytes from
+        ``routed_plan@1``. When ``S > 0``, optionally waits ``Fixed(alpha_ns)`` then submits one
+        coupled joint-bottleneck fluid transfer across all three network hops and optional GPU compute:
+
+            Flow(S, ((tx, 1), (fabric, 1), (rx, 1)[, (compute, f_cb)]), weight=...)
+
+        Under isolated bandwidths ``(C_tx, C_fab, C_rx)`` and compute ``C_c``, duration equals
+        ``alpha_ns + S / min(C_tx, C_fab, C_rx[, C_c / f_cb])``.
+
+    Reference(s):
+        - ``deepseek-ai/DeepEP`` high-throughput (20-24 SM) vs low-latency (0 SM) dispatch/combine.
+        - SimGrid coupled multi-resource path flow (``ARCHITECTURE_V01.md`` §5.1).
+
+    Applicability:
+        Cross-node Expert-Parallel all-to-all dispatch/combine matrices where intra-node and
+        RDMA NIC bottlenecks interact with concurrent compute kernels (TBO / DBO).
+
+    Simplifications & Omissions:
+        - Assumes wormhole / cut-through joint path bottleneck without intermediate store-and-forward
+          switch buffer queuing or packet-drop/RoCE PFC pause transmission retries.
+        - Zero-count cells bypass immediately in ``0`` ns regardless of ``alpha_ns``.
+    """
     expected = {"src", "dst", "phase", "alpha_ns", "compute_flops_per_byte"}
     p = ctx.params
     if (
@@ -282,7 +360,29 @@ def rdma_compute_path(ctx: Binding):
 
 
 def kv_transfer(ctx: Binding):
-    """Coupled 3-hop RDMA KV transfer holding a kernel kv_pool buffer lease until completion."""
+    """Coupled 3-hop RDMA KV transfer holding target ``kv_pool`` buffer leases until completion.
+
+    Mathematical Model:
+        For incoming ``comm_op@1 = (op_id, size_bytes)``:
+        - Reserves ``pages = max(1, ceil(size_bytes / bytes_per_page))`` pages atomically on
+          target ``kv_pool`` (blocking with ``on_busy='WAIT'`` when target pool is saturated,
+          propagating backpressure to Prefill callers).
+        - Once granted, runs optional ``Fixed(alpha_ns)`` followed by coupled 3-hop RDMA
+          ``Flow(size_bytes, ((tx, 1), (fabric, 1), (rx, 1)))`` while holding the pool lease,
+          retiring the transient staging allocation and returning ``done`` only on completion.
+
+    Reference(s):
+        - Mooncake (Moonshot AI) & NVIDIA NIXL disaggregated Prefill-Decode KV transfer.
+        - vLLM ``KVConnector`` / SGLang PD disaggregation backpressure queues.
+
+    Applicability:
+        Prefill-to-Decode KV cache handoff under NIC contention and target memory pool pressure.
+
+    Simplifications & Omissions:
+        - Holds destination ``kv_pool`` staging pages until local transfer completion (upstream
+          Prefill-side KV release delay must be wired explicitly in the workspace).
+        - Models layer-contiguous or whole-request transfer per ``comm_op`` unless chunked per-layer.
+    """
     expected = {"bytes_per_page", "alpha_ns", "stage"}
     p = ctx.params
     if (

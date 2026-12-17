@@ -42,10 +42,45 @@ def _make_batch_barrier(ctx: Binding, *, emit_port: str, done_receipt: bool):
 
 
 def batch_join(ctx: Binding):
-    """Synchronize parallel batch@1 operator branches and forward one batch@1 token."""
+    """Deterministic zero-time synchronization barrier across parallel ``batch@1`` branches.
+
+    Mathematical Model:
+        Collects one completion arrival per incoming branch for each ``batch_id`` and emits a
+        single downstream ``batch@1`` token at arrival order step ``branches`` (requires identical
+        batch payloads across all branches, enforcing Fork-Join conservation). Total latency
+        equals ``max_b latency(branch_b)``.
+
+    Reference(s):
+        Fork-Join DAG barrier pattern in discrete-event dataflow simulation (DEVS / InfraRig).
+
+    Applicability:
+        Rejoining split intra-step operator branches (e.g., parallel Attention + Residual/Norm or
+        split shared/routed FFN legs) before proceeding down a batch pipeline.
+
+    Simplifications & Omissions:
+        Zero barrier synchronization latency and zero hardware event-record overhead (use
+        ``StreamQueue`` dependencies or explicit fixed event delays if stream-sync overhead matters).
+    """
     return _make_batch_barrier(ctx, emit_port="next", done_receipt=False)
 
 
 def step_finish(ctx: Binding):
-    """Convert one or more completed batch@1 branches into a step_done@1 receipt."""
+    """Convert ``branches`` completed ``batch@1`` flows into one ``step_done@1`` receipt.
+
+    Mathematical Model:
+        Acts as a counting barrier over ``branches`` upstream DAG leaves per ``batch_id`` and
+        emits ``(batch_id, 'ok')`` back to the serving batcher in zero simulated time once the
+        last parallel branch finishes.
+
+    Reference(s):
+        InfraRig ``ARCHITECTURE_V01.md`` & ``MODEL_LIBRARY.md`` batch pipeline termination contract.
+
+    Applicability:
+        Terminal adapter closing one forward step in composed ``serving_batcher@1`` /
+        ``cached_serving_batcher@1`` / ``spec_serving_batcher@1`` pipelines.
+
+    Simplifications & Omissions:
+        Models deterministic lossless completion (always emits ``'ok'``; preemptions/failures from
+        host timeouts or OOM mid-step are decided before dispatch or via custom fault wrappers).
+    """
     return _make_batch_barrier(ctx, emit_port="done", done_receipt=True)

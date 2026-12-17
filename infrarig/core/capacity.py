@@ -181,7 +181,40 @@ class _Request:
 
 
 class Capacity:
-    """A slot identifies one allocation, which may consume several capacity units."""
+    """Exact discrete capacity pool, versioned object, and read/write lease state machine.
+
+    Mathematical Model:
+        Each named capacity pool ``p`` enforces the exact integer conservation law:
+
+            free(p) + reserved_pending(p) + allocated(p) = capacity(p)
+
+        with all terms nonnegative. Newly allocated objects receive a unique monotonically
+        versioned identity ``ObjectRef(pool, slot, generation)`` where freed slots are
+        recycled in min-heap slot order with strictly incremented ``generation``.
+        Concurrent access obeys multiple-reader / exclusive-writer locking:
+        ``Borrow(WRITE)`` conflicts with any active reader or writer lease; ``Borrow(READ)``
+        conflicts only with active writer leases. Multi-claim requests arbitrate deterministically
+        in lexicographical order ``(priority, tag, actor, attempt)`` under either ``ATOMIC``
+        (all-or-nothing) or ``STEPWISE`` reservation, and objects reclaim physically only once
+        ``retiring == True`` AND ``leases == empty`` (deferred reclamation).
+
+    Reference(s):
+        - InfraRig ``ARCHITECTURE_V01.md`` §4 (Two-Phase Acquisition, Access, Reclamation).
+        - Deferred release semantics aligned with vLLM V1 ``KVConnectorBase_V1.get_finished()``
+          in-flight transfer block pinning.
+
+    Applicability:
+        Bounded memory pools (GPU HBM KV pages, Host DRAM tiers, fixed recurrent state slots,
+        staging slots, and RDMA staging buffers) requiring generation-safe reclamation and
+        in-flight async access protection.
+
+    Simplifications & Omissions:
+        - Tracks scalar integer unit counts (e.g., pages or slots) per pool rather than byte-
+          addressed contiguous spans; external memory fragmentation and allocator slab waste
+          are not modeled unless accounted in page/slot sizing.
+        - Pool arbitration and state updates take zero simulated time unless preceded or followed
+          by explicit execution delays.
+    """
 
     def __init__(self, pools: dict[str, int], *, first_slot=0, first_generation=1):
         if any(type(n) is not int or n < 0 for n in (first_slot, first_generation)):

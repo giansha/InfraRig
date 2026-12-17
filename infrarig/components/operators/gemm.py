@@ -22,7 +22,43 @@ from ._common import (
 
 
 def gemm_op(ctx: Binding):
-    """First-principles dense matrix multiplication roofline passing batch@1 via next."""
+    """Quantized dense GEMM / linear-projection / dense-FFN / LM-head Roofline operator.
+
+    Mathematical Model:
+        For incoming ``batch@1 = (batch_id, prefill, decode, cached, active_seqs, total_kv)``,
+        selects step token count ``T`` according to ``token_mode`` (``'all' -> prefill + decode``,
+        ``'prefill_only' -> prefill``, ``'decode_only' -> decode``,
+        ``'active_seqs' -> active_seqs`` for end-of-sequence ``lm_head`` logits).
+        Given weight/activation bitwidths ``(b_w, b_a)``, layer multiplier ``scale = L * M``,
+        matrix dimensions ``(K, N)``, and precision speed multiplier ``S_prec``:
+
+            raw_compute = (scale * 2 * K * N * T) / S_prec               [base-precision FLOP]
+            raw_memory  = scale * (K * N * (b_w / 8) + T * (K + N) * (b_a / 8))   [bytes]
+
+        Uncalibrated mode scales by basis-point efficiency ``eff_c = raw_compute / MFU``,
+        ``eff_m = raw_memory / MBU``. When 1D ``calib_points`` ``[[tokens, per_layer_ns], ...]``
+        and ``(calib_ref_compute_rate, calib_ref_memory_rate)`` are supplied, interpolates the
+        clamped anchor ``(T_hat, y_ns)`` via ``interp_1d_clamped`` and rescales ``(raw_compute,
+        raw_memory)`` by ``calibrate_work(..., L * y_ns, ...)`` before emitting ``roofline_flow``.
+
+    Reference(s):
+        - Williams et al., Roofline Model (2009); NVIDIA RTX Blackwell Whitepaper & Hopper/Blackwell
+          Datasheets (Tensor Core throughput ratios & NVFP4/FP8 scaling).
+        - Vidur (Agrawal et al., MLSys 2024) & NVIDIA Dynamo AIConfigurator GEMM operator modeling.
+
+    Applicability:
+        Attention QKV/O linear projections, dense SwiGLU/GELU MLPs, Mamba/GDN input/output
+        projections, and vocabulary ``lm_head`` heads on unified or decoupled compute units.
+
+    Simplifications & Omissions:
+        - Assumes every layer ``L`` and matrix ``M`` reads full weights ``K * N * b_w / 8`` once
+          per batch step (omits cross-step L2 weight pinning and sub-tile padding/quantization tails).
+        - Omits explicit dequantize epilogue/prologue tensor-scale HBM bytes beyond effective block-
+          scaled ``weight_bits`` and folds GEMM split-K / wave quantization losses into ``MFU``/``MBU``
+          or empirical ``calib_points``.
+        - Aggregates ``L`` homogeneous matrices into one StreamQueue submission unless decomposed into
+          per-layer blocks in the user workspace.
+    """
     required = {
         "in_features",
         "out_features",

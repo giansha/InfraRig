@@ -4,6 +4,11 @@ from infrarig.library.workspace import Block
 
 
 def host_thread(host, *, cycles):
+    """Build a single-lane FIFO ``host_thread@1`` consuming ``cycles`` per job on ``host`` [cycle/ns].
+
+    Mathematical model and omitted context-switch terms are documented in
+    ``infrarig.components.execution.host.thread`` and ``MODEL_LIBRARY.md``.
+    """
     return Block("host_thread@1", dict(cycles=cycles), {"host": host})
 
 
@@ -16,6 +21,12 @@ def request_ingress(
     max_worker_rate=0,
     stage="ingress",
 ):
+    """Build a ``request_ingress@1`` host frontend queue (``fixed_cycles + cycles_per_token * prompt``).
+
+    Supports ``workers`` concurrent FIFO lanes with optional per-worker ceiling ``max_worker_rate``
+    [cycle/ns, ``0`` unlimited] sharing aggregate ``host``. Full equations, references, and omitted
+    detokenization terms live in ``infrarig.components.execution.ingress.request_ingress``.
+    """
     return Block(
         "request_ingress@1",
         dict(
@@ -42,6 +53,13 @@ def launch_overhead_op(
     decode_fixed_host_ns=0,
     stage="launch",
 ):
+    """Build a ``launch_overhead_op@1`` Eager vs Device-Graph step dispatch overhead stage [ns].
+
+    Applies ``graph_replay_ns`` when captured within ``graph_max_tokens``/``graph_max_seqs`` and
+    ``graph_prefill`` rules, else ``kernels_per_step * eager_per_kernel_ns``, plus fixed host and
+    phase-specific overheads. Full model details live in
+    ``infrarig.components.execution.launch.launch_overhead_op``.
+    """
     return Block(
         "launch_overhead_op@1",
         dict(

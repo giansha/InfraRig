@@ -21,12 +21,31 @@ def parse_bits(value: int | str) -> Fraction:
 
 @dataclass(frozen=True)
 class DType:
-    """Data representation decoupled from hardware vendor names.
+    """Vendor-neutral numerical data format storing exact rational bitwidth and compute tier key.
 
-    ``bits`` captures effective storage bits per element including block-scaling
-    metadata (e.g. NVFP4 = 4 + 8/16 = '9/2', OCP MXFP4 = 4 + 8/32 = '17/4',
-    W4A16 group-128 = 4 + 16/128 = '33/8'). ``compute_key`` selects the matching
-    hardware throughput tier on any DeviceSpec.
+    Mathematical Model:
+        Effective storage density per parameter/element combines payload bits ``b_elem`` and
+        amortized per-block metadata scale bits ``b_scale`` over group size ``g``:
+
+            b_eff             = b_elem + b_scale / g         [bits / elem]
+            bytes_per_element = Fraction(b_eff, 8)           [bytes / elem]
+
+        Built-in block-scaled formats (exact rational strings preventing FP rounding drift):
+        - ``NVFP4``:      ``4 + 8 / 16   = '9/2'``  (4-bit E2M1 + FP8 E4M3 scale per 16 elems)
+        - ``MXFP4``:      ``4 + 8 / 32   = '17/4'`` (4-bit E2M1 + E8M0 scale per 32 elems)
+        - ``W4A16_G128``: ``4 + 16 / 128 = '33/8'`` (4-bit int + FP16 scale per 128 elems)
+
+    Reference(s):
+        - NVIDIA Blackwell Microscaling (NVFP4 E2M1+E4M3); OCP Microscaling (MX) Spec v1.0 (MXFP4).
+        - AWQ / GPTQ group-wise W4A16 weight quantization.
+
+    Applicability:
+        Exact memory traffic, weight footprint, KV cache byte-per-token accounting, and hardware
+        throughput tier routing via ``compute_key``.
+
+    Simplifications & Omissions:
+        - Omits second-level per-tensor FP32 global scale scalars (negligible compared to weights),
+          integer zero-point scale terms beyond specified ``bits``, and tile padding alignment bytes.
     """
 
     name: str
@@ -114,12 +133,28 @@ class QuantPolicy:
         recurrent_state: DType | None = None,
         overrides: Mapping[str, QuantRule] | None = None,
     ) -> QuantPolicy:
-        """Build a QuantPolicy from a HuggingFace config.json dict (supports text_config).
+        """Infer a scoped ``QuantPolicy`` from a HuggingFace ``config.json`` dictionary.
 
-        Parses standard HuggingFace ``quantization_config`` schemas including
-        ``compressed-tensors`` / ``modelopt`` (``config_groups`` + ``targets`` + ``ignore``)
-        and flat ``quant_method`` formats (``fp8``, ``awq``, ``gptq``, ``nvfp4`` / ``modelopt``).
-        Caller-provided ``kv_cache``, ``recurrent_state``, and ``overrides`` take precedence.
+        Mathematical Model:
+            Maps ``quantization_config`` group/method metadata (``compressed-tensors``,
+            ``modelopt``, ``fp8``, ``awq``, ``gptq``) and fallback ``torch_dtype`` onto canonical
+            InfraRig operator scopes (``full_proj``, ``linear_proj``, ``moe_ffn``, ``shared_expert``,
+            ``dense_ffn``, ``lm_head``). Weight + input-activation schemes select ``w_dt.compute_key``
+            (weight-only W4A16 falls back to ``a_dt.compute_key`` or base compute tier). Ignored
+            patterns (``ignore``, ``modules_to_not_convert``, ``exclude_modules``) revert matched
+            scopes to unquantized ``base_dt``.
+
+        Reference(s):
+            HuggingFace ``quantization_config``, ``vllm/compressed-tensors``, NVIDIA ModelOpt schemas.
+
+        Applicability:
+            Zero-touch baseline quantization derivation directly from released checkpoints.
+
+        Simplifications & Omissions:
+            - Intentionally skips auxiliary ``mtp.*`` and ``vision*`` module patterns unless mapped
+              explicitly by the caller via ``overrides``.
+            - When a single linear layer inside a scope uses heterogeneous group bitwidths, applies the
+              matched group's scheme across the entire scope.
         """
         text_cfg = config.get("text_config", config)
         base_dt = _parse_base_dtype(

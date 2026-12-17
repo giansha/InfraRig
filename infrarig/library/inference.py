@@ -403,8 +403,8 @@ def inference_cards():
         "seed",
     )
     allreduce_specs = {
-        "ranks": "int>=2: participating worker count.",
-        "algo": "'ring' (default, 2*(N-1)/N) | 'tree' (2) | 'flat' (N-1).",
+        "ranks": "int>=1: participating worker count (N=1 yields zero communication cost).",
+        "algo": "'ring' (default, 2*(N-1)/N) | 'tree' (2) | 'flat' (1).",
         "alpha_ns": "int>=0 (default 0): fixed startup latency per collective op in ns.",
         "bw_curve": (
             "list[[bytes>=0, eff_pct in 1..100]] (default []): optional piecewise-linear "

@@ -22,10 +22,33 @@ def validate_window(payload):
 
 
 def overlap_window(link, segments=()):
-    """Each (gap, active) pair reassigns compute to after host submission.
+    """Three-stream causal execution window coupling host preparation, DMA transfer, and GPU compute.
 
-    Only jobs with a transfer use the tail. The caller issues the next job
-    after credit. One link can be bound to many independent window actors.
+    Mathematical Model:
+        For job ``(name, prepare_ns, bytes, compute_ns)`` (one outstanding job per actor):
+        - When ``bytes == 0``: runs ``Fixed(prepare_ns)`` on host stream and ``Fixed(compute_ns)`` on
+          compute stream in parallel (no transfer, no post-submit tail).
+        - When ``bytes > 0``: splits GPU compute into an early prefix ``before = compute_ns - tail``
+          (where ``tail = sum(active for _, active in segments) >= 0``) eligible at entry, followed
+          by serial ``(gap_i, active_i)`` segments whose head depends on ``prepare`` completion;
+          meanwhile ``transfer = Flow(bytes, ((link, 1),))`` starts sequentially after ``prepare``
+          and contends with other actors bound to ``link``. Emits ``credit`` once all 3 streams idle.
+
+    Reference(s):
+        - Empirical causality derived from Strata + Nemotron Nsight CUPTI traces
+          (``M3_STRATA_OVERLAP``, ``review/trace_probe.py``, ``ARCHITECTURE_V01.md`` §6 C8), showing
+          compute kernels launched *after* host copy submission supply primary H2D/compute overlap.
+        - Multi-granularity ``refine()`` progression (``fork_join@1 -> submit_tail@1 -> submit_burst@1``).
+
+    Applicability:
+        Prefetch/staging overlap diagnostics where total duration shifts from coarse fork-join to
+        post-submit kernel bursts and inter-kernel launch gaps without double-counting compute work.
+
+    Simplifications & Omissions:
+        - Enforces a single in-flight window credit per actor (overlapping successive jobs across layers
+          requires wiring distinct per-worker or pipelined actors).
+        - Ignores intra-kernel resource contention between H2D DMA engines and GPU SM execution
+          beyond shared ``link`` bandwidth sharing.
     """
     tail = sum(active for gap, active in segments)
 

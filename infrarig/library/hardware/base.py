@@ -31,7 +31,33 @@ def _check_nonneg_int(value, label: str) -> None:
 
 @dataclass(frozen=True)
 class ComputeUnitSpec:
-    """One physical sub-device compute engine (e.g. GPU SM fabric, NPU Cube/Vector, TPU MXU)."""
+    """Physical sub-device compute engine normalizing multi-precision peaks onto one shared Flow.
+
+    Mathematical Model:
+        Declares a kernel ``Flow`` reference capacity ``C_base = base_rate`` [FLOP/ns] and optional
+        precision peak table ``R_key = rates[key]``. Any operator running precision ``key`` uses
+        exact rational speed ratio:
+
+            precision_mult(key) = Fraction(rate_for(key), base_rate)
+
+        When ``flow_demand = raw_flops / precision_mult``, the kernel integrates completion time as:
+
+            T_compute = (raw_flops / precision_mult) / base_rate = raw_flops / R_key   [ns]
+
+        allowing FP4/FP8/BF16/FP16/INT8 kernels dispatched onto the same engine to achieve their
+        native peak ceilings alone while sharing hardware cycles fairly under concurrent multi-stream load.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` multi-precision hardware scaling; ``whitebox_operator_research_and_design.md``.
+
+    Applicability:
+        GPU Tensor/CUDA unified compute fabrics, NPU Cube vs Vector cores, and TPU MXU vs VPU arrays.
+
+    Simplifications & Omissions:
+        - Assumes clock frequency invariance under dynamic power/thermal limits and ignores reduced
+          Tensor Core efficiency for narrow M/K/N matrix tiles (captured instead via operator ``MFU``
+          or microbenchmark ``CalibrationStore`` anchors).
+    """
 
     name: str
     base_rate: int  # reference FLOP/ns exposed as the kernel flow resource
@@ -132,7 +158,27 @@ class DevicePorts:
 
 
 class DeviceSpec(ABC):
-    """Abstract base class for heterogeneous accelerators (GPU, NPU, TPU, CPU, custom)."""
+    """Abstract base class for heterogeneous accelerators (GPU, NPU, TPU, CPU, custom).
+
+    Mathematical Model:
+        Represents an accelerator as orthogonal dictionaries of named ``ComputeUnitSpec`` engines
+        (e.g. unified ``{'compute'}`` vs decoupled ``{'cube', 'vector'}`` or ``{'mxu', 'vpu'}``),
+        named ``MemoryTierSpec`` bandwidth/capacity tiers, optional ``copy_specs`` DMA engines,
+        a runtime ``DispatchSpec`` launch latency profile, and an ``op_routing`` mapping from
+        semantic operator families (``matmul``, ``attention``, ``linear_attn``, ``moe``,
+        ``elementwise``) to physical compute engines.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` layered hardware architecture (sub-device & device layers).
+
+    Applicability:
+        Homogeneous and mixed-vendor heterogeneous nodes (e.g., GPU + NPU / TPU pods).
+
+    Simplifications & Omissions:
+        - Separate engines in ``compute_specs`` (such as Cube and Vector on NPUs) do not share SM/core
+          execution slots with each other unless mounted onto a shared underlying ``Flow`` resource,
+          while memory tiers like ``primary_memory_name`` remain contended by all kernels.
+    """
 
     @property
     @abstractmethod
@@ -206,7 +252,25 @@ class DeviceSpec(ABC):
 
 @dataclass(frozen=True)
 class NodeSpec:
-    """A host node containing one or more homogeneous or heterogeneous DeviceSpecs."""
+    """Host node hardware model binding accelerator devices, intra-node interconnect, NIC, and CPU.
+
+    Mathematical Model:
+        Exposes one aggregate intra-node link ``local`` (B/ns), separate outbound ``tx`` and
+        inbound ``rx`` NIC links (B/ns), and one aggregate host ``cpu`` stream capacity ``host``
+        (cycle/ns) alongside per-device engines/memories mounted under ``{arch_family}{i}/...``.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` node-level abstraction.
+
+    Applicability:
+        Single-node or multi-node clusters where all accelerators in a node share one root
+        PCIe/NVLink pool and unified network TX/RX NIC pipes.
+
+    Simplifications & Omissions:
+        - Collapses dual PCIe switches, NUMA socket affinity, and GPUDirect P2P meshes into a
+          single shared ``local`` rate resource (multi-hop asymmetric topologies must mount extra
+          links in user workspaces).
+    """
 
     devices: tuple[DeviceSpec, ...]
     local: int  # aggregate intra-node interconnect B/ns

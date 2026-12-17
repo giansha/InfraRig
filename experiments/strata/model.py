@@ -62,6 +62,30 @@ def _advance(state, event, view):
 
 
 def simulate(row, costs, scheduler=HeapScheduler):
+    """Layerwise CPU/GPU hybrid MoE demand-copy + compute + async-prefetch DAG model (Strata v1).
+
+    Mathematical Model:
+        For each layer ``l`` with ``(d_l, p_l) = (demand_count, prefetch_count)`` on three serial
+        streams (``host``, ``copy`` sharing ``h2d`` flow ``bytes_per_ns``, ``gpu``):
+        - Demand load (gated on previous layer's compute AND prefetch completions):
+          ``host:Fixed(host_per_copy['demand'] * d_l) -> h2d:Flow(copy_bytes * d_l)``.
+        - Layer compute (gated on own demand completion): ``gpu:Fixed(compute_per_layer)``.
+        - Async prefetch (gated on own demand completion):
+          ``host:Fixed(host_per_copy['prefetch'] * p_l) -> h2d:Flow(copy_bytes * p_l)``.
+        Overlap arises strictly when next-layer prefetch DMA coexists with current-layer compute.
+
+    Reference(s):
+        ``experiments/strata/study.py`` & ``docs/M3_STRATA_OVERLAP.md``; ``experiments/strata/graph.py``.
+
+    Applicability:
+        Coarse layer-level host-prefetch overlap diagnostic on isolated token forward passes.
+
+    Simplifications & Omissions:
+        - Assumes layer compute happens as one atomic ``Fixed(compute_per_layer)`` block strictly after
+          demand DMA rather than decomposing early vs post-submit kernel bursts (refined separately in
+          ``experiments/strata/graph.py`` / ``M3_STRATA_OVERLAP.md`` via CUPTI API correlation).
+        - Omits host pinned-staging slot pool backpressure and intra-kernel SM/PCIe bus coupling.
+    """
     sim = Simulation(scheduler=scheduler, flows={"h2d": costs.bytes_per_ns})
     sim.component("worker", _advance, initial=(_commands(row, costs), frozenset()), flows=("h2d",))
     sim.send(0, "worker", "begin")

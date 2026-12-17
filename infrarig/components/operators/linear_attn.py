@@ -23,7 +23,47 @@ from ._common import (
 
 
 def linear_attn_op(ctx: Binding):
-    """Gated DeltaNet / Mamba operator with O(1) recurrent state HBM round-trip."""
+    """Linear-attention / Gated DeltaNet / Mamba O(1)-state Roofline operator on ``batch@1``.
+
+    Mathematical Model:
+        Maintains a fixed recurrent matrix state of ``S_elems = H_v * d_k * d_v`` elements
+        per sequence per layer, independent of context length. Let ``L = layers``,
+        ``k_c = conv_kernel``, ``C = chunk_size``, ``W_conv = 2 * H_k * d_k + H_v * d_v``,
+        ``W_act = 2 * H_k * d_k + 2 * H_v * d_v``, state bitwidth ``b_s``, and activation
+        bitwidth ``b_a``:
+
+        - Prefill compute (chunkwise parallel scan with ``C_eff = min(p, C)``):
+              F_pref = L * p * (4 * S_elems + 2 * H_v * C_eff * (d_k + d_v) + 2 * k_c * W_conv)
+        - Decode compute (stepwise delta-rule / SSM recurrence):
+              F_dec  = L * d * (6 * S_elems + 2 * k_c * W_conv)
+        - Fused SRAM kernel HBM round-trip (state read + write once per active sequence + Q/K/V/O I/O):
+              B_mem  = L * (2 * B_seq * S_elems * (b_s / 8) + (p + d) * W_act * (b_a / 8))
+
+        Divides compute by ``S_prec * MFU`` and memory by ``MBU``, or rescales separately per
+        phase (``prefill``, ``decode``, or ``any``) via 1D ``calib_points`` and
+        ``calibrate_work()`` (approximating mixed-batch split ``pref_seqs = B_seq`` if
+        ``decode == 0`` else ``1``, and ``dec_seqs = B_seq`` if ``prefill == 0`` else
+        ``max(1, B_seq - 1)``).
+
+    Reference(s):
+        - Yang et al., "Parallelizing Linear Transformers with the Delta Rule over Sequence Length"
+          and Gated Delta Networks (ICLR 2025); ``fla-org/flash-linear-attention`` kernels.
+        - Qwen3.5 / Qwen4 hybrid linear+full attention serving architecture.
+
+    Applicability:
+        Gated DeltaNet, Mamba/SSM, and chunkwise linear-attention layers where KV cache growth is
+        replaced by fixed-shape per-sequence recurrent states; pair with ``state_pool_gate@1`` when
+        modeling bounded recurrent slot pools.
+
+    Simplifications & Omissions:
+        - Folds elementwise SiLU/gating, L2 key/query normalization, decay ``exp(g)``/``beta`` scalar
+          ops, and conv bias into ``MFU``/``MBU`` rather than issuing separate vector-engine passes.
+        - Assumes SRAM fusion holds intermediate chunk state on chip across the intra-chunk loop
+          (real kernels may spill register/shared memory for large ``d_k * d_v`` or small ``p``).
+        - Under multi-token speculative verification, linear recurrence across ``k+1`` tokens has
+          sequential dependencies and checkpoint rollback cost approximated here by per-token FLOPs
+          and single state load/store per active sequence.
+    """
     required = {
         "num_k_heads",
         "num_v_heads",

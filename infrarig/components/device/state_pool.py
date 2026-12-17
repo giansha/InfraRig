@@ -28,7 +28,31 @@ class _GateState:
 
 
 def state_pool_gate(ctx: Binding):
-    """Fixed-slot state-pool admission gate holding kernel leases from admit until request completion."""
+    """Fixed-slot recurrent/hybrid state-pool FIFO admission gate backed by kernel leases.
+
+    Mathematical Model:
+        Models per-request fixed capacity reservation for O(1) recurrent states (e.g., Gated
+        DeltaNet / Mamba slots):
+        - Enforces ``|active_reqs| * slots_per_req <= capacity(state_pool)`` via strictly FIFO
+          head-of-line blocking ``Acquire(Allocate(state_pool, slots_per_req), on_busy='WAIT')``.
+        - Holds lease from admission until downstream ``request_done@1`` arrives on ``release``.
+        - When ``allow_prefix_cache == False``, zeroes out ``prefix_key`` (``''``) before forwarding
+          ``admitted`` to disable KV prefix reuse when recurrent state checkpoints are disabled.
+
+    Reference(s):
+        Hybrid recurrent/attention state memory limits (e.g. SGLang ``--max-mamba-cache-size``,
+        Qwen3.5/Qwen4 GDN state-slot budgets).
+
+    Applicability:
+        Hybrid LLM serving with strict per-request recurrent state capacity and optional
+        prefix-caching inhibition.
+
+    Simplifications & Omissions:
+        - Assumes rigid FIFO head-of-line admission (does not skip head request if different
+          ``slots_per_req`` or preempt active requests when KV/state pools pressure each other).
+        - Treats recurrent prefix reuse as binary (all or nothing via ``allow_prefix_cache``)
+          rather than modeling intermediate state checkpoints along long prefixes.
+    """
     expected = {"slots_per_req", "allow_prefix_cache"}
     p = ctx.params
     if (

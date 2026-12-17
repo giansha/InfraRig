@@ -55,7 +55,29 @@ def _check(placement, ranks, k, hot):
 
 
 def route(batch, placement, k, hot=(), *, cursor=0):
-    """Explicit scores take precedence. Otherwise synthesize distinct cyclic choices."""
+    """Deterministic Top-K expert routing producing rank-level All-to-All traffic matrices.
+
+    Mathematical Model:
+        For each token across source ranks ``sizes = tokens_by_rank`` with ``R = len(sizes)``
+        ranks and ``E = len(placement)`` experts:
+        - Explicit scores: selects the top ``k`` expert IDs maximizing ``score[e]`` (smallest ID
+          breaks ties).
+        - Cyclic synthetic mode: places ``hot`` experts first, then distributes remaining ``k - |hot|``
+          slots round-robin from non-hot pool modulo ``E - |hot|`` shifted by ``cursor + token``.
+        Aggregates exact assignment count matrix ``counts[src][e]``, rank traffic matrix
+        ``traffic[src][dst] = sum_{e : placement[e]==dst} counts[src][e]``, and global expert loads
+        preserving ``sum(expert_load) == sum(sizes) * k``.
+
+    Reference(s):
+        Switch Transformer / GShard / DeepSeek-MoE Top-K rank routing; InfraRig ``moe_ep.py``.
+
+    Applicability:
+        Explicit per-token expert-load and hotspot routing experiments.
+
+    Simplifications & Omissions:
+        - Ignores capacity-factor token dropping/overflow, auxiliary load-balancing loss feedback,
+          and router gating linear/softmax compute latency (``0`` ns routing decision).
+    """
     validate_batch(batch)
     name, sizes, width = batch[:3]
     ranks, experts = len(sizes), len(placement)
@@ -96,6 +118,14 @@ def route(batch, placement, k, hot=(), *, cursor=0):
 
 
 def topk(ctx):
+    """Stateless-decision Top-K MoE router actor converting ``token_batch@1`` to ``routed_plan@1``.
+
+    Mathematical Model:
+        Delegates routing and traffic matrix construction to ``route()`` with cyclic offset
+        ``cursor`` incremented by total step tokens ``sum(tokens_by_rank)`` per batch, then pairs
+        outbound dispatch plans against returned ``combine`` receipts for latency reporting.
+        Zero routing execution latency unless preceded by explicit host/compute blocks.
+    """
     args = ctx.params
     if args.keys() != {"placement", "ranks", "top_k", "hot"}:
         raise ValueError("expected placement, ranks, top_k and hot")

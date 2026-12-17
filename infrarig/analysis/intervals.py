@@ -46,23 +46,35 @@ def _selected(spans, stages):
 
 
 def summarize(spans: Iterable[Span], *, stages=None, overlap=None) -> dict:
-    """Summarize all selected `actor:job_id:stage[:segment]` spans in exact ns.
+    """Measure global active unions and cross-stage overlap over half-open execution spans.
 
-    This measures concurrency across the entire input, including different
-    devices. Use summarize_by_scope for local overlap. The default stages
-    are prepare, transfer and compute. The default overlap is transfer
-    intersected with compute (zero when either stage is not selected).
-    Pass two names or groups, e.g. overlap=(("dispatch", "combine"), "gemm"),
-    to intersect the two unions. With no explicit stages, custom overlap
-    names are also selected. Unselected stages are ignored.
+    Mathematical Model:
+        Given completed spans ``I_k = [s_k, e_k)`` matching ``actor:job_id:stage[:segment]``
+        and stage selection ``S``, let ``I_c`` denote intervals tagged with stage ``c in S``.
+        The sweep-line computes exact rational/integer nanosecond measures:
 
-    External traces may reuse activity IDs with different bounds. The kernel
-    needs distinct IDs, so give each layer or chunk a unique segment suffix.
-    Intervals are half-open.
+            sum_ns[c]  = sum_{[s, e) in I_c} (e - s)
+            busy_ns[c] = measure( union_{[s, e) in I_c} [s, e) )
+            overlap_ns = measure( (union_{c in L} union I_c) ∩ (union_{c in R} union I_c) )
 
-    `segments[job][stage]` always contains a sorted tuple of intervals.
-    `jobs[job][stage]` retains a single pair for one interval and uses a list
-    of pairs for repeated stages. Neither representation fills idle gaps.
+        where ``L, R`` default to ``{"transfer"}`` and ``{"compute"}`` (or caller-supplied
+        disjoint ``overlap`` stage groups). ``segments`` and ``jobs`` preserve unmerged raw
+        half-open intervals per job and stage.
+
+    Reference(s):
+        InfraRig ``ARCHITECTURE_V01.md`` §6 (half-open spans) and ``MODEL_LIBRARY.md``;
+        standard sweep-line interval union measure (Klee's measure problem in 1D).
+
+    Applicability:
+        Exact whole-run timeline decomposition. Use ``summarize_by_scope()`` when multiple
+        devices run in parallel so cross-device concurrency is not conflated with single-device
+        compute/transfer overlap.
+
+    Simplifications & Omissions:
+        - Zero-length spans (``s_k == e_k``) are retained in ``segments``/``jobs`` but contribute
+          ``0`` to ``busy_ns``, ``sum_ns``, and ``overlap_ns``.
+        - Temporal union treats partial bandwidth/compute utilization identically to full hardware
+          saturation whenever an activity interval is open.
     """
     stages, sides = _selection(stages, overlap)
     return _summary(_selected(spans, stages), stages, sides)
@@ -71,11 +83,24 @@ def summarize(spans: Iterable[Span], *, stages=None, overlap=None) -> dict:
 def summarize_by_scope(
     spans: Iterable[Span], scopes: Mapping[str, str], *, stages=None, overlap=None
 ) -> dict[str, dict]:
-    """Return a separate summary for every scope in an actor-to-scope mapping.
+    """Partition spans by actor-to-scope mapping and apply ``summarize()`` per physical scope.
 
-    Actors sharing a device can share a scope. Every selected span must have
-    a declared scope. Idle scopes retain zeros. Stage selection and overlap
-    have the same meaning as in summarize().
+    Mathematical Model:
+        For each declared scope ``g``, filters spans to ``{span : actor(span) in scopes^-1(g)}``
+        and evaluates the identical 1D interval union and intersection measures (``sum_ns``,
+        ``busy_ns``, ``overlap_ns``) locally within ``g``.
+
+    Reference(s):
+        InfraRig ``INFERENCE_SIMULATION_PRINCIPLES.md`` and ``MODEL_LIBRARY.md`` (scoped
+        device attribution).
+
+    Applicability:
+        Multi-GPU, multi-node, or multi-engine traces where actors co-located on one device share
+        a scope name while distinct devices remain separated.
+
+    Simplifications & Omissions:
+        - Assumes each actor belongs statically to a single scope; dynamic actor migration across
+          devices cannot be split inside one actor name.
     """
     stages, sides = _selection(stages, overlap)
     if not isinstance(scopes, Mapping) or any(

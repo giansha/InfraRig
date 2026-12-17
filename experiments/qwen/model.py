@@ -24,7 +24,28 @@ from infrarig.components import SlotCache, StreamQueue
 
 @dataclass(frozen=True)
 class Curve:
-    """Cumulative client time. Marginal costs are not per-kernel measurements."""
+    """Two-anchor piecewise-linear cumulative TTFT service curve for cold Qwen4 prefill runs.
+
+    Mathematical Model:
+        Given calibration pairs ``(short, short_ns)`` and ``(long, long_ns)`` with ``0 < short < long``:
+        - For ``n <= short``: linear ray from origin ``T(n) = (short_ns / short) * n``.
+        - For ``n > short``: affine slope between anchors
+          ``T(n) = short_ns + ((n - short) / (long - short)) * (long_ns - short_ns)``.
+        Incremental cost for chunk ``[total, total + n]`` equals ``T(total + n) - T(total)``.
+
+    Reference(s):
+        ``experiments/qwen/study.py`` & ``docs/zh/INFERENCE_SIMULATION_PRINCIPLES.md`` Ref [23]
+        (SGLang + Qwen4-35B-A3B 90K/216K/509K RTX 5090 D service observations).
+
+    Applicability:
+        Legacy offline experiment curve baseline for isolated cold chunked prefill; does not represent
+        quadratic attention outside the ``[short, long]`` calibration span.
+
+    Simplifications & Omissions:
+        - End-to-end client-walltime service proxy (conflates ingress, kernel launches, and compute);
+          cannot isolate operator bottlenecks or simulate dynamic concurrent batching without migrating
+          to standard ``infrarig.library`` serving blocks.
+    """
 
     short: int
     long: int
@@ -121,6 +142,27 @@ def _restore(pages, duration, scheduler):
 
 
 def simulate(curve, prompt, chunk_size, page_size, *, restored_ns=None, scheduler=HeapScheduler):
+    """Replay isolated cold chunked-prefill ``Curve`` or pre-seeded host-prefix ``_restore`` path.
+
+    Mathematical Model:
+        - Cold path (``restored_ns is None``): partitions ``prompt`` into chunks of at most
+          ``chunk_size`` tokens and executes serial ``Fixed(curve.cumulative(t+c) - curve.cumulative(t))``
+          spans on one ``StreamQueue``.
+        - Restored path (``restored_ns is not None``): requires ``prompt = pages * page_size + tail``
+          (``pages >= 1``, ``tail >= 1``), reserves ``pages`` from kernel ``Capacity`` via ``SlotCache``
+          publish/await/borrow leases, and charges opaque ``Fixed(restored_ns)`` (cannot decouple host
+          read bandwidth from residual tail compute without external profiling).
+
+    Reference(s):
+        ``experiments/qwen/study.py``; ``docs/zh/INFERENCE_SIMULATION_PRINCIPLES.md`` Ref [23].
+
+    Applicability:
+        Single-request historical study prototype kept separate from ``infrarig/``.
+
+    Simplifications & Omissions:
+        Omits concurrent requests, LRU eviction interference, and white-box H2D/compute decomposition
+        (pending M3.2 workspace reconnection onto ``cached_serving_batcher@1`` + ``tiered_cache@1``).
+    """
     if any(type(n) is not int or n < 1 for n in (prompt, chunk_size, page_size)):
         raise ValueError("positive prompt, chunk and page sizes required")
     pages = 0

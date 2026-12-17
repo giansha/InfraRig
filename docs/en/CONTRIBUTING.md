@@ -27,11 +27,24 @@ Write down the engineering question, input conditions, and observable outputs be
 - Declare calibration, diagnostic, and holdout splits before fitting. Model predictions must not peek at holdout targets; if post-hoc inspection triggers model revisions, mark the pass retrospective and hold out fresh unseen conditions.
 - Report end-to-end error, key timeline decomposition errors, and candidate ranking together. Small total error can hide canceling sub-errors; keep negative results and unseparated mechanisms visible, noting what measurement could falsify the conclusion.
 
+## Document Mathematical Models Explicitly
+
+Every module, class, or builder participating in performance, capacity, rate, scheduling, caching, hardware, quantization, architecture, or calibration modeling must document its exact mathematical assumptions in English source docstrings (matching the rest of the runtime codebase):
+
+1. **Full four-section model specification in implementations** (covering [core](../../infrarig/core), [components](../../infrarig/components), [analysis/intervals.py](../../infrarig/analysis/intervals.py), [library/{arch,quant,calibration,hardware}](../../infrarig/library), and model prototypes in [experiments](../../experiments)):
+   - **Mathematical Model**: Exact equations, units, state transitions, or arbitration rules matching the implemented code line by line.
+   - **Reference(s)**: Supporting academic papers, hardware datasheets/whitepapers, open-source engine implementations, or [Principles](INFERENCE_SIMULATION_PRINCIPLES.md) / [Core Contract](ARCHITECTURE_V01.md).
+   - **Applicability**: Valid architecture families, regime/parameter bounds, and when a finer model or microbenchmark calibration is needed.
+   - **Simplifications & Omissions**: Explicitly stated physical effects, non-linear couplings, or runtime overheads omitted or folded into efficiency factors.
+2. **Single source of truth for block builders**: Workspace builders under [infrarig/library/blocks](../../infrarig/library/blocks) carry concise user-facing English docstrings summarizing usage and units while cross-referencing the underlying implementation docstring and [Model Library](MODEL_LIBRARY.md) to prevent formula drift.
+3. **Contract parity**: Verify `param_specs` in [catalog/inference](../../infrarig/library/inference.py) match the implemented formulas and bounds.
+
 ## Verify by Change Scope
 
 | Change Scope | Required Verification |
 |---|---|
 | Docs or examples | Verify links and execute touched example commands |
+| Model equations or param specs | Verify four-section docstring parity against code, `param_specs`, and unit tests |
 | Components or assembly | Unit tests in layer plus cross-component scenarios covering nominal, reject, contention, and failure bounds |
 | Kernel or scheduler backend | Validate against [minimal counterexamples](../../tests/integration/test_minimal_counterexamples.py), Heap vs SimPy parity, and trace-toggle invariance |
 | Experiments | Replay directly from repo slices, compare baseline vs revised predictions, verify holdout isolation and provenance |

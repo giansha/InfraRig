@@ -35,7 +35,34 @@ def _optional_rate_cap(value) -> Fraction | None:
 
 
 def request_ingress(ctx: Binding):
-    """Host CPU frontend stage modeling fixed + per-token request ingress latency on request@1."""
+    """Host-side request frontend queue (HTTP/gRPC framing, tokenization, ZMQ IPC) on ``request@1``.
+
+    Mathematical Model:
+        Assigns each incoming request ``(req_id, prompt_tokens, ...)`` to the least-loaded of
+        ``workers`` FIFO lanes on shared host CPU resource ``host`` (capacity ``C_host`` in
+        ``cycle/ns``), with host CPU demand and per-worker rate ceiling:
+
+            work_cycles = fixed_cycles + cycles_per_token * prompt_tokens   [cycles]
+            v_i <= max_worker_rate                                         [optional single-core cap]
+
+        Zero total cycles bypass the host queue immediately. Setting ``max_worker_rate = C_core``
+        while sizing ``host`` to ``N_cores * C_core`` ensures a single request cannot run faster
+        than one CPU core while overloaded bursts still contend on aggregate host cores.
+
+    Reference(s):
+        InfraRig ``max_rate`` capped ``Flow`` sharing (``ARCHITECTURE_V01.md`` §5.1); Vidur
+        ``cpu_overheads``; SGLang/vLLM OpenAI frontend vs raw ``/generate`` token-ID profiling.
+
+    Applicability:
+        Short- and medium-prompt TTFT bottlenecks where FastAPI/HTTP, tokenization, or ZMQ IPC
+        serialization dominates execution latency or contends under high concurrency.
+
+    Simplifications & Omissions:
+        - Models aggregate linear tokenization cycles and fixed RPC framing; omits non-linear
+          regex/BPE vocabulary worst-case behavior and batched multi-worker Python GIL effects.
+        - Covers only request ingress (``arrival -> scheduler``); streaming response detokenization
+          and SSE flush overhead on generated output tokens are omitted.
+    """
     required = {"fixed_cycles", "cycles_per_token", "workers", "stage"}
     optional = {"max_worker_rate"}
     p = ctx.params

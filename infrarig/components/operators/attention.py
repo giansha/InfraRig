@@ -26,7 +26,29 @@ from ._common import (
 def _bounded_prefill_pairs(
     prefill: int | Fraction, cached: int | Fraction, kv_budget: int
 ) -> Fraction:
-    """Exact sum_{i=1}^{prefill} min(cached + i, kv_budget) (or dense causal when kv_budget==0)."""
+    """Compute exact causal query-key token interactions under dense or bounded attention.
+
+    Mathematical Model:
+        Evaluates ``sum_{i=1}^{p} min(c + i, B_kv)`` for ``p = prefill``, ``c = cached``, and
+        attention window/sparse budget ``B_kv = kv_budget`` (exact rational closed form):
+        - If ``p == 0``: ``0``.
+        - If ``B_kv == 0`` or ``c + p <= B_kv``: ``p * c + p * (p + 1) / 2`` (full causal trapezoid).
+        - If ``c >= B_kv``: ``p * B_kv`` (every query saturates the KV budget).
+        - Otherwise split at ``b = B_kv - c``:
+          ``b * c + b * (b + 1) / 2 + (p - b) * B_kv``.
+
+    Reference(s):
+        Exact triangular summation for causal self-attention (FlashAttention-2, Dao 2023) extended
+        to sliding-window / Top-K bounded KV attention (e.g., SWA, DSA/QSA).
+
+    Applicability:
+        Chunked or full prefill steps with optional cached prefix offset ``c`` and per-query
+        KV attendance ceiling ``B_kv``.
+
+    Simplifications & Omissions:
+        - Counts mathematical attention pairs rather than flash-tiling block rounding (queries near
+          the diagonal in a Br x Bc tile still load/compute partial tile padding in hardware).
+    """
     pf = Fraction(prefill)
     cf = Fraction(cached)
     if pf == 0:
@@ -41,7 +63,50 @@ def _bounded_prefill_pairs(
 
 
 def gqa_attention_op(ctx: Binding):
-    """MHA/GQA/Sparse/Sliding-Window/Indexer attention roofline with separate QK^T and PV precisions."""
+    """MHA / GQA / Sliding-Window / Sparse-Indexer attention Roofline with split QK^T & PV precisions.
+
+    Mathematical Model:
+        For ``batch@1 = (id, p, d, c, B_seq, S_kv)``, ``L = layers``, query heads ``H_q``, KV heads
+        ``H_kv``, head dimension ``d_h``, KV budget ``B_kv = kv_budget``, KV compression stride
+        ``sigma = kv_stride``, precision multipliers ``(S_QK, S_PV)``, and bitwidths ``(b_kv, b_a)``:
+
+        - Causal Prefill pairs: ``P_pref = _bounded_prefill_pairs(p, c, B_kv) / sigma``.
+        - Decode KV scan: ``K_dec = S_kv - c - p``; bounded per-seq effective KV
+          ``K_eff = min(K_dec, B_dec * B_kv)`` (if ``B_kv > 0`` else ``K_dec``).
+          Under pure-decode speculative verification (``d > B_seq``, ``p == 0`` uncalibrated or decode
+          phase), ``verify_mult = max(1, d / B_dec)`` scales compute pairs ``P_dec = K_eff * verify_mult / sigma``
+          while KV cache bytes are read once per sequence Tile!
+        - Total compute work (base-precision equivalent FLOPs):
+              raw_c = L * 2 * H_q * d_h * (P_pref + P_dec) * (1 / S_QK + 1 / S_PV)
+        - Total memory bytes (KV read + new KV write + Q/O activations):
+              kv_read    = min(S_kv, B_seq * B_kv)  if B_kv > 0 else S_kv  [uncalibrated]
+              kv_io      = (kv_read + n_tokens) / sigma
+              raw_m      = L * (2 * H_kv * d_h * kv_io * (b_kv / 8) + 2 * H_q * d_h * n_tokens * (b_a / 8))
+
+        Uncalibrated runs divide by ``(MFU, MBU)``. With 2D ``calib_points`` ``[['prefill'|'decode'|'any',
+        tokens, kv_len, per_layer_ns], ...]``, separates prefill (anchored at ``(p, c + p)``) and decode
+        (anchored at ``(d, avg_dec_kv)`` where ``dec_seqs = B_seq`` if ``p == 0`` else ``max(1, B_seq - 1)``),
+        rescaling each calibrated phase via ``calibrate_work()`` and falling back to ``(MFU, MBU)`` for
+        any uncalibrated phase.
+
+    Reference(s):
+        - Vaswani et al. (2017); Ainslie et al. GQA (arXiv:2305.13245); Dao FlashAttention-2/3.
+        - FlashInfer / NVIDIA AIConfigurator ``context_attention`` & ``generation_attention``.
+        - Qwen4 / DeepSeek QSA/DSA sparse compressed indexer & separate FP16-PV vs FP4-PV paths.
+
+    Applicability:
+        MHA, GQA, MQA, sliding-window/Top-K sparse attention, and sparse indexers (via ``kv_stride``)
+        during cold prefill, prefix-cached chunked prefill, decode, and speculative tree/block verification.
+
+    Simplifications & Omissions:
+        - Omits non-GEMM transcendental/SFU work (``exp``, online softmax max/sum rescaling, RoPE if not in
+          ``elementwise_op``) and paged KV page-table indirection / irregular GQA split-KV reduction overheads.
+        - Assumes dense-tile KV sharing across all ``verify_mult`` draft query tokens in a batch without
+          tree-mask causal sparsity overhead within the draft block.
+        - Models sparse ``kv_budget`` top-K selection cost only if an explicit upstream ``attn_indexer`` op is wired.
+        - In mixed prefill+decode batches (``p > 0`` and ``d > 0``), uncalibrated mode sums into one ``Flow``
+          while calibrated mode approximates ``dec_seqs = max(1, B_seq - 1)`` assuming a single chunked prefill seq.
+    """
     required = {
         "num_q_heads",
         "num_kv_heads",
@@ -204,7 +269,33 @@ def _coarse_attention_flow(compute: str, memory: str, batch: tuple, params: dict
 
 
 def attention_op(ctx: Binding):
-    """Coarse single-block two-regime attention + projection roofline on hybrid batches."""
+    """Coarse single-block hybrid-batch projection + two-regime attention Roofline model.
+
+    Mathematical Model:
+        Given ``batch@1 = (batch_id, p, d, c, B_seq, S_kv)`` with ``n = p + d`` and
+        ``decode_kv = S_kv - c - p``:
+
+            prefill_pairs = p * c + p * (p + 1) / 2
+            FLOPs         = n * flops_per_token + attention_flops_per_kv_token * (decode_kv + prefill_pairs)
+            traffic       = weight_bytes + (S_kv + n) * kv_bytes_per_token
+
+        Emits ``Flow(FLOPs, ((compute, 1), (memory, traffic / FLOPs)))`` (or pure memory flow if
+        ``FLOPs == 0``), optionally preceded on the same FIFO stream lane by ``Fixed(launch_overhead_ns)``.
+
+    Reference(s):
+        Coarse two-phase Transformer Roofline (Williams et al., 2009; vLLM/Sarathi-Serve hybrid batch
+        cost model; ``INFERENCE_SIMULATION_PRINCIPLES.md``).
+
+    Applicability:
+        Coarse whole-step serving analysis (batching, chunked prefill, preemption sweeps) before decomposing
+        a forward pass into fine-grained projection, attention, MoE, and elementwise blocks.
+
+    Simplifications & Omissions:
+        - Aggregates FFN/projection and attention weights into one step-level ``weight_bytes`` read and one
+          combined ``Flow``, hiding intra-step phase shifts (compute-bound projections vs memory-bound decode).
+        - Does not adjust per-step active weights for sparse MoE routing amplification (``E_active``),
+          quantized precision ratios, sparse KV budgets, or speculative verification KV tile reuse.
+    """
     expected = {
         "flops_per_token",
         "attention_flops_per_kv_token",

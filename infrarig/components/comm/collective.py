@@ -6,10 +6,25 @@ from infrarig.core.rates import Flow
 
 
 def path(ctx: Binding):
-    """A directed transfer path. Both phases index the forward traffic matrix.
+    """Directed multi-hop point-to-point transport for one ``(src, dst)`` cell of ``routed_plan@1``.
 
-    Combine binds the return resources at assembly. All hops account for
-    the same bytes concurrently and an empty or local exchange still acks.
+    Mathematical Model:
+        Reads token dispatch/combine assignment count ``c = plan.traffic[src][dst]`` and byte width
+        ``w = plan.width``. Remote paths (``src != dst``, ``c > 0``) execute ``Flow(c * w, demands)``
+        where every bound resource ``link_m`` consumes ``a_{m,i} = 1`` resource unit per byte
+        simultaneously (ideal wormhole/cut-through bottleneck rate ``min_m C_m``). Local loopback paths
+        (``src == dst``) or zero-traffic pairs emit ``collective_ack@1`` immediately in ``0`` ns.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` EP exchange path; SimGrid linear coupled link sharing.
+
+    Applicability:
+        Intra-node NVLink/PCIe and inter-node RDMA point-to-point legs in All-to-All exchanges.
+
+    Simplifications & Omissions:
+        - Assumes cut-through zero-buffer transmission across bound links (ignores per-hop queueing
+          latency, fixed startup ``alpha_ns``, and packetization overheads; use ``rdma_compute_path``
+          if ``alpha_ns`` or SM contention is required).
     """
     if ctx.params.keys() != {"src", "dst", "phase"}:
         raise ValueError("expected src, dst and phase")
@@ -54,7 +69,23 @@ def path(ctx: Binding):
 
 
 def barrier(ctx: Binding):
-    """Join one completion per coordinate and producer, independently per batch."""
+    """Global coordinate synchronization barrier collecting ``ranks^2`` or ``ranks`` acknowledgements.
+
+    Mathematical Model:
+        Expects ``N`` acknowledgements if ``phase == 'expert_gemm'`` (diagonal ``src == dst``)
+        and ``N * N`` distinct ``(src, dst)`` coordinates if ``phase in ('dispatch', 'combine')``.
+        Emits ``ready`` with updated ``plan._replace(phase=phase)`` at ``max_{u} t_ack(u)`` in
+        ``0`` additional synchronization time.
+
+    Reference(s):
+        BSP collective synchronization barrier (`examples/moe_ep.py`).
+
+    Applicability:
+        All-to-All phase synchronization in Expert Parallelism DAGs.
+
+    Simplifications & Omissions:
+        Zero barrier handshake or hardware stream-wait latency beyond the slowest upstream path.
+    """
     if ctx.params.keys() != {"phase", "ranks"}:
         raise ValueError("expected phase and ranks")
     phase, ranks = ctx.params["phase"], ctx.params["ranks"]
@@ -103,7 +134,22 @@ def barrier_report(state, params):
 
 
 def control(ctx: Binding):
-    """Apply an integer B/ns update at the next control phase, including zero."""
+    """Dynamic bandwidth actuator applying instantaneous link ``SetCapacity`` [B/ns] updates.
+
+    Mathematical Model:
+        Updates resource supply ``C_link <- payload >= 0`` in Phase 1 (Control), immediately forcing
+        ``FlowNetwork`` re-allocation for all active flows sharing ``link`` (`0` stalls active flows).
+
+    Reference(s):
+        InfraRig ``ARCHITECTURE_V01.md`` §5.1–§5.2; ``examples/moe_ep.py`` degradation injection.
+
+    Applicability:
+        Time-varying NIC throttling, thermal power-cap transitions, and fail-stop link outages.
+
+    Simplifications & Omissions:
+        Models step-wise capacity drops rather than continuous ramp curves or control-plane RPC lag
+        (apply an explicit link delay if modeling slow telemetry convergence).
+    """
     if ctx.params or ctx.resources.keys() != {"link"}:
         raise ValueError("capacity control expects only one bound link")
 

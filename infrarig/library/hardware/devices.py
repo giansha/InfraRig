@@ -22,11 +22,24 @@ from .base import (
 
 @dataclass(frozen=True)
 class GPU(DeviceSpec):
-    """Unified-compute GPU (e.g. NVIDIA Hopper/Blackwell, AMD CDNA).
+    """Unified-compute GPU hardware specification (e.g. NVIDIA Hopper/Blackwell, AMD CDNA).
 
-    All operator kinds contend on a single shared physical ``compute`` flow
-    resource, while ``compute_rates`` maps precision keys (e.g. 'fp8', 'fp4')
-    to peak FLOP/ns multipliers.
+    Mathematical Model:
+        Routes all compute operator families (``matmul``, ``attention``, ``linear_attn``, ``moe``,
+        ``vector``, ``elementwise``) onto a single shared ``compute`` engine of reference capacity
+        ``compute`` (FLOP/ns, normalized to FP16/BF16 dense) while scaling precision keys via
+        ``precision_mult(key) = R_key / compute`` and charging bandwidth against a unified
+        ``memory`` tier (HBM/GDDR, B/ns). Fallback order for unmapped keys: ``fp8 -> fp16 -> bf16``.
+
+    Reference(s):
+        NVIDIA RTX Blackwell Whitepaper (Appendix A, GB202), Hopper H100 & Blackwell B200 Datasheets.
+
+    Applicability:
+        Single- and multi-GPU serving simulations where all precision flavors share GPU SMs/CUs.
+
+    Simplifications & Omissions:
+        - Models aggregate sustained memory bandwidth rather than explicit L2 cache hit ratios,
+          TMA asynchronous descriptor latencies, or power/thermal boost-clock droop.
     """
 
     compute: int  # reference dense compute rate (FLOP/ns, typically FP16/BF16)
@@ -98,7 +111,26 @@ class GPU(DeviceSpec):
 
 @dataclass(frozen=True)
 class NPU(DeviceSpec):
-    """Decoupled Cube + Vector NPU (e.g. Huawei Ascend DaVinci 910B/910C)."""
+    """Decoupled Cube + Vector NPU hardware specification (e.g. Huawei Ascend DaVinci 910B/910C).
+
+    Mathematical Model:
+        Splits compute contention across two physically independent engines sharing ``hbm`` memory:
+        - ``cube`` (``op_kind in {'matmul', 'attention', 'linear_attn', 'moe', 'default'}``, fallback
+          ``int8 -> fp16 -> bf16``).
+        - ``vector`` (``op_kind in {'vector', 'elementwise'}``, fallback ``fp16 -> bf16``).
+        Concurrent Cube GEMM and Vector elementwise streams execute in parallel unless both saturate
+        ``hbm`` bandwidth (``memory`` tier).
+
+    Reference(s):
+        Huawei Ascend DaVinci Architecture (Cube Matrix Unit + Vector Unit decoupled pipeline).
+
+    Applicability:
+        NPUs supporting concurrent Cube/Vector dispatch (e.g., ACL Graph / Ascend inference).
+
+    Simplifications & Omissions:
+        - Omits on-chip Unified Buffer (UB) / L1 SRAM double-buffering capacity limits and explicit
+          Cube-to-Vector synchronization barrier latencies beyond FIFO stream dependencies.
+    """
 
     cube: int  # matrix cube engine reference FLOP/ns (e.g. FP16/BF16)
     vector: int  # vector engine reference FLOP/ns
@@ -177,7 +209,27 @@ class NPU(DeviceSpec):
 
 @dataclass(frozen=True)
 class TPU(DeviceSpec):
-    """Systolic MXU + VPU accelerator (e.g. Google TPU v5p / v6e)."""
+    """Systolic MXU + VPU accelerator specification (e.g. Google TPU v5p / v6e).
+
+    Mathematical Model:
+        Decouples systolic matrix unit ``mxu`` (``matmul``, ``attention``, ``linear_attn``, ``moe``,
+        fallback ``fp8 -> int8 -> bf16``) from vector unit ``vpu`` (``vector``, ``elementwise``,
+        fallback ``bf16 -> fp32``), defaulting to compiled XLA zero-launch dispatch (``0`` ns unless
+        overridden via ``dispatch_spec``). Optionally mounts secondary ``vmem`` memory tier.
+
+    Reference(s):
+        Jouppi et al., TPU Architecture / Cloud TPU v5p & Trillium (v6e) XLA SPMD execution model.
+
+    Applicability:
+        TPU inference topologies contrasting decoupled MXU/VPU overlap and zero-launch XLA steps.
+
+    Simplifications & Omissions:
+        - ``vmem_bw`` / ``vmem_bytes`` mount an addressable workspace resource, yet ``derive_layer_params()``
+          currently routes operator memory demands solely to ``primary_memory_name='hbm'`` without
+          automatic VMEM spill modeling.
+        - Omits ACI / ICI 3D torus hop routing latencies inside ``TPU`` itself (model via ``p2p_link``
+          / ``rdma_path`` topologies).
+    """
 
     mxu: int  # systolic matrix multiply unit reference FLOP/ns (typically BF16)
     vpu: int  # vector processing unit FLOP/ns

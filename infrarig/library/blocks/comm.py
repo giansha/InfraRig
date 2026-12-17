@@ -4,22 +4,43 @@ from infrarig.library.workspace import Block
 
 
 def topk_router(*, ranks, placement, top_k, hot=()):
+    """Build a ``topk_router@1`` routing ``token_batch@1`` into rank traffic matrices in ``0`` ns.
+
+    Uses explicit token scores if supplied, else deterministic cyclic placement prioritizing ``hot``.
+    Full rules and omissions live in ``infrarig.components.comm.routing.route``.
+    """
     return Block("topk_router@1", dict(ranks=ranks, placement=placement, top_k=top_k, hot=hot))
 
 
 def barrier(phase, ranks):
+    """Build a ``barrier@1`` batch synchronization gate across ``ranks`` (``ranks^2`` comm acks or ``ranks`` compute acks).
+
+    See ``infrarig.components.comm.collective.barrier``.
+    """
     return Block("barrier@1", dict(phase=phase, ranks=ranks))
 
 
 def loopback(phase, src, dst):
+    """Build a zero-cost same-rank ``loopback@1`` path for ``src == dst`` cells of ``routed_plan@1``.
+
+    See ``infrarig.components.comm.collective.path``.
+    """
     return Block("loopback@1", dict(phase=phase, src=src, dst=dst))
 
 
 def p2p_link(phase, src, dst, *, link):
+    """Build a single-hop ``p2p_link@1`` transfer over shared ``link`` [B/ns] on ``routed_plan@1``.
+
+    See ``infrarig.components.comm.collective.path``.
+    """
     return Block("p2p_link@1", dict(phase=phase, src=src, dst=dst), {"link": link})
 
 
 def rdma_path(phase, src, dst, *, tx, fabric, rx):
+    """Build a coupled 3-hop ``rdma_path@1`` across ``(tx, fabric, rx)`` [B/ns] without SM contention.
+
+    See ``infrarig.components.comm.collective.path``.
+    """
     return Block(
         "rdma_path@1", dict(phase=phase, src=src, dst=dst), {"tx": tx, "fabric": fabric, "rx": rx}
     )
@@ -34,6 +55,11 @@ def all_reduce(
     bw_curve=(),
     stage="all_reduce",
 ):
+    """Build an ``all_reduce@1`` collective flow: ``alpha_ns + S * gamma(N, algo) / (eta(S) * C_link)``.
+
+    ``gamma`` is ``0`` (``ranks=1``), ``2*(N-1)/N`` (``ring``), ``2`` (``tree``), or ``1`` (``flat``).
+    Full Hockney equations, references, and omissions live in ``infrarig.components.comm.comm_ops._build_all_reduce``.
+    """
     return Block(
         "all_reduce@1",
         dict(
@@ -58,6 +84,11 @@ def all_reduce_compute(
     bw_curve=(),
     stage="all_reduce",
 ):
+    """Build an ``all_reduce_compute@1`` contending simultaneously on ``link`` [B/ns] and ``compute`` [FLOP/ns].
+
+    Couples ``compute_flops_per_byte`` onto transmitted effective bytes to model SM contention (TBO/DBO).
+    Full model lives in ``infrarig.components.comm.comm_ops._build_all_reduce``.
+    """
     return Block(
         "all_reduce_compute@1",
         dict(
@@ -84,6 +115,10 @@ def rdma_compute_path(
     alpha_ns=0,
     compute_flops_per_byte=0,
 ):
+    """Build a ``rdma_compute_path@1`` coupled 3-hop path with optional ``alpha_ns`` and SM contention.
+
+    Full joint-bottleneck model and omissions live in ``infrarig.components.comm.comm_ops.rdma_compute_path``.
+    """
     return Block(
         "rdma_compute_path@1",
         dict(
@@ -107,6 +142,10 @@ def kv_transfer(
     alpha_ns=0,
     stage="kv_transfer",
 ):
+    """Build a ``kv_transfer@1`` 3-hop RDMA transfer holding destination ``kv_pool`` leases until completion.
+
+    Full backpressure model and omissions live in ``infrarig.components.comm.comm_ops.kv_transfer``.
+    """
     return Block(
         "kv_transfer@1",
         dict(bytes_per_page=bytes_per_page, alpha_ns=alpha_ns, stage=stage),
@@ -125,6 +164,11 @@ def batch_transfer_op(
     streams=1,
     stage="h2d_transfer",
 ):
+    """Build a ``batch_transfer_op@1`` step-level link transfer contending with cache/other DMA flows.
+
+    Transfers ``fixed_bytes + bytes_per_token * T + bytes_per_seq * active_seqs`` after optional
+    ``alpha_ns`` startup latency. Full model lives in ``infrarig.components.comm.batch_transfer.batch_transfer_op``.
+    """
     return Block(
         "batch_transfer_op@1",
         dict(

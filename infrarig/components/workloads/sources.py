@@ -47,7 +47,26 @@ def validate_session(payload) -> None:
 
 
 def request_source(ctx: Binding):
-    """Exact external request@1 trace driver compatible with serving_batcher@1."""
+    """Exact trace-replay workload driver for external ``request@1`` streams with SLO accounting.
+
+    Mathematical Model:
+        Forwards externally scheduled ``request@1`` arrivals verbatim at ``view.now`` and upon
+        ``done`` records exact end-to-end metrics relative to source entry time ``t_arr``:
+
+            ttft_ns    = first_token_ns - t_arr
+            latency_ns = completed_ns - t_arr
+            timed_out  = (slo_ns > 0) and (latency_ns > slo_ns)
+
+    Reference(s):
+        InfraRig open-loop trace-replay contract (``MODEL_LIBRARY.md`` & ``WORKSPACE.md``).
+
+    Applicability:
+        Replaying real captured timestamped arrival traces against ``request_ingress`` /
+        ``state_pool_gate`` / serving batchers.
+
+    Simplifications & Omissions:
+        No client-side concurrency limits or cancellation/abandonment upon SLO expiration.
+    """
     if ctx.params:
         raise ValueError("request_source has no parameters")
 
@@ -148,7 +167,34 @@ def _pick_profile(rng: random.Random, profiles: tuple[tuple[int, int, int, int, 
 
 
 def open_workload(ctx: Binding):
-    """Deterministic open-loop request generator (constant, poisson, or multi-phase tidal/burst)."""
+    """Deterministic open-loop request generator supporting constant, Poisson, and tidal phases.
+
+    Mathematical Model:
+        Triggered once on ``begin@1`` using deterministic PRNG seeded by ``seed``:
+        - Arrival offsets ``Delta_k``:
+          - ``'constant'``: ``t_k = k * interval_ns`` for ``k = 0 .. count-1``.
+          - ``'poisson'``: ``t_0 = 0``, ``t_k = t_{k-1} + max(1, round(Exp(1 / interval_ns)))``
+            (quantized integer nanosecond Poisson arrival process).
+          - ``'phases'``: union of ``start_ns + i * interval_ns`` over all ``[start_ns, interval_ns,
+            count]`` windows, sorted ascending (burst / diurnal tidal traffic).
+        - Request attributes drawn independently per arrival from weighted ``profiles``
+          ``[weight, prompt, max_new, kv_bytes, slo_ns]`` (probability ``weight / sum(weights)``)
+          and uniform sampling from ``prefix_pool``.
+
+    Reference(s):
+        Standard M/G/1 and piecewise-nonstationary open-loop serving arrivals
+        (``INFERENCE_SIMULATION_PRINCIPLES.md``, Vidur / ServeGen workload patterns).
+
+    Applicability:
+        Open-loop throughput saturation, burst queue-buildup, TTFT/ITL tail latency, and
+        multi-profile short+long request interference sweeps.
+
+    Simplifications & Omissions:
+        - Pre-materializes all arrival events on ``begin`` (requires finite ``count`` / ``phases``).
+        - Draws ``max(1, round(Exp(...)))`` so two quantized Poisson arrivals never share exact 0 ns
+          gap (unless equalized by ``phases`` timestamps); ignores heavy-tailed self-similar bursts
+          except via explicit multi-phase windows.
+    """
     expected = {"mode", "seed", "count", "interval_ns", "phases", "profiles", "prefix_pool"}
     p = ctx.params
     if (
@@ -281,7 +327,37 @@ class _ClosedLoopState:
 
 
 def closed_loop_source(ctx: Binding):
-    """Closed-loop multi-turn / agentic session generator with jittered think spans and context clamp."""
+    """Closed-loop multi-turn conversational and agentic session workload generator.
+
+    Mathematical Model:
+        Each external ``session@1 = (sid, turns, base_prompt, new_per_turn, max_new, think_ns,
+        prefix_key, kv_bytes, slo_ns)`` executes sequentially over rounds ``k = 1 .. turns``.
+        Upon completion of round ``k`` returning ``(p_k, g_k)``:
+        - Turn latency ``L_k = completed_ns - turn_start_ns``, ``timed_out_k = (slo_ns > 0) and (L_k > slo_ns)``.
+        - Next-round prompt length (optional clamping at ``C_max = max_context_tokens > 0``):
+              raw_prompt_{k+1} = (p_k + g_k + new_per_turn) if accumulate_context else base_prompt
+              p_{k+1}          = min(raw_prompt_{k+1}, C_max) if C_max > 0 else raw_prompt_{k+1}
+        - Closed-loop think / tool-wait interval seeded deterministically by ``(seed, sid, k)``:
+              wait_k = 0  if think_jitter_ns == 0 and think_ns == 0
+                     ~ UniformInt(max(0, think_ns - J), think_ns + J)  with J = think_jitter_ns
+        Emits next turn strictly after ``Fixed(wait_k)`` completes (so system slowdown delays all
+        future arrivals) and reports both turn-level ``turn_timeout_rate`` and session-level
+        ``session_timeout_rate`` (fraction of sessions experiencing >= 1 timed-out turn).
+
+    Reference(s):
+        AgentServeSim (arXiv:2606.09613) closed-loop multi-turn / tool-call causal workload modeling;
+        ``INFERENCE_SIMULATION_PRINCIPLES.md`` (causal feedback under closed-loop sessions).
+
+    Applicability:
+        Agentic tool loops, multi-turn chat prefix reuse, and mixed open+closed co-located serving.
+
+    Simplifications & Omissions:
+        - Think/tool wait uses deterministic uniform integer jitter around ``think_time_ns`` rather than
+          heavy-tailed external tool latency distributions (log-normal/Pareto).
+        - Continues through all ``turns`` even after a turn violates SLO (omits client timeout
+          abandonment or early conversation abort), and when ``accumulate_context=False`` resets
+          prompt directly to ``base_prompt`` (ignoring ``new_prompt_per_turn``).
+    """
     expected = {"accumulate_context", "max_context_tokens", "think_jitter_ns", "seed", "stage"}
     p = ctx.params
     if (

@@ -10,6 +10,27 @@ Key = tuple[str, ObjectRef, int]
 
 
 class Visibility:
+    """Single-version physical slot visibility and delayed telemetry snapshot state machine.
+
+    Mathematical Model:
+        Separates physical readiness from lease access rights (`Capacity`):
+        - Data publication tracks monotonic content versions per ``ObjectRef`` and records
+          ``_invalid_through[ref]`` whenever a ``WRITE`` activity starts, invalidating all pending
+          or stale publications ``v <= _invalid_through[ref]`` (Conservative Destructive Overwrite).
+        - Delayed telemetry snapshots enforce epoch monotonicity (``source_epoch`` resets prior
+          keys from the same ``source_id``) and ``sampled_at <= delivered_at`` causality.
+
+    Reference(s):
+        InfraRig ``ARCHITECTURE_V01.md`` §6 (Visibility, Overwrites, Delayed Snapshots C7/C8).
+
+    Applicability:
+        Producer-consumer asynchronous copy visibility delays and stale load-balancer snapshots.
+
+    Simplifications & Omissions:
+        - Single physical slot content version at a time (multi-version MVCC / copy-on-write must use
+          distinct ``ObjectRef`` allocations).
+    """
+
     def __init__(self, capacity: Capacity):
         self.capacity = capacity
         self.snapshots: dict[tuple[str, str], Snapshot] = {}

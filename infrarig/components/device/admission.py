@@ -30,10 +30,27 @@ class AdmissionState:
 
 
 def admission(*, window: int, policy: Policy = "fifo"):
-    """Return a component that consumes arrive/credit messages and emits dispatch.
+    """Bounded concurrency-window admission controller consuming ``arrive`` and ``credit``.
 
-    A callable chooses one index from the pending jobs in delivery order. It is
-    called again with the remaining candidates for each additional free slot.
+    Mathematical Model:
+        Maintains pending queue ``Q`` and active set ``A`` with invariant ``|A| <= window``.
+        Arrivals/credits occurring in the same physical time and microstep are batched before
+        a zero-duration ``Fixed(0)`` arbitration wake-up, which admits up to ``window - |A|``
+        jobs sequentially using ``policy``:
+        - ``'fifo'``: head index ``0``.
+        - ``'shortest_compute'``: ``argmin_i job_i[3]`` (non-preemptive SJF on ``compute_ns``).
+        - callable: user-supplied index selector ``choose(tuple[Job, ...]) -> int``.
+
+    Reference(s):
+        Bounded-concurrency G/G/c credit gate; InfraRig ``ARCHITECTURE_V01.md`` §2 microstep
+        batching and built-in ``pipeline`` registry.
+
+    Applicability:
+        Producer-consumer staging pipelines with bounded slot/queue backpressure.
+
+    Simplifications & Omissions:
+        - Zero scheduler arbitration delay beyond a single zero-time microstep barrier.
+        - Non-preemptive once admitted until the corresponding ``credit`` returns.
     """
     if type(window) is not int or window < 1:
         raise ValueError("window must be a positive integer")

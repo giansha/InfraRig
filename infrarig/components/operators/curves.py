@@ -47,7 +47,40 @@ def _interp(points: tuple[tuple[int, int], ...], x: int) -> Fraction:
 
 
 def curve_op(ctx: Binding):
-    """Empirical piecewise-linear latency curve mapped onto a shared compute flow."""
+    """Empirical piecewise-linear multi-axis lookup table mapped onto a shared compute ``Flow``.
+
+    Mathematical Model:
+        Evaluates uncontended step duration (ns) as an additive separable sum over three
+        piecewise-linear tables ``prefill_points``, ``decode_points``, and ``kv_points``:
+
+            solo_ns = base_ns + f_p(prefill) + f_d(decode) + f_kv(total_kv)
+
+        where each monotone non-decreasing table ``{(x_j, y_j)}`` evaluates ``f(x)`` via ``_interp``:
+        - Empty table or ``x == 0`` -> ``0``.
+        - ``0 < x <= x_0`` -> ``y_0`` if ``x_0 == 0`` else ``(y_0 / x_0) * x``.
+        - ``x_j <= x <= x_{j+1}`` -> ``y_j + ((y_{j+1} - y_j) / (x_{j+1} - x_j)) * (x - x_j)``.
+        - ``x > x_last`` -> ``y_last + ((y_last - y_{last-1}) / (x_last - x_{last-1})) * (x - x_last)``
+          (or ``(y_0 / x_0) * x`` for single-point tables).
+
+        Projects ``solo_ns`` into ``Flow(solo_ns * ref_compute_rate, ((compute, 1),))`` so concurrent
+        actors scale down proportionally when contending on ``compute``.
+
+    Reference(s):
+        Empirical profiling lookup approach used in Microsoft Vidur (Agrawal et al., MLSys 2024)
+        and NVIDIA Dynamo AIConfigurator LUTs, adapted to InfraRig ``Flow`` sharing.
+
+    Applicability:
+        Coarse end-to-end black-box or single-stage empirical fits where first-principles white-box
+        decomposition into GEMM / Attention / MoE / LinearAttn is not needed.
+
+    Simplifications & Omissions:
+        - Assumes strict additive separability across ``prefill``, ``decode``, and ``total_kv``
+          (ignores cross-term interaction between batch size and KV scan length unless pre-baked).
+        - Linear extrapolation beyond ``x_last`` underestimates quadratic O(p^2) prefill attention
+          growth; bind calibrated first-principles operators for long-context extrapolation.
+        - Binds only ``compute`` (cannot shift cleanly between compute-bound and memory-bound behavior
+          when memory bandwidth throttles independently).
+    """
     expected = {
         "ref_compute_rate",
         "base_ns",

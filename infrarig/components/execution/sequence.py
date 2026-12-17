@@ -4,7 +4,22 @@ from infrarig.core.events import Emit, Message
 
 
 def pair_sequence(jobs):
-    """Alternate first and second workers. The cursor counts returned credits."""
+    """Credit-feedback alternating two-worker sequence driver over static pairs of ``job@1``.
+
+    Mathematical Model:
+        Advances discrete cursor ``c in {0, ..., len(jobs)}`` one step per returned ``*_done``
+        credit, alternating ``first`` (even ``c``) and ``second`` (odd ``c``) emissions so job
+        ``c + 1`` starts strictly at ``t_end(c)``.
+
+    Reference(s):
+        InfraRig multi-stage refinement driver (``MODEL_LIBRARY.md``, ``paired_windows()``).
+
+    Applicability:
+        Closed sequential execution pairs for controlled compute/transfer overlap comparisons.
+
+    Simplifications & Omissions:
+        Strictly single in-flight sequential chaining across pairs (no sliding-window pipelining).
+    """
     ports = ("first", "second")
 
     def react(cursor, event, view):

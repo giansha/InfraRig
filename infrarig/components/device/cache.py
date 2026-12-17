@@ -17,10 +17,27 @@ class Entry:
 
 @dataclass(frozen=True, slots=True)
 class SlotCache:
-    """Immutable index over allocations managed by the kernel.
+    """Immutable component-local key index over kernel-managed ``ObjectRef`` allocations.
 
-    The caller allocates, publishes and borrows. Units are descriptive only.
-    A hit never substitutes for a lease or a version dependency on Start.
+    Mathematical Model:
+        Maps cache keys ``k -> Entry(ref, version, units)``. Lookup succeeds if and only if
+        the kernel visibility check ``view.query(entry.ref, entry.version) == 'Ready'``.
+        ``evict()`` emits a kernel ``Retire(ref)`` proposal solely when ``obj.owner == actor``,
+        ``not obj.retiring``, ``reader_count == 0``, and ``not obj.has_writer``, preserving
+        in-flight lease safety under concurrent async reads or DMA writes.
+
+    Reference(s):
+        InfraRig ``ARCHITECTURE_V01.md`` §4 & §6; safe async block eviction modeled after
+        vLLM V1 ``KVConnectorBase_V1`` and SGLang RadixCache pinning.
+
+    Applicability:
+        Single- or multi-tier cache state management backed by kernel ``Capacity`` pools.
+
+    Simplifications & Omissions:
+        - Stores flat string keys rather than hierarchical block-prefix radix trees (long shared
+          prefixes must be keyed at explicit prefix boundaries by callers or batchers).
+        - Lookup, install, and LRU list bookkeeping consume zero simulated time unless coupled
+          with explicit host or link delays in caller components.
     """
 
     entries: tuple[tuple[str, Entry], ...] = ()

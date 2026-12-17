@@ -27,11 +27,25 @@
 - 在拟合前写明校准、诊断和留出范围。变更留出目标值时，预测应保持不变；若依据目标结果调整了结构或参数，应如实标为回溯分析并另留独立条件验证。
 - 同时报告端到端误差、关键轨迹偏差与方案排序。端到端总量误差很小并不保证重叠或分项归因正确，保留失败假设与互相抵消的分项偏差，并注明什么测量能改变结论。
 
+<a id="清晰记录数学模型与边界"></a>
+## 清晰记录数学模型与边界
+
+所有参与性能、容量、速率、调度、缓存、硬件或架构建模的代码模块与公开构图入口，必须在源码 docstring 中用**英文**（保持全库源码风格一致）显式交代数学依据与建模边界，评审时核对公式与实现代码逐项一致：
+
+1. **模型实现文件写全四要素**（覆盖 [core](../../infrarig/core)、[components](../../infrarig/components)、[analysis/intervals.py](../../infrarig/analysis/intervals.py)、[library/{arch,quant,calibration,hardware}](../../infrarig/library) 及 [experiments](../../experiments) 中的建模原型），结构固定为：
+   - **Mathematical Model**：给出与代码逐项一致的精确公式、量纲单位、状态转移或仲裁规则。
+   - **Reference(s)**：注明理论论文、硬件白皮书、开源引擎实现或[原理文档](INFERENCE_SIMULATION_PRINCIPLES.md)/[核心契约](ARCHITECTURE_V01.md)出处。
+   - **Applicability**：说明适用架构、负载/参数前提、成立边界及何时需改用更细模型或微基准标定。
+   - **Simplifications & Omissions**：明确列出模型主动省略或合并进经验效率系数的物理机制、非线性耦合或框架开销，避免用户误用。
+2. **工作区构图包装保持单点真相**：[infrarig/library/blocks](../../infrarig/library/blocks) 下的便捷 Builder 函数提供面向工作区用户的简洁英文 docstring（参数含义、单位与关键摘要），具体公式与完整假设交叉引用底层实现与[模型库文档](MODEL_LIBRARY.md)，避免同套公式双份漂移。
+3. **契约一致性**：若参数枚举或边界改变，须同步检查 [catalog/inference](../../infrarig/library/inference.py) 的 `param_specs` 与模型 docstring 一致。
+
 ## 按改动范围验证
 
 | 改动 | 应提供的验证 |
 |---|---|
 | 文档或示例 | 检查链接，运行改动涉及的示例命令 |
+| 模型公式或参数规范 | 核对 docstring 四要素与实现代码、`param_specs` 及对应单测精确一致 |
 | 组件或装配 | 同层单测和跨组件场景，覆盖正常路径与拒绝、争用或失效边界 |
 | 内核或后端 | 对照[最小反例](../../tests/integration/test_minimal_counterexamples.py)，比较堆与 SimPy、开关详细轨迹时的语义结果 |
 | 实验 | 从仓库切片重跑，比较基线和修改后的预测，核对留出隔离及证据来源 |

@@ -28,7 +28,35 @@ from .roofline import roofline
 def _expected_active_experts(
     num_experts: int, top_k: int, tokens: int | Fraction, skew_bps: int
 ) -> Fraction:
-    """Coupon-collector expected unique active experts with skew interpolation."""
+    """Estimate expected distinct routed experts touched by a batch via coupon-collector + skew.
+
+    Mathematical Model:
+        For ``N = num_experts`` local experts, ``K = top_k`` selections per token, ``T = tokens``,
+        and skew ``s = skew_bps / 10_000 in [0, 1]``:
+        - Boundary cases: returns ``0`` if ``T <= 0``, and ``K`` if ``T == 1``, ``K == N``, or
+          ``skew_bps == 10_000``.
+        - Uniform routing coupon-collector expectation:
+              E[E_unif] = clamp( N * (1 - ((N - K) / N)^T), K, N )
+          quantized to thousandths (``round(E_unif * 1000) / 1000``) for exact ``Fraction`` math.
+        - Linear skew blend toward worst-case hot-expert concentration:
+              E_active = (1 - s) * E[E_unif] + s * K   (returns ``E_unif`` directly when ``s == 0``).
+
+    Reference(s):
+        Classical coupon-collector occupancy applied to sparse MoE weight loading in InfraRig
+        ``MODEL_LIBRARY.md``, Vidur / AIConfigurator MoE analytical estimators, DeepSeek-V3
+        (arXiv:2412.19437), and Qwen3.5/Qwen4 sparse MoE serving models.
+
+    Applicability:
+        Expected memory traffic estimation when per-token router scores are unavailable (such as
+        open-loop/closed-loop serving batchers); use ``expert_work`` + ``topk`` for deterministic
+        per-token routed score traces.
+
+    Simplifications & Omissions:
+        - Assumes independent, identically distributed token-to-expert routing probabilities (under
+          ``s == 0``) across layers and tokens rather than correlated sequential token clustering.
+        - Treats ``E_unif`` via without-replacement per-token approximation ``((N - K) / N)^T`` and
+          rounds to 3 decimal places for rational kernel determinism.
+    """
     if tokens <= 0:
         return Fraction(0)
     if tokens == 1 or top_k == num_experts or skew_bps == BPS_SCALE:
@@ -44,7 +72,42 @@ def _expected_active_experts(
 
 
 def grouped_moe_op(ctx: Binding):
-    """Sparse MoE + shared-expert roofline with coupon-collector occupancy and skew."""
+    """Sparse Mixture-of-Experts + optional shared-expert Roofline operator on ``batch@1``.
+
+    Mathematical Model:
+        For total step tokens ``T = prefill + decode``, ``L = layers``, ``M = matrices_per_expert``,
+        hidden width ``H``, routed intermediate ``I_moe``, shared intermediate ``I_shared``, and
+        expected unique active experts ``E_active = _expected_active_experts(N, K, T, skew_bps)``:
+
+            FLOPs      = L * M * 2 * T * H * (K * I_moe + I_shared)
+            raw_c      = FLOPs / S_prec
+            W_bytes    = L * M * H * (E_active * I_moe + I_shared) * (b_w / 8)
+            A_bytes    = L * M * T * (K * (H + I_moe) + 1_{I_shared > 0} * (H + I_shared)) * (b_a / 8)
+            raw_m      = W_bytes + A_bytes
+
+        Uncalibrated execution divides by ``(MFU, MBU)``; when 1D ``calib_points`` are provided,
+        rescales ``(raw_c, raw_m)`` via ``calibrate_work()`` anchored at ``interp_1d_clamped(..., T)``.
+        When speculative decoding feeds ``T = active_seqs * (k + 1)``, ``E_active`` automatically
+        captures the grouped-GEMM weight-loading amplification penalty.
+
+    Reference(s):
+        Vidur & NVIDIA AIConfigurator MoE Roofline models; Mixtral (Jiang et al., 2024),
+        DeepSeek-V3 (arXiv:2412.19437), and Qwen3.5/Qwen4 sparse MoE kernels (e.g. CUTLASS/Triton
+        grouped GEMM).
+
+    Applicability:
+        Single-device or TP/EP-sharded sparse MoE FFN stages driven by token-count batches without
+        explicit per-token routing score matrices.
+
+    Simplifications & Omissions:
+        - Omits token-to-expert routing gate GEMM/Top-K softmax overhead and token gather/scatter
+          permutation kernels unless charged in ``gemm_op`` / ``elementwise_op``.
+        - Uses expected active expert count rather than skewed per-expert token padding/alignment or
+          CUDA threadblock wave imbalance across uneven expert bucket sizes (absorbed into ``MFU``/
+          ``MBU`` or ``calib_points``).
+        - Assumes permanently active shared experts run at the same quantization precision as routed
+          experts unless ``shared_intermediate_size=0`` and split into a separate ``gemm_op``.
+    """
     required = {
         "hidden_size",
         "moe_intermediate_size",
@@ -134,7 +197,28 @@ def grouped_moe_op(ctx: Binding):
 
 
 def expert_work(plan, rank, *, flops_per_token, weight_bytes):
-    """Grouped execution. Charge weights once per active expert in this batch."""
+    """Compute exact grouped-GEMM FLOPs and HBM bytes for one EP rank from a ``routed_plan@1``.
+
+    Mathematical Model:
+        Given routed assignments ``n_e = plan.expert_load[e]`` and expert owner ``plan.placement[e]``,
+        let ``loads = [n_e : plan.placement[e] == rank and n_e > 0]`` and ``T_r = sum(loads)``.
+        Charges each distinct active expert's weights once per batch plus activation read+write:
+
+            FLOPs = T_r * flops_per_token
+            bytes = len(loads) * weight_bytes + 2 * T_r * plan.width
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` EP grouped-GEMM dispatch/compute formulation (``examples/moe_ep.py``).
+
+    Applicability:
+        Explicit multi-rank EP graphs connected downstream of ``topk_router@1`` where concrete
+        per-token expert load imbalance is tracked.
+
+    Simplifications & Omissions:
+        - Charges scalar ``flops_per_token`` linearly without modeling micro-GEMM padding alignment
+          or non-linear efficiency drops for tiny per-expert token counts.
+        - Ignores dispatch/combine scatter-gather copy overhead inside device memory beyond ``2 * width``.
+    """
     loads = [n for r, n in zip(plan.placement, plan.expert_load) if rank == r and n]
     tokens = sum(loads)
     return tokens * flops_per_token, len(loads) * weight_bytes + 2 * tokens * plan.width
@@ -173,6 +257,25 @@ def _validate_expert(params, keys):
 
 
 def expert_stage(ctx: Binding):
+    """Coarse EP rank compute stage pairing ``expert_work()`` cost with shared Roofline execution.
+
+    Mathematical Model:
+        Evaluates ``(flops, bytes) = expert_work(plan, rank, ...)`` on the rank's routed batch
+        and submits ``roofline(compute, memory, flops, bytes)`` into ``streams`` FIFO device queues.
+        No-op batches (``flops == 0``) acknowledge immediately in zero simulated time.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md``; refines via ``host_submit`` expansion into
+        ``expert_work@1 -> host_thread@1 -> roofline_op@1``.
+
+    Applicability:
+        Multi-rank MoE workspaces where each GPU/NPU handles an explicit partition of routed experts
+        without explicitly modeling host submission cycles prior to kernel dispatch.
+
+    Simplifications & Omissions:
+        Assumes zero host-thread submission serialization; expand via ``refine()`` or user
+        ``@subsystem`` (``submitted_expert``) when studying CPU launch bottlenecks.
+    """
     _validate_expert(ctx.params, {"rank", "flops_per_token", "weight_bytes", "streams"})
     job, ack = _projection(ctx.params)
 
@@ -186,7 +289,24 @@ def expert_stage(ctx: Binding):
 
 
 def project(ctx: Binding):
-    """Translate one rank of a routed_plan@1 to operator_work@1, retaining the receipt."""
+    """Zero-time adapter translating one EP rank's ``routed_plan@1`` to ``operator_work@1``.
+
+    Mathematical Model:
+        Computes ``(batch_id, flops, bytes) = (batch_id, *expert_work(plan, rank, ...))`` and
+        forwards non-zero jobs via ``launch`` while storing ``plan`` by ``batch_id``; bypasses
+        downstream submission when ``flops == 0`` and reconstructs ``collective_ack@1`` on ``result``.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` multi-actor ``host_submit`` expansion contract.
+
+    Applicability:
+        Used inside user ``@subsystem`` decompositions or ``refine(expansion='host_submit')``
+        between ``topk_router@1`` / exchange barriers and ``host_thread@1 -> roofline_op@1``.
+
+    Simplifications & Omissions:
+        Assumes zero projection metadata/shape-calculation CPU latency and delegates grouped-GEMM
+        limitations from ``expert_work()``.
+    """
     _validate_expert(ctx.params, {"rank", "flops_per_token", "weight_bytes"})
     job, ack = _projection(ctx.params)
 

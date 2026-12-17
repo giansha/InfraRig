@@ -181,7 +181,38 @@ def _drop_lru(lru: tuple[str, ...], key: str) -> tuple[str, ...]:
 
 
 def tiered_cache(ctx: Binding):
-    """Two-tier cache (L1 GPU / L2 Host) with SlotCache, leases and write policies."""
+    """Two-tier LRU cache (L1 GPU / L2 Host) with lease-protected eviction, pinning, and async I/O.
+
+    Mathematical Model:
+        Maintains L1 and L2 ``SlotCache`` indices over kernel ``l1_pool`` and ``l2_pool`` page pools
+        with independent LRU orderings:
+        - ``probe`` / L1 ``get``: non-blocking ``0`` ns metadata lookup (increments hit/miss stats).
+        - ``get`` on L1 miss + L2 hit: evicts unpinned clean/write-back L1 LRU victims to reclaim
+          ``hit2.units`` free pages, acquires ``Borrow(L2, READ) + Allocate(L1, units)``, runs
+          optional ``Fixed(restore_overhead_ns)`` then ``Flow(size_bytes, ((restore_link, 1),))``,
+          publishes L1 version, releases leases, and wakes coalesced blocked waiters as L1 hits.
+        - ``put``: writes L1; ``write_through`` immediately initiates L1->L2 copy on ``evict_link``
+          before releasing the L1 write protection; ``write_back`` marks L1 dirty and defers L1->L2
+          write-back (``Fixed(evict_overhead_ns) + Flow(size_bytes, ((evict_link, 1),))``) until L1
+          eviction pressure targets that victim.
+        - Pinned blocks (active ``Borrow(READ)`` leases) cannot be evicted until ``unpin``.
+
+    Reference(s):
+        - Zheng et al., SGLang RadixAttention & HiCache (multi-tier GPU/Host/Remote KV caching);
+          LMCache; lease safety aligned with vLLM ``KVConnector`` & SGLang Issue ``#46952``.
+
+    Applicability:
+        L1 GPU + L2 Host (or remote staging) hierarchical KV prefix caching sharing PCIe/NIC links
+        with other DMA users (e.g., ``batch_transfer_op@1``).
+
+    Simplifications & Omissions:
+        - Keys map to flat page-aligned cache entries rather than character/token radix trie nodes
+          capable of partial suffix reuse within a single key.
+        - L1/L2 eviction and LRU metadata scan take zero host CPU cycles (attach explicit host thread
+          overheads separately if modeling host eviction stalls like synchronous heap rebuilds).
+        - Models strict L1<->L2 transfers (no native L3 storage tier or async speculative prefetch
+          cancellation inside one actor).
+    """
     expected = {"write_policy", "restore_overhead_ns", "evict_overhead_ns"}
     p = ctx.params
     if (
@@ -1033,7 +1064,23 @@ class _PrefixState:
 
 
 def prefix_cache(ctx: Binding):
-    """Single-tier GPU L1 prefix cache (RadixCache) using cache_op@1 / cache_slice@1."""
+    """Single-tier GPU L1 LRU prefix cache implementing ``cache_op@1`` / ``cache_slice@1``.
+
+    Mathematical Model:
+        Equivalent L1-only reduction of ``tiered_cache`` bound solely to ``l1_pool``: ``get`` checks
+        L1 readiness via ``SlotCache.lookup`` (returning ``'l1_hit'`` or immediate ``'miss'``);
+        ``put`` allocates L1 pages, evicting unpinned L1 LRU victims if needed, and skips (``miss`` /
+        ``put_skipped``) if insufficient evictable free pages exist.
+
+    Reference(s):
+        SGLang RadixAttention (GPU-resident LRU prefix caching); vLLM Automatic Prefix Caching (APC).
+
+    Applicability:
+        Single-tier GPU KV prefix reuse setups without host DRAM offload pools or PCIe restore paths.
+
+    Simplifications & Omissions:
+        Flat string key granularity and zero-time host radix lookup overhead; see ``tiered_cache()``.
+    """
     if ctx.params:
         raise ValueError("prefix_cache has no parameters")
 

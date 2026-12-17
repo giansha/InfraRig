@@ -27,7 +27,24 @@ def _ceil_int(value: Fraction) -> int:
 
 @dataclass(frozen=True)
 class EfficiencySpec:
-    """Achievable operator utilization in basis points (1..10000 = 0.01%..100%)."""
+    """Achievable per-family operator utilization coefficients in basis points (1..10_000).
+
+    Mathematical Model:
+        Maps discrete integers ``bps in [1, 10_000]`` to rational utilization fractions
+        ``MFU = mfu_bps / 10_000`` and ``MBU = mbu_bps / 10_000`` scaling operator compute/memory
+        work as ``W_eff = W_raw / MFU`` and ``B_eff = B_raw / MBU`` when uncalibrated.
+        ``EfficiencySpec.roofline()`` sets every field to ``10_000`` (100% theoretical bound).
+
+    Reference(s):
+        Chowdhery et al. MFU definition; InfraRig ``MODEL_LIBRARY.md``.
+
+    Applicability:
+        First-principles uncalibrated Roofline estimation and gap analysis against physical limits.
+
+    Simplifications & Omissions:
+        Assumes constant utilization across all batch token lengths within an operator family;
+        substitute ``CalibrationStore`` empirical anchors to capture shape-dependent efficiency.
+    """
 
     gemm_mfu_bps: int = 5000
     gemm_mbu_bps: int = 7500
@@ -234,7 +251,45 @@ def derive_operator_specs(
     *,
     routing_skew_bps: int = 0,
 ) -> dict[str, tuple[str, dict, dict[str, int | str], str]]:
-    """Derive canonical operator specs: role -> (op_kind, params_dict, calib_signature, unit_name)."""
+    """Derive canonical operator specs from architecture, hardware, quantization, and TP/EP splits.
+
+    Mathematical Model:
+        Given hidden width ``H = arch.hidden_size``, ``tp = parallel.tp``, ``ep = parallel.ep``,
+        sharded counts use exact divisibility (or replicate when head count ``< tp``):
+        - ``full_proj`` (``gemm``, when ``full_attn_layers > 0``):
+              out_features = (1 + 1_{attn_q_gate}) * q_dim + 2 * kv_dim + q_dim
+          with ``q_dim = (H_q // tp) * d_h``, ``kv_dim = H_kv_local * d_h``, ``matrices = 1``.
+        - ``gqa_attention``: ``(H_q_local, H_kv_local, d_h)``, ``kv_budget = attn_kv_budget``,
+          ``kv_stride = 1``, independent ``(qk_precision_mult, pv_precision_mult)``.
+        - ``attn_indexer`` (``gqa_attention``, when ``indexer_num_heads > 0``):
+          unbounded (``kv_budget = 0``) compressed indexer with ``kv_stride = indexer_compress_ratio``.
+        - ``linear_proj`` (``gemm``, when ``linear_attn_layers > 0``): approximates Q/K/V/Z/G/Beta/O
+          linear projection width as ``2 * H_k_local * d_k + 3 * H_v_local * d_v``, ``matrices = 1``.
+        - ``linear_attn``: O(1) recurrent state operator using ``quant.recurrent_state.bits``.
+        - ``moe_ffn`` (``grouped_moe``, when ``num_experts > 0``): ``num_experts // ep`` local
+          experts, ``local_top_k = min(top_k, local_experts)``, ``moe_inter // tp``; automatically
+          splits ``shared_ffn`` (``gemm``) when ``shared_expert`` quantization/compute_key differs
+          from ``moe_ffn``. Else ``dense_ffn`` (``gemm``) with ``intermediate_size // tp``.
+        - ``elementwise``: ``bytes_per_token = max(1, ceil(10 * H * b_a / 8))`` B/token/layer
+          covering ~2x RMSNorm, RoPE, residual add, and activation epilogues.
+        - ``lm_head`` (``gemm``, ``layers=1``, ``token_mode='active_seqs'``): projects ``H -> vocab // tp``.
+
+    Reference(s):
+        - InfraRig ``MODEL_LIBRARY.md`` & ``whitebox_operator_research_and_design.md``.
+        - Megatron-LM TP/SP sharding; DeepSeek-V3 / Qwen3.5 / Qwen4 hybrid MoE & GDN dimensions.
+
+    Applicability:
+        White-box parameter synthesis for dense, sparse-MoE, and hybrid full+linear-attention models
+        targeting any ``DeviceSpec`` (GPU, NPU, TPU, or custom accelerators).
+
+    Simplifications & Omissions:
+        - Omits token embedding lookup, logit sampling (top-k/top-p), Hyper-Connections (``hc_count``),
+          and Multi-Token Prediction (MTP) auxiliary heads unless composed in user workspaces.
+        - Assumes homogeneous sharded layers aggregated across ``layers`` (omits per-layer inter-op
+          overlap such as TP AllReduce overlapping attention projections unless unrolled by layer).
+        - ``linear_proj`` and ``elementwise`` widths are analytical structural templates rather than
+          exact per-framework tensor-shape parsers (override via workspace or CSV ``CalibrationStore``).
+    """
     tp, ep = parallel.tp, parallel.ep
     h = arch.hidden_size
     specs: dict[str, tuple[str, dict, dict[str, int | str], str]] = {}
@@ -545,11 +600,36 @@ def derive_layer_params(
     hardware_id: str | None = None,
     backend: str = "default",
 ) -> dict[str, dict]:
-    """Derive per-device operator parameter dicts for any DeviceSpec (GPU, NPU, TPU, custom).
+    """Derive full device operator parameters, CSV calibration overlays, and memory footprint summary.
 
-    When ``calibration`` (a ``CalibrationStore`` or CSV file/directory path) and ``hardware_id``
-    are provided, matched operators receive calibrated ``calib_points`` while unmatched operators
-    fall back automatically to the geometric roofline formula.
+    Mathematical Model:
+        Extends ``derive_operator_specs()`` with optional per-operator CSV microbenchmark injection
+        (matching strict single-layer canonical signatures against ``(hardware_id, backend)`` while
+        unmatched operators keep Roofline fallbacks), device-specific launch estimation:
+
+            kernels_per_step = num_layers * kernels_per_layer + 2
+
+        and per-rank exact device memory footprint accounting:
+        - ``kv_bytes_per_token``: ``ceil(L_full * 2 * H_kv_local * d_h * kv_cache.bytes_per_element)``
+        - ``linear_state_bytes_per_seq``: ``ceil(L_lin * H_v_local * d_k * d_v * rec_state.bytes_per_element)``
+        - ``total_weight_bytes``: sum of full/linear projections, all local experts (+ shared),
+          or dense FFN, plus local ``lm_head`` weights.
+        - ``active_weight_bytes_t1``: single-token active weights charging ``min(top_k, local_experts)``
+          routed experts per MoE layer.
+        - ``memory_headroom_bytes``: ``max(0, device.memory_capacity_bytes() - total_weight_bytes)``.
+
+    Reference(s):
+        InfraRig ``arch.py`` & ``calibration.py`` workflow; LLM memory sizing from ``Config.json``.
+
+    Applicability:
+        Single-rank per-device parameter synthesis for serving batchers, KV page sizing,
+        hybrid state pools, and calibrated/uncalibrated forward pipelines.
+
+    Simplifications & Omissions:
+        - Excludes token embedding table weights (often offloaded or replicated across vocabulary ranks),
+          runtime activation scratchpads, CUDA Graph buffer pools, and PyTorch caching allocator
+          fragmentation from ``total_weight_bytes`` and ``memory_headroom_bytes``.
+        - Uses static empirical heuristic ``kernels_per_layer`` (default ``6``) unless overridden.
     """
     tp, ep = parallel.tp, parallel.ep
     h = arch.hidden_size

@@ -21,7 +21,43 @@ def _valid_stage(value) -> bool:
 
 
 def launch_overhead_op(ctx: Binding):
-    """Mode-aware eager kernel launch vs graph replay overhead stage."""
+    """Mode-aware kernel launch (Eager vs Device Graph) and per-step host loop overhead on ``batch@1``.
+
+    Mathematical Model:
+        Given ``batch@1 = (batch_id, p, d, c, B_seq, S_kv)`` with total tokens ``T = p + d``,
+        evaluates device-graph capture eligibility:
+
+            has_graph     = (graph_max_tokens > 0) or (graph_max_seqs > 0)
+            within_tokens = (graph_max_tokens == 0) or (T <= graph_max_tokens)
+            within_seqs   = (graph_max_seqs == 0) or (B_seq <= graph_max_seqs)
+            use_graph     = has_graph and (p == 0 or graph_prefill) and within_tokens and within_seqs
+
+        Charges exact deterministic pre-step duration:
+
+            phase_fixed   = prefill_fixed_host_ns if p > 0 else decode_fixed_host_ns
+            overhead_ns   = fixed_host_ns + phase_fixed + (
+                                graph_replay_ns if use_graph
+                                else kernels_per_step * eager_per_kernel_ns
+                            )
+
+        Submitting ``Fixed(overhead_ns)`` (or bypassing if ``overhead_ns == 0``) on 1 FIFO stream
+        before forwarding ``batch@1`` downstream via ``next``.
+
+    Reference(s):
+        - vLLM / SGLang Eager vs CUDA Graph (``--cuda-graph-max-bs``, ``--disable-prefill-cuda-graph``)
+          and Ascend ACL Graph runtime launch measurements.
+        - CUPTI Activity / CUDA Runtime launch-gap taxonomy (``INFERENCE_SIMULATION_PRINCIPLES.md``).
+
+    Applicability:
+        Forward-step CPU scheduling, sampler prep, and kernel-launch tax differentiation between
+        eager prefill/large-batch steps and small-batch captured decode/verification steps.
+
+    Simplifications & Omissions:
+        - Aggregates all host dispatch and kernel-launch gaps into a single serial ``Fixed`` interval
+          ahead of compute kernels (assumes host cannot asynchronously queue layer ``l+1`` behind
+          layer ``l`` GPU execution); use ``overlap_window`` when post-submit CPU/GPU overlap is under study.
+        - Assumes constant ``graph_replay_ns`` independent of captured ``B_seq`` bucket padding.
+    """
     required = {
         "kernels_per_step",
         "eager_per_kernel_ns",

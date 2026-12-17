@@ -44,6 +44,29 @@ def bps(value, *, allow_zero: bool = False) -> Fraction:
 def roofline_flow(
     compute: str, memory: str, eff_compute_work: Fraction, eff_memory_work: Fraction
 ) -> Flow | None:
+    """Build a coupled compute/memory Roofline ``Flow`` preserving exact contention ratios.
+
+    Mathematical Model:
+        Constructs a single indivisible fluid activity whose isolated latency on device rates
+        ``(R_c, R_m)`` (FLOP/ns, B/ns) equals ``max(W_c / R_c, W_m / R_m)``:
+        - When ``W_c > 0`` and ``W_m > 0``: ``Flow(W_c, ((compute, 1), (memory, W_m / W_c)))``
+          with instantaneous arithmetic intensity ``W_c / W_m``.
+        - When only one demand is positive: a single-resource ``Flow`` on that resource.
+        - When both are zero: returns ``None`` (no device activity submitted).
+
+    Reference(s):
+        Williams et al., "Roofline: An Insightful Visual Performance Model for Multicore
+        Architectures" (2009); InfraRig ``INFERENCE_SIMULATION_PRINCIPLES.md``.
+
+    Applicability:
+        Any single-kernel or aggregated stage exhibiting full overlap between compute execution
+        and memory data movement down to the tighter hardware ceiling.
+
+    Simplifications & Omissions:
+        - Assumes perfect overlap between compute pipelines and memory transfers (zero pipeline
+          drain/startup inefficiency outside explicit launch overhead or ``MFU``/``MBU`` factors).
+        - Does not explicitly separate on-chip cache (SRAM/L2) hit rates from device HBM traffic.
+    """
     if eff_compute_work > 0 and eff_memory_work > 0:
         return Flow(eff_compute_work, ((compute, 1), (memory, eff_memory_work / eff_compute_work)))
     if eff_compute_work > 0:
@@ -59,7 +82,22 @@ def roofline_solo_ns(
     ref_compute_rate: int,
     ref_memory_rate: int,
 ) -> Fraction:
-    """Exact theoretical solo roofline latency (ns) at reference device rates."""
+    """Compute exact uncontended 100%-efficiency theoretical Roofline latency in nanoseconds.
+
+    Mathematical Model:
+        T_roof = max(T_c, T_m), where
+            T_c = raw_compute / ref_compute_rate   (if raw_compute > 0 and ref_compute_rate > 0 else 0)
+            T_m = raw_memory  / ref_memory_rate    (if raw_memory  > 0 and ref_memory_rate  > 0 else 0)
+
+    Reference(s):
+        Williams et al., Roofline Model (UCB EECS-2008-134).
+
+    Applicability:
+        Analytical hardware lower-bound diagnostic and anchor denominator in ``calibrate_work()``.
+
+    Simplifications & Omissions:
+        Assumes 100% MFU/MBU and zero kernel launch or synchronization overhead.
+    """
     t_c = (
         raw_compute / ref_compute_rate if raw_compute > 0 and ref_compute_rate > 0 else Fraction(0)
     )
@@ -76,11 +114,35 @@ def calibrate_work(
     ref_compute_rate: int,
     ref_memory_rate: int,
 ) -> tuple[Fraction, Fraction]:
-    """Scale raw roofline work to match calibrated solo latency while preserving contention ratio.
+    """Scale analytical Roofline work to match empirical microbenchmark latency while retaining contention.
 
-    Inside the calibrated range (anchor == current), solo duration equals target_anchor_ns exactly.
-    Outside the calibrated range, holds the boundary efficiency ratio (target_anchor_ns / T_roof(anchor))
-    constant and extrapolates along the analytical roofline formula.
+    Mathematical Model:
+        Given raw geometric demand ``(W_c(x), W_m(x))``, clamped anchor coordinate
+        ``x_hat = clamp(x, box)``, and interpolated measured solo latency ``T_meas(x_hat)``,
+        computes the empirical-to-theoretical slow-down scale factor:
+
+            scale = T_meas(x_hat) / T_roof(W_c(x_hat), W_m(x_hat))
+            (W_c^eff, W_m^eff) = (scale * W_c(x), scale * W_m(x))
+
+        Inside the measured box (``x_hat == x``), solo latency on reference rates equals
+        ``T_meas(x)`` identically while maintaining the compute-to-memory demand ratio ``W_m / W_c``.
+        Outside the measured box, ``T_roof(x)`` extrapolates with the boundary efficiency ratio
+        ``scale`` held constant (preserving quadratic attention or coupon-collector scaling).
+
+    Reference(s):
+        Hybrid empirical-analytical Roofline scaling motivated by KernelSight-LM (arXiv:2606.28565)
+        and Vidur / NVIDIA AIConfigurator profiling tables, integrated into InfraRig ``Flow`` contention.
+
+    Applicability:
+        Single-operator microbenchmarks on uncontended GPUs/NPUs/TPUs replayed inside arbitrary
+        multi-stream or bandwidth-throttled discrete-event workloads.
+
+    Simplifications & Omissions:
+        - Scales both compute and memory demands uniformly by ``scale``, so an operator that shifts
+          between memory-bound and compute-bound due to microbenchmark inefficiency retains its
+          analytical ``W_m / W_c`` bottleneck classification under multi-stream contention.
+        - Constant-efficiency extrapolation beyond ``[x_min, x_max]`` assumes kernel tiling
+          efficiency matches the nearest boundary anchor rather than hitting a new discontinuity.
     """
     t_roof_anchor = roofline_solo_ns(
         anchor_compute, anchor_memory, ref_compute_rate, ref_memory_rate
@@ -192,7 +254,25 @@ def parse_calib_phase_2d(
 def interp_1d_clamped(
     points: tuple[tuple[int, int], ...], x: int | Fraction
 ) -> tuple[Fraction, Fraction]:
-    """Exact piecewise-linear 1D interpolation clamped to [x_min, x_max]. Returns (x_anchor, y_ns)."""
+    """Exact rational piecewise-linear 1D interpolation clamped to measured domain bounds.
+
+    Mathematical Model:
+        For sorted knots ``(x_0, y_0), ..., (x_k, y_k)`` with ``x_0 < ... < x_k``:
+        - ``x <= x_0``: returns ``(x_0, y_0)``.
+        - ``x >= x_k``: returns ``(x_k, y_k)``.
+        - ``x_j <= x <= x_{j+1}``: returns ``(x, y_j + ((y_{j+1} - y_j) / (x_{j+1} - x_j)) * (x - x_j))``.
+
+    Reference(s):
+        InfraRig ``calibration.py`` & ``_common.py`` boundary-clamped empirical anchor interpolation.
+
+    Applicability:
+        Clamped anchor coordinate lookup paired with ``calibrate_work()`` so extrapolation outside
+        ``[x_0, x_k]`` is governed by analytical Roofline scaling rather than linear tangent slopes.
+
+    Simplifications & Omissions:
+        Linear interpolation between measured token grid knots assumes no sharp kernel-dispatch
+        phase jump strictly between consecutive grid points.
+    """
     xf = Fraction(x)
     if xf <= points[0][0]:
         return Fraction(points[0][0]), Fraction(points[0][1])
@@ -209,7 +289,27 @@ def interp_2d_clamped(
     q: int | Fraction,
     kv: int | Fraction,
 ) -> tuple[Fraction, Fraction, Fraction]:
-    """Exact bilinear 2D interpolation clamped to the measured box. Returns (q_anchor, kv_anchor, y_ns)."""
+    """Exact rational bilinear 2D interpolation clamped to the measured ``(q, kv)`` box.
+
+    Mathematical Model:
+        Each slice ``q_j`` holds sorted 1D knots in ``kv``. Computes ``kv_0, y_0`` and
+        ``kv_1, y_1`` via ``interp_1d_clamped`` on bracketing slices ``q_0 <= q <= q_1``
+        (or clamps ``q`` to ``q_min`` / ``q_max``), then linearly interpolates with weight
+        ``w = (q - q_0) / (q_1 - q_0)``:
+        ``(q_hat, kv_hat, y_hat) = (q, kv_0 + w * (kv_1 - kv_0), y_0 + w * (y_1 - y_0))``.
+
+    Reference(s):
+        Two-dimensional attention microbenchmark lookup aligned with Vidur / AIConfigurator grids.
+
+    Applicability:
+        2D attention calibration tables parameterized by ``(query_tokens, kv_len)`` paired with
+        ``calibrate_work()``.
+
+    Simplifications & Omissions:
+        Non-rectangular slice grids interpolate independently along ``kv`` per bracketing ``q``
+        slice before blending, meaning ``kv_hat`` interpolates between adjacent ``kv`` domains
+        when slices have unequal min/max ``kv_len``.
+    """
     qf = Fraction(q)
     kvf = Fraction(kv)
     if qf <= slices[0][0]:

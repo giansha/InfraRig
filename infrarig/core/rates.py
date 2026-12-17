@@ -15,6 +15,31 @@ def _quantity(value: int | Fraction) -> Fraction:
 
 @dataclass(frozen=True, slots=True)
 class Flow:
+    """Divisible fluid workload sharing one or more rate-limited resources.
+
+    Mathematical Model:
+        Represents an activity with remaining work ``W = remaining > 0`` (in arbitrary
+        activity units, e.g., FLOP or B), non-negative resource demand coefficients
+        ``a_{r,i}`` (resource units consumed per activity unit), relative sharing
+        weight ``w_i > 0``, and optional instantaneous speed ceiling ``v_{i,max} = max_rate``.
+        Under rescaling by positive factor ``k``, the physical resource shares and
+        completion time remain invariant when transforming:
+        ``(W, a_{r,i}, w_i, v_{i,max}) -> (k * W, a_{r,i} / k, k * w_i, k * v_{i,max})``.
+
+    Reference(s):
+        InfraRig ``ARCHITECTURE_V01.md`` §5.1; SimGrid Linear Constraint Rate Model
+        (https://simgrid.org/doc/latest/Models.html).
+
+    Applicability:
+        Single- or multi-resource rate contention (compute-memory roofline coupling,
+        multi-hop network links, or per-thread rate-capped host CPU pools).
+
+    Simplifications & Omissions:
+        - Assumes continuously divisible fluid progress rather than discrete packet or
+          warp-level quantization.
+        - Requires at least one strictly positive demand and positive weight.
+    """
+
     remaining: Fraction | int
     demands: tuple[tuple[str, Fraction | int], ...]
     weight: Fraction | int = 1
@@ -47,10 +72,43 @@ class RateSolver(Protocol):
 
 
 class GlobalFractionRateSolver:
-    """Increase v_i / weight_i equally until a resource saturates.
+    """Exact weighted max-min fair rate solver for coupled linear resource constraints.
 
-    Weights are in comparable work units. Multiplying a flow's work by k
-    requires dividing its coefficients by k AND multiplying its weight by k.
+    Mathematical Model:
+        Given remaining resource capacities ``C_r`` and active flows ``i in U`` with
+        weights ``w_i > 0``, demands ``a_{r,i} >= 0``, and optional caps ``v_{i,max}``,
+        solves for exact rational progress rates ``v_i >= 0`` (work units / ns) satisfying:
+
+            sum_i a_{r,i} * v_i <= C_r   for all resources r
+            0 <= v_i <= v_{i,max}        for all flows i
+
+        Starting from ``v_i = 0`` and ``C_r^rem = C_r``, each water-filling round computes
+        the largest feasible uniform normalized increment:
+
+            Delta_lambda = min(
+                min_{r: sum_{i in U} a_{r,i} * w_i > 0} C_r^rem / sum_{i in U} a_{r,i} * w_i,
+                min_{i in U: max_rate_i is not None} (v_{i,max} - v_i) / w_i,
+            )
+
+        updates ``v_i += w_i * Delta_lambda`` and ``C_r^rem -= Delta_lambda * sum_i a_{r,i} * w_i``,
+        and freezes every flow touching a saturated resource (``C_r^rem == 0``) or its
+        ``max_rate`` ceiling until ``U`` is empty.
+
+    Reference(s):
+        - SimGrid Linear Max-Min (LMM) Resource Sharing Model
+          (https://simgrid.org/doc/latest/Models.html).
+        - InfraRig ``ARCHITECTURE_V01.md`` §5.1 (RateSolver contract).
+
+    Applicability:
+        Exact deterministic fluid sharing in ``Fraction`` arithmetic for arbitrary bipartite
+        resource-activity graphs; supports dynamic per-flow rate ceilings (e.g., per-core
+        single-thread limits inside a multi-core CPU pool).
+
+    Simplifications & Omissions:
+        - Assumes instantaneous equilibrium reallocation across competing activities at every
+          discrete arrival, completion, or capacity-update instant.
+        - Omits discrete packet serialization boundaries, non-work-conserving hardware QoS
+          scheduling, priority preemption inside a resource, and non-linear congestion losses.
     """
 
     component_local = True
@@ -96,10 +154,31 @@ def _checked(problem: RateProblem, rates: Mapping[str, Fraction]) -> dict[str, F
 
 
 class FlowNetwork:
-    """Advance once, edit the graph, solve before leaving this physical time.
+    """Event-driven fluid work integrator with connected-component incremental re-solving.
 
-    Activities have globally unique names. The scheduler keeps one timer per
-    flowing activity and checks valid() before advancing the logical clock.
+    Mathematical Model:
+        Maintains piecewise-constant exact rational rates ``v_i`` between network edits.
+        Advancing logical time from ``t_0`` to ``t >= t_0`` integrates remaining work linearly:
+
+            W_i(t) = W_i(t_0) - v_i * (t - t_0) >= 0
+
+        completing activities with ``W_i(t) == 0``. When ``local=True`` and ``solver``
+        is component-local, dirty resources propagate through the bipartite resource-activity
+        incidence graph so only affected connected components are re-solved; predicted
+        completion timers ``t_end = now + W_i / v_i`` carry monotonic ``schedule_epoch``
+        tags so superseded timers remain inert.
+
+    Reference(s):
+        InfraRig ``ARCHITECTURE_V01.md`` §5.2; SimGrid event-driven fluid advancement.
+
+    Applicability:
+        Arbitrary coupled ``Flow`` topologies requiring exact rational timing without floating-
+        point drift and without fixed time-step discretization error.
+
+    Simplifications & Omissions:
+        - Resource capacities may change only at discrete event instants via ``set_capacity()``.
+        - Zero-rate (stalled) flows schedule no timer and resume only when an incident resource
+          becomes positive again.
     """
 
     def __init__(
