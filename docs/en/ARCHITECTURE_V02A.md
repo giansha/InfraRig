@@ -6,11 +6,48 @@
 
 # InfraRig v0.2A analytical performance and device execution contract
 
-**Revised review draft · 2026-12-17 · previous draft `607104d`**. This document proposes behavior and acceptance criteria. Object names describe semantics. Python APIs, package paths and serialized fields remain open. T0–T6 await integrated acceptance. Local calculations and backend probes only verify selected parts.
+**Contract baseline `2c357bc` · T0–T3 reference `0.2.0.dev1`**. The runnable subset below covers selected contract paths. T4–T6 and target hardware accuracy remain open.
 
 **Research question.** Can we predict when a proposed optimization will pay off before the target machine or implementation exists? Which costs can reverse that decision, and when is refinement worth its simulation cost? Freeze predictions against a fixed-efficiency Roofline baseline before evaluating independent cases.
 
 [Principles](INFERENCE_SIMULATION_PRINCIPLES.md) · [Roadmap](ROADMAP.md#predictive-track) · [Evidence rules](MODEL_LIBRARY.md#prediction-evidence) · [v0.1 contract](ARCHITECTURE_V01.md) · [Discussion in Chinese](../zh/TRANSCRIPT_V02A.md)
+
+<a id="reference"></a>
+
+## T0–T3 reference implementation · 0.2.0.dev1
+
+Run from the repository root. Replaying materialized costs uses the standard library by default. The SimPy backend requires its optional dependency.
+
+~~~powershell
+python -m infrarig.library execution_device
+python -m examples.analytical_device --save-model domains.json
+python -m infrarig domains.json
+python -m infrarig domains.json --backend simpy
+~~~
+
+The [workspace](../../examples/analytical_device.py) places two A groups in separate domains. B enters domain 0 at 5 μs. A releases domain 1 at 10 μs so D can start. A and D end at 15 μs, B at 20 μs. Inspect `completed_ns`, `groups`, `peak_residents`, `cancelled` and `latency_unknown` in `actor_reports["gpu/scheduler"]`. Groups appear in completion order. Physical occupancy includes drained and interrupted spans. Cancelled plans never enter the successful completion table.
+
+### Workspace interface
+
+- Import `HardwareSpec`, `ComputeSignature`, `KernelCost`, `ExecutionPlan` and `execution_device` from [infrarig.library.analytical](../../infrarig/library/analytical.py). `from_device` divides device-wide compute rates across homogeneous domains using explicit signature-to-rate keys. Memory and copy rates stay shared. Verify hardware provenance and capabilities. `HardwareSpec.gemm` rounds up full-tail work and models only arithmetic unless given traffic per group.
+- `HardwareSpec.space` lists per-domain capacities including `block`. `local` and `shared` default to FLOP/ns and B/ns respectively. Specify other rate `units` explicitly. `KernelCost` carries the duration in ns and total service of one group phase as integers or exact rationals. Backend seconds round to 1 ps at the boundary. A plan declares ordered phases, group count, eligible domains, space, launch cost and `after` dependencies.
+- `execution_device` declares static domains and pools. Pass `shared` handles to contend with other components. Send each unique launch key once to `submit`, the key to `cancel`, or `[role, capacity]` to `limit`. The local `lsu` on domain 0 uses `d0_lsu`. Launch dependencies wait for completion. Choose `backfill` or `grid_order_leftover`. Select the eligible domain with the fewest occupied blocks, breaking ties by lowest ID. These are explicit hypotheses.
+- The [scheduler](../../infrarig/components/device/residency.py) acquires atomic leases per group and runs declared sequential phases independently by domain. Use `latency_multiplier` for fixed-outstanding sensitivity scenarios. This reference consumes finite schedules. Online serving-to-plan generation, arbitrary in-flight rebinding, automatic carveout selection and learned residuals remain open. Confirm configuration compatibility. Evidence is aggregated from declarations, with no automatic verification of external data sources.
+
+### Optional TileSight comparisons
+
+Use the [pinned checkout](https://github.com/tile-ai/TileSight/tree/75428c41b7a1127497151a3db4316a1223d342cf) and Python with NumPy and SciPy. The example loads the upstream H200 microbenchmark preset and defaults to `calibrated`. Set `TILESIGHT_ROOT` to the checkout and run
+
+~~~powershell
+$env:PYTHONPATH = "$env:TILESIGHT_ROOT;$env:PYTHONPATH"
+python -m examples.tilesight_flashmla --splits 4 --save-model split4.json
+python -m examples.tilesight_flashmla --splits 8 --warm --save-model warm8.json
+python -m pytest -q tests/library/test_analytical.py tests/library/test_tile_backend.py tests/integration/test_residency.py
+~~~
+
+The [adapter](../../infrarig/library/tile_backend.py) provides `materialize` for sequential closed launches with dispatch and gaps charged separately. Pass a caller-owned dictionary as `memo`. `tiled_gemm` covers homogeneous full dense tiles at residency one. It derives traffic from the full grid, injects average per-execution traffic into an isolated domain solve and exposes local matrix service and shared L2 and device memory to DES. Choose another plan for heterogeneous tails. `mma_proxy` only checks pricing and serialization. It cannot execute a low-precision kernel.
+
+Copy JSON from the [FlashMLA example](../../examples/tilesight_flashmla.py) to a clean environment and run `python -m infrarig split4.json` without TileSight. Rematerialize when shape, device or mapping changes. Compare with upstream references below after ps quantization. T3 uses synthetic workloads and T2 reproduces an upstream model. Neither establishes target hardware accuracy.
 
 ## 1. Scope and decisions
 

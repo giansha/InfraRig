@@ -17,7 +17,7 @@
 <p>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/DES_Kernel-Exact_Rational-0EA5E9?style=flat-square" alt="Exact Rational DES Kernel">
-  <img src="https://img.shields.io/badge/Catalog-46_Blocks_%C2%B7_6_Layers-10B981?style=flat-square" alt="Catalog 46 Blocks">
+  <img src="https://img.shields.io/badge/Catalog-47_Blocks_%C2%B7_6_Layers-10B981?style=flat-square" alt="Catalog 47 Blocks">
   <img src="https://img.shields.io/badge/Backends-Heap_%7C_SimPy-6366F1?style=flat-square" alt="Heap and SimPy Backends">
   <img src="https://img.shields.io/badge/Exports-Perfetto_%7C_Mermaid_%7C_SVG-F59E0B?style=flat-square" alt="Trace and Topology Exports">
 </p>
@@ -102,7 +102,7 @@ print("end_ns =", report["simulation_end_ns"], "overlap_ns =", report["global"][
 ### 3. Inspect Catalog, Replay JSON, and Export Diagnostics
 
 ```powershell
-# Inspect the 7-layer standard catalog and parameter contracts (46 blocks, 5 templates)
+# Inspect the 7-layer standard catalog and parameter contracts (47 blocks, 6 templates)
 python -m infrarig.library
 python -m infrarig.library --layer operator
 python -m infrarig.library grouped_moe_op@1
@@ -121,7 +121,7 @@ python -m infrarig examples/moe_ep.json `
 
 The standard catalog is organized across inference system scales with vendor-neutral hardware roles (`compute` / `memory`), letting subsystems across layers bind deterministically to the same physical hardware instance:
 
-| Structural Layer (`layer`) | Core Blocks & Abstractions (**46** Registered Blocks) | Physical Mechanisms & Contention Boundaries |
+| Structural Layer (`layer`) | Core Blocks & Abstractions (**47** Registered Blocks) | Physical Mechanisms & Contention Boundaries |
 |---|---|---|
 | **1. Operator** (`operator`) | `gemm_op@1`, `gqa_attention_op@1` (`kv_budget`/`kv_stride`), `linear_attn_op@1`, `grouped_moe_op@1`, `elementwise_op@1`, `attention_op@1`, `roofline_op@1`, `curve_op@1`, `expert_stage@1`, `expert_work@1`, `batch_join@1`, `step_finish@1` | FLOPs and required memory bytes, precision multiplier `precision_mult`, active-expert expansion and routing skew, microbenchmark `calib_points` calibrated `Flow` |
 | **2. Thread & Execution Stream** (`execution`) | `request_ingress@1` (HTTP/tokenizer/IPC host stream with `max_worker_rate` per-core cap), `launch_overhead_op@1` (Eager vs Graph + phase-specific host cost), `host_thread@1`, `fork_join@1`, `submit_tail@1`, `submit_burst@1`, `pair_sequence@1` | In-stream FIFO ordering, concurrent in-flight window, graph capture batch limits (`graph_max_tokens` / `graph_max_seqs`), and host submission partial order |
@@ -173,6 +173,8 @@ Copy any example outside the repository into your own directory and freely custo
 | [moe_ep.py](examples/moe_ep.py) | Multi-node Expert Parallelism (EP), hot-expert skew, link degradation & selective subsystem expansion | `python -m examples.moe_ep` |
 | [moe_tbo.py](examples/moe_tbo.py) | Two-batch compute–communication overlap (TBO) ranking inversion under SM contention | `python -m examples.moe_tbo` |
 | [pd_disagg.py](examples/pd_disagg.py) | Colocated vs Prefill–Decode disaggregation and cross-node KV link throttling latency comparison | `python -m examples.pd_disagg` |
+| [analytical_device.py](examples/analytical_device.py) | Per-domain backfill and release | `python -m examples.analytical_device` |
+| [tilesight_flashmla.py](examples/tilesight_flashmla.py) | Optional TileSight with calibrated H200 preset | `python -m examples.tilesight_flashmla --splits 4` |
 | [operator_stream.py](examples/operator_stream.py) | Minimal host submission thread + multi-stream Roofline operator contention model | `python -m examples.operator_stream` |
 | [compare_granularity.py](examples/compare_granularity.py) | [staging.json](examples/staging.json) exclusive approximation vs shared-resource contention decision inversion | `python -m examples.compare_granularity` |
 
@@ -187,7 +189,7 @@ InfraRig/
 │   ├── components/    # Layered state machines & callbacks (operators / execution / device / comm / workloads)
 │   ├── assembly/      # Port/contract checks, Schema v1 JSON loader, @subsystem expansion & graph expand
 │   ├── analysis/      # Read-only span/scope summarization, Perfetto JSON / Mermaid / DOT / SVG exporters
-│   ├── library/       # Heterogeneous DeviceSpec, DType/QuantPolicy, ModelArch, CalibrationStore, Workspace & 46-block catalog
+│   ├── library/       # Heterogeneous DeviceSpec, DType/QuantPolicy, ModelArch, CalibrationStore, Workspace & 47-block catalog
 │   └── pipeline/      # Built-in bounded staging pipeline registry & policy swap runner
 ├── docs/              # Bilingual docs (zh/ & en/): principles, contracts, library spec, workspace & dev guides (+ assets/)
 ├── examples/          # Self-contained copyable Python example workspaces and JSON fixtures
@@ -203,6 +205,7 @@ InfraRig/
 |---|---|
 | [Workspace Guide](docs/en/WORKSPACE.md) | Responsibility boundaries, `@subsystem` encapsulation, mixed granularity, open/closed workloads & export CLI |
 | [Model Library Spec](docs/en/MODEL_LIBRARY.md) | 7-layer standard blocks, domain port contracts, operator parameter semantics & local refinement invariants |
+| [Analytical reference](docs/en/ARCHITECTURE_V02A.md#reference) | T0–T3 workspaces, cost contract, TileSight and DES replay |
 | [Core Contract](docs/en/ARCHITECTURE_V01.md) | 5-phase microstep scheduling, leases & in-place overwrite semantics, Schema v1 JSON spec, C1–C9 counterexamples |
 | [Simulation Principles](docs/en/INFERENCE_SIMULATION_PRINCIPLES.md) | Research principles, confidence & stopping criteria, cross-architecture transfer & 24 references |
 | [Development Guide](docs/en/DEVELOPMENT.md) | Directory ownership, dependency boundaries, adding offline system studies, verification & packaging commands |

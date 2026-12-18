@@ -6,11 +6,48 @@
 
 # InfraRig v0.2A 解析性能模型与设备执行契约
 
-**交叉审阅修订稿 · 2026-12-17 · 上一稿 `607104d`**。本文规定拟实现的行为、反例和验收口径。对象名用于讨论语义，尚未冻结 Python API、模块路径或 JSON 字段。T0–T6 是待验收的联合契约，局部手算与后端探针不代表系统已实现。
+**契约基线 `2c357bc` · T0–T3 参考实现 `0.2.0.dev1`**。下文区分可运行子集和目标契约。T4–T6 与实机预测精度待验证。
 
 **要回答的问题**是，在目标机器尚不可用、候选实现甚至还没写完时，能否预测优化在什么条件下有效、哪项成本可能逆转选择，以及细化模型是否值得。以固定效率 Roofline 为基线，先冻结预测，再用独立条件检验。
 
 [研究原则](INFERENCE_SIMULATION_PRINCIPLES.md) · [版本范围](ROADMAP.md#predictive-track) · [模型库验证规范](MODEL_LIBRARY.md#prediction-evidence) · [v0.1 执行契约](ARCHITECTURE_V01.md) · [讨论记录](TRANSCRIPT_V02A.md)
+
+<a id="reference"></a>
+
+## T0–T3 参考实现 · 0.2.0.dev1
+
+从仓库根目录运行以下命令。只重放物化模型时，默认安装仅依赖标准库。切换 SimPy 需要安装相应可选依赖。
+
+~~~powershell
+python -m infrarig.library execution_device
+python -m examples.analytical_device --save-model domains.json
+python -m infrarig domains.json
+python -m infrarig domains.json --backend simpy
+~~~
+
+[独立工作区](../../examples/analytical_device.py)把 A 的两组工作分配到两个域。B 在 5 μs 回填域 0。域 1 的 A 在 10 μs 释放，D 随即获得空间。A、D 在 15 μs 完成，B 在 20 μs 完成。查看 `actor_reports["gpu/scheduler"]` 中的 `completed_ns`、`groups`、`peak_residents`、`cancelled` 和 `latency_unknown`。工作组按结束顺序报告，物理占用包含已排空或中止活动的执行区间，成功完成表排除已取消的计划。
+
+### 工作区接口
+
+- 从 [infrarig.library.analytical](../../infrarig/library/analytical.py) 导入 `HardwareSpec`、`ComputeSignature`、`KernelCost`、`ExecutionPlan` 与 `execution_device`。`from_device` 按显式签名与速率键把已有 DeviceSpec 的整卡算力分配到同质域，访存与复制速率保持设备共享。硬件来源与签名由用户确认。`HardwareSpec.gemm` 对完整执行的尾块取整，未传每组流量时只估计算术成本。
+- `HardwareSpec` 的 `space` 是每域容量，必须包含 `block`。`local` 与 `shared` 速率默认分别用 FLOP/ns 与 B/ns，其他服务显式声明 `units`。`KernelCost` 给出单个工作组的阶段时长（ns）和总服务量，使用整数或精确分数。后端的秒值在边界舍入到 1 ps。计划记录阶段顺序、组数、允许域、空间需求、启动开销和 `after` 前驱。
+- `execution_device` 装配时预声明域和池。传 `shared` 句柄可与其他组件竞争同一速率资源。每个启动使用独立计划键，向 `submit` 发送一次，向 `cancel` 发送同一键，向 `limit` 发送 `[role, capacity]` 调容。域 0 的局部 `lsu` 使用 `d0_lsu`。前驱按计划完成解锁。`backfill` 或 `grid_order_leftover` 控制待派发队列，放置优先选择当前已占块数最少的合法域，同数取最小编号。策略属于显式假设。
+- [调度器](../../infrarig/components/device/residency.py)逐组申请原子租约，每个域独立推进，按预声明的串行阶段发起工作。敏感阶段可用 `latency_multiplier` 扫描固定在途量下的延迟情景。只支持有限输入表，尚无动态 Serving 请求到新计划的生成、任意在途重绑、自动判定 carveout 或学习残差。调用方须确认共驻配置兼容。证据按计划声明汇总，无法自动鉴别外部参数来源。
+
+### TileSight 可选对照
+
+使用 [固定提交](https://github.com/tile-ai/TileSight/tree/75428c41b7a1127497151a3db4316a1223d342cf) 的源码检出目录和具备 NumPy、SciPy 的 Python 环境。示例会加载上游 H200 微基准预设，默认标记 `calibrated`。在该环境设置 `TILESIGHT_ROOT` 指向检出目录，然后运行
+
+~~~powershell
+$env:PYTHONPATH = "$env:TILESIGHT_ROOT;$env:PYTHONPATH"
+python -m examples.tilesight_flashmla --splits 4 --save-model split4.json
+python -m examples.tilesight_flashmla --splits 8 --warm --save-model warm8.json
+python -m pytest -q tests/library/test_analytical.py tests/library/test_tile_backend.py tests/integration/test_residency.py
+~~~
+
+[适配器](../../infrarig/library/tile_backend.py)的 `materialize` 将每次 Launch 封闭为一个阶段，按顺序连接并单独记启动和间隔。`memo` 可接收调用者维护的字典。`tiled_gemm` 只支持同质、完整、单驻留的稠密 Tile。它先取整网格访问量，再向单域分析注入每次访问的平均流量，保留局部矩阵服务，交给 DES 共享 L2 和显存。异质尾块应显式改用其他计划。`mma_proxy` 只验证计价与快照，不实现低精度 Kernel。
+
+把 [FlashMLA 示例](../../examples/tilesight_flashmla.py)产出的 JSON 复制到无 TileSight 的环境即可用 `python -m infrarig split4.json` 重放。导出物覆盖已求值的输入，改变形状、设备或映射应重新物化。重放时间与下文上游对照按 ps 量化后比较。T3 使用合成负载，T2 是上游回归，均不代表目标实机精度。
 
 ## 1. 范围与架构裁决
 

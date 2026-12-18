@@ -15,7 +15,7 @@ InfraRig 让工程师在采购硬件、实现优化或部署服务前，用硬�
 InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户工作区编译流水线：
 
 - **确定性内核与双后端验证**：基于 [v0.1 核心契约](ARCHITECTURE_V01.md) 实现 `HeapScheduler` 与 `SimPyScheduler` 双后端等价调度、精确有理数速率求解（含 `Flow.max_rate` 单流封顶）、容量租约仲裁与延迟视图，通过 [C1–C9 最小反例](../../tests/integration/test_minimal_counterexamples.py) 验证。
-- **7 层标准化模型目录**：[infrarig/library](../../infrarig/library) 提供 **46** 个版本化标准积木与 **5** 个构图/硬件模板（覆盖 `operator`、`execution`、`device`、`comm`、`cluster`、`workload` 六大结构层级与 `node` 模板），全部支持 `python -m infrarig.library` 机器可读查询与 `--layer` 检索。
+- **7 层标准化模型目录**：[infrarig/library](../../infrarig/library) 提供 **47** 个版本化标准积木与 **6** 个构图/硬件模板（覆盖 `operator`、`execution`、`device`、`comm`、`cluster`、`workload` 六大结构层级与 `node` 模板），全部支持 `python -m infrarig.library` 机器可读查询与 `--layer` 检索。
 - **第一性原理算子、异构硬件与微基准标定**：支持去厂商化的异构硬件抽象（`DeviceSpec`：`GPU` / `NPU` / `TPU` 及混部 `NodeSpec`）、可扩展量化策略（`DType` / `QuantPolicy.from_hf_config()`）、架构推导（`ModelArch` / `derive_layer_params()` / `EfficiencySpec.roofline()`）以及可复用的单层算子微基准标定存储与生成工具（`CalibrationStore` / `build_bench_plan` / `run_microbench`）。
 - **独立工作区与零代码导出**：工程师和 Agent 可在独立 Python 文件中使用 `Workspace`、`@subsystem` 与 `refine` / `expand` 混配粗细粒度拓扑并保留 `metadata.hierarchy`；编译产物可通过 `python -m infrarig <model.json>` 脱离原代码重放，并导出 Perfetto Trace JSON、可折叠分层 Mermaid / DOT 拓扑图与纯 SVG 泳道图（L1 可视化基础）。
 
@@ -41,7 +41,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 | 版本 | 面向使用者的核心能力 | 对应研究阶段 |
 |---|---|---|
 | **v0.1** | 在独立 Python 工作区用 7 层标准积木与 `@subsystem` 拼装单卡与多卡拓扑（算子流水线、MoE EP、PD 分离、连续组批、分层缓存、投机解码与突发/闭环负载），支持微基准 CSV 标定回退、JSON 独立重放及 L1 观测导出（Perfetto / Mermaid / DOT / SVG） | 阶段 2–3 |
-| **v0.2A · 解析性能预测** | 从算法工作量、实现路径和硬件资源预测未见形状及优化的成本变化。按决策敏感性混用不同保真度，显式报告假设、适用范围与仿真开销。见[架构草案](ARCHITECTURE_V02A.md)与[验收矩阵](ARCHITECTURE_V02A.md#acceptance) | 阶段 3 |
+| **v0.2A · 解析性能预测** | 从算法工作量、实现路径和硬件资源预测未见形状及优化的成本变化。按决策敏感性混用不同保真度，显式报告假设、适用范围与仿真开销。见[架构草案](ARCHITECTURE_V02A.md)与[验收矩阵](ARCHITECTURE_V02A.md#acceptance) | 阶段 3 · [T0–T3 参考实现](ARCHITECTURE_V02A.md#reference) |
 | **v0.2B · 实机对照** | 导入 Profile 与 Trace，关联对象和事件，按作用域定位最早分歧，区分结构、参数、计量口径和运行状态变化。提供只读检视台 | 阶段 3–4 |
 | **v0.3A · 设计空间探索** | 在工作区声明变量、约束与目标，比较参数、实现、算法、拓扑、硬件及负载。筛除不可行方案，输出 Pareto 前沿、敏感条件和反转边界 | 阶段 4 |
 | **v0.3B · Agent 自主研究** | 由 Agent 组合模型、提出候选与竞争假设、选择局部细化和最小补测。通过模型结构差异与证据支持人机审阅 | 阶段 4 |
