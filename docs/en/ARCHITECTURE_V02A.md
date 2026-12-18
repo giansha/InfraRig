@@ -6,7 +6,7 @@
 
 # InfraRig v0.2A analytical performance and device execution contract
 
-**Contract baseline `2c357bc` · T0–T3 reference `0.2.0.dev1`**. The runnable subset below covers selected contract paths. T4–T6 and target hardware accuracy remain open.
+**T0–T3 reference `0.2.0.dev1` (`446b3dc`)**. The [two public IRs](#ir-boundary) and [TileSight reuse policy](#tilesight) extend the contract in `2c357bc`. [T4–T6](ROADMAP.md#t4-t6) are planned. Target hardware accuracy remains open.
 
 **Research question.** Can we predict when a proposed optimization will pay off before the target machine or implementation exists? Which costs can reverse that decision, and when is refinement worth its simulation cost? Freeze predictions against a fixed-efficiency Roofline baseline before evaluating independent cases.
 
@@ -82,6 +82,22 @@ flowchart TD
     B -->|"Release and dispatch"| S
     B -->|"All branches terminal"| Z["Complete or drain and apply visibility rules"]
 ~~~
+
+<a id="ir-boundary"></a>
+
+### 1.1 Two public intermediate representations and backend-specific representations
+
+**Architecture decision**. InfraRig defines logical operator semantics and the physical execution contract consumed by the DES. Each backend chooses its detailed kernel representation. These boundaries are independent of execution modes A/B/C above. The [reference implementation](#reference) runs finite materialized plans. Automatic translation to multiple backends, heterogeneous groups and dynamic shape generation belong to the [T4–T6 plan](ROADMAP.md#t4-t6).
+
+| Boundary | Information retained | Ownership |
+|---|---|---|
+| Public logical layer · LogicalOperator | Inputs and outputs, shapes and their origins, logical layout and numerical constraints, quality goals, useful work, tensor or state identity, dependencies and request/batch lineage | The workspace defines the problem and holds these conditions fixed across implementations |
+| Implementation selection and private backend representation | Version, tiling, instructions, physical layout, buffers, pipeline, synchronization and access trace. GPUs can use a TileSight Program, other targets can use their own representation and a Python cost function can evaluate directly | The workspace chooses the implementation and mapping. The backend checks expressibility and evaluates on the target capabilities |
+| Public physical layer · ExecutionPlan and KernelCost | Logical coverage, launch and completion dependencies, independently progressing groups, eligible placements and cuts, per-phase space, service and solo caps, context, evidence and omissions | The adapter materializes costs, the device scheduler owns placement and execution state, and the DES arbitrates rates and time |
+
+For example, a tiled GPU program and an explicit-copy matrix/vector pipeline can process the same expert loads. Both preserve useful work, weight identity and result semantics. Instruction counts, external traffic, launch counts and bottlenecks may differ. Operators may span launches and fusion may cover several operators. Keep coverage and implementation digests without duplicating backend instruction trees. Accounting boundaries, precision signatures and physical resource IDs must remain independently auditable.
+
+**New hardware** supplies a device description, legal mappings and a cost provider separately. Describe placement domains, local capacity and rates, shared resources and which domains can reach them. The current [HardwareSpec](../../infrarig/components/device/geometry.py) assumes homogeneous domains and [from_device](../../infrarig/library/analytical.py) divides device compute evenly. Use this projection only where justified. Model heterogeneous domains, partial sharing and explicit copies according to the actual topology. Report gaps and test a workspace counterexample before extending the public contract. New targets need no SM, warp or TileSight interface.
 
 ## 2. Seven objects and state ownership
 
@@ -219,9 +235,21 @@ Transform weights too. The reference uses weighted max-min fairness on $v_i/w_i$
 
 Convert backend seconds, Hz and bytes once at the boundary. A candidate policy rounds to the nearest ps with a 1 ps minimum for positive times. Record original and rounded values, tie rules and errors. Test sensitivity for short phases and simultaneous events. Use one normalized duration for both cap and demand. Keep exact `Fraction` ns inside the kernel without repeated settlement rounding. Monitor denominator size and solver cost without assuming a fixed bound.
 
+<a id="tilesight"></a>
+
 ## 7. TileSight adapter and replay
 
-Evaluate [TileSight 75428c41](https://github.com/tile-ai/TileSight/tree/75428c41b7a1127497151a3db4316a1223d342cf) first through pinned public interfaces. Require an independent expressiveness counterexample before considering a fork.
+[TileSight 75428c41](https://github.com/tile-ai/TileSight/tree/75428c41b7a1127497151a3db4316a1223d342cf) is the first optional GPU backend. The [existing adapter](../../infrarig/library/tile_backend.py) covers closed launches, homogeneous full GEMM tiles and a mixed-precision pricing probe. Extend it along these boundaries.
+
+| Owner | Integration policy |
+|---|---|
+| Upstream | Author GPU workspaces with [KernelBuilder](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/program/builder.py#L384-L498) or native Programs for compute, transfers, buffers and dependencies. Reuse loops, periodic interval solving, regular tile access analysis and program snapshots. Pin the revision and solver options |
+| Adapter | Bind dynamic shapes and expert groups to [WorkUnits / WorkRun](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/program/contract.py#L932-L1039). Check tails, indirect access, mixed precision and per-group service. Bind backend names to physical resource IDs and record assumptions, unsupported features, units and accounting scope |
+| InfraRig | Own request, expert, weight and KV generation identity, candidate selection, scheduling across launches, devices and external contenders, cache scenarios, evidence and backend-independent materialized replay |
+
+**Group labels do not determine cache identity.** The upstream [explicit trace](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/program/explicit_trace.py#L249-L263) uses tensor name and [projected coordinates](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/program/contract.py#L111-L131). References to one expert weight tile across M tiles must share a key. Independent weights of different experts must never alias. Try the native representation first. Preserve a minimal failing case before supplying external traffic or an explicit approximation, and disclose any loss. Consider a fork only if adaptation still fails acceptance. Avoid duplicating the kernel DSL, cache stack or periodic solver.
+
+The following checks apply to the pinned revision.
 
 | Source | Adapter checks |
 |---|---|
@@ -280,14 +308,36 @@ These are synthetic expectations or identified regression references. They do no
 
 For equal shards on identical resources use section 6.1 to verify aggregate service, member completion and other contenders' progress and completion order. Deliberately break symmetry in T3h/i/k to distinguish correct local results from incorrect compression. The T3j multipliers and T3m local constraint are synthetic inputs.
 
-### 8.2 Freeze and reveal
+<a id="blind-test"></a>
 
-1. Hold out a chunk/concurrency combination or Strata prefetch variant. Classify as V2, V3 or V4 by actual holdout. Use existing [Qwen](../../experiments/qwen) and [Strata](../../experiments/strata) outcomes for diagnosis and regression only.
+### 8.2 T6 freeze and reveal
+
+1. Audit the history at the start of T4 and reserve unseen Grouped GEMM mapping and routing combinations first. Then consider Qwen4 chunks and concurrency or Strata prefetch order. Exclude development probes G1–G5 and known [Qwen](../../experiments/qwen) and [Strata](../../experiments/strata) outcomes. Label the actual holdout V2 for shapes, V3 for optimizations or V4 for hardware or systems.
 2. Freeze workspace, hardware and software versions, candidate list and count, evidence, traffic, seeds, timing boundaries, warmup, repeats, anomaly policy, minimum detectable effect and noise rule, compute budget, predicted components and reversals. Save digests and the fixed-efficiency baseline. Score error for one point, direction for pairs and rankings over at least three candidates.
 3. Report direction and magnitude, latency error, bottlenecks, regret, ties, abstentions, actual solver time per point, events and peak cohorts. Preserve failed forecasts and use fresh holdouts after revision.
 
-## 9. Review before implementation
+For feasible candidates $X$ at equal quality and resource constraints, recommendation $\hat x$ and measured latency $T$, regret is $T(\hat x)/\min_{x\in X}T(x)-1$. Also report the distribution of relative latency errors, direction accuracy for detectable effects, rank correlation for at least three candidates (Kendall $\tau_b$), interval coverage and recommendation coverage. Separate ties within noise from abstentions due to missing evidence. Never count abstention as zero regret. Keep unmeasured predictions pending.
+
+<a id="t4-t5"></a>
+
+### 8.3 Planned T4–T5 acceptance
+
+**T4A tests native expressibility first.** Record inputs, expectations, backend results and minimal differences. Classify each case as supported directly, requiring adaptation or unsupported. Synthetic probes test mechanisms only.
+
+| Probe | Required distinction |
+|---|---|
+| G1 Grouping | Express both workloads in the matrix with WorkUnits. Check 4 versus 7 tiles, order and one launch |
+| G2 Tails | Vary valid rows while executing full tiles. Check useful and executed FLOPs, payload and transaction bytes separately and inspect the actual effect of effective_fractions |
+| G3 Identity | Reuse one expert's tile across references and separate different experts. Check weight traffic at both all-miss and perfect-reuse-after-first-read limits |
+| G4 Order | Compare AAAABCD with ABACADA. A serial, initially cold, fully associative LRU reference holding one equal-sized block misses 4 and 7 times respectively. If the backend uses a different hit model, compare projected keys and reuse distances before interpreting traffic differences |
+| G5 Contention | Extract per-execution traffic and isolated domain caps by group. Use T3m to check sibling bandwidth redistribution, completion order and space release. Avoid charging for sharing twice |
+
+**T4B/C test substitution.** Compare native analytical, TileSight and workspace Python providers on Matmul and GroupedMatmul. Materialize finite shapes first, then separately evaluate dynamic generation and replay. Keep routing and exchanges in the [multi-GPU MoE workspace](../../examples/moe_ep.py) and replace only expert compute. Check useful work, completion semantics, independent group release, Heap/SimPy parity, standalone JSON replay, solve time per point, events and peak memory. Run the same quantization and matrix task on a synthetic NPU with matrix, vector, DMA, explicit scratchpad and external memory. If the logical problem, router or DES must change, document the missing physical constraint. This tests portability only.
+
+**T5 retrospective ablation.** Pin the implementation and inspect source for actual fusion boundaries across shared QK, softmax and both PV paths. Compare B0 fixed efficiency, B1 precision and tiles/waves, B2 adding repacking, scales, dynamic quantization and multi-component MMA, then B3 adding pipeline dependencies and residency. These labels are local to this comparison. Score microbenchmarks and serving TTFT separately for direction, magnitude, bottleneck, quality constraints and solver cost. Sweep reuse, precision and space assumptions to report reversals or unresolved terms. Neither count internal operations as launches nor multiply microbenchmark deltas by layer count to infer TTFT.
+
+## 9. Further review
 
 1. Check T0–T2 identity, units and solo accounting before T3 composition. Keep single-kernel claims separate from system accuracy. Follow with T4–T6 routing, mixed precision and generalization.
 2. Validate per-domain sharding on T3 and measure runtime, events, memory and cohort count. Consider a kernel Split only when costs exceed a predeclared budget and safe compression is insufficient. Any proposal must address settlement, domain rebinding, leases, dependencies, cancellation and unique terminals. Proportional replication alone cannot resolve T3i.
-3. First supported signatures and operators, lossless low-precision snapshots, default numerical resolution, dynamic cache budgets and T6 targets and thresholds remain open. Keep unknowns visible.
+3. Open decisions include heterogeneous group serialization, indirect access adaptation, lossless low-precision snapshots, dynamic cache budgets and specific unseen T6 points and thresholds. Keep unknowns visible.

@@ -60,7 +60,22 @@ See [Simulation Principles](INFERENCE_SIMULATION_PRINCIPLES.md), [Workspace Guid
 | v0.3A | Reproduce screening, rankings or ties under matched quality constraints, service objectives and offered traffic. Report reversal conditions, decision regret and search cost |
 | v0.3B | Compare against a human-authored workspace given the same evidence and budget. Check whether the agent cuts modeling or measurement cost while preserving decision quality |
 
-Start with these cases under the [library validation rules](MODEL_LIBRARY.md#prediction-evidence). Reserve known outcomes for diagnosis and regression, and unseen combinations for blind tests. Specific formulas, interfaces and parameter selection remain open for v0.2A design.
+<a id="t4-t6"></a>
+
+### v0.2A sequence and acceptance
+
+**Delivered** in `0.2.0.dev1` are the [T0–T3 reference paths](ARCHITECTURE_V02A.md#reference). Next, use [two public IRs and backend-specific representations](ARCHITECTURE_V02A.md#ir-boundary). Reuse TileSight GPU modeling and solving first. Native analytical models and custom Python providers share the physical execution contract. These milestones are planned and version suffixes suggest possible delivery batches.
+
+| Stage | Work | Acceptance |
+|---|---|---|
+| Start of T4 | Audit prior measurements and reserve unseen T6 candidates | Record known cases, holdout boundaries and outcomes excluded from development. Freeze forecasts separately before reveal |
+| T4A · dev2 | [G1–G5 expressibility probes](ARCHITECTURE_V02A.md#t4-t5) | Document native support, adaptation or gaps for each probe. Verify weight identity and traversal before adding a cache model |
+| T4B/C · dev3 | Substitute Matmul and GroupedMatmul providers in the EP workspace and add a synthetic NPU control | Replay finite materialized shapes first. Check topology, precision, useful work, group release and unique accounting. Validate replay of on-demand shapes separately. Synthetic targets test portability only |
+| T5A/B · dev4 | Reconstruct Exact-V and FP4 PV fusion, quantization and pipelines from source with private backend programs | Separate saved work from added repacking, scales, quantization, multi-component MMA and residency costs |
+| T5C · dev5 | Revisit a known slowdown | Report kernel and serving errors separately across B0–B3, direction, reversals and unresolved causes. Use known results only for regression |
+| T6 · dev6 | [Freeze, measure independently and score](ARCHITECTURE_V02A.md#blind-test) | Prioritize unseen Grouped GEMM mappings and routes, then Qwen4 chunks × concurrency, with Strata ordering as a transfer check. Compare error, rankings, regret, coverage and simulation cost against fixed efficiency. Keep unmeasured claims pending |
+
+Report analytical, zero-shot target and calibrated paths separately under the [library evidence rules](MODEL_LIBRARY.md#prediction-evidence). Classify validation by what was actually held out. Audit prior coverage before using any of the following system questions in a blind test.
 
 - **Exact-V versus FP4 PV.** Can arithmetic savings offset layout changes, quantization and extra compute? Check direction even when absolute times agree.
 - **Prefill chunks of 1024–8192 tokens.** How do operator shape, launch amortization, scratch memory and queues affect the choice?

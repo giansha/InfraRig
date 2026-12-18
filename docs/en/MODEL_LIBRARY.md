@@ -98,6 +98,25 @@ Use these criteria when contributing or reviewing models. The current release su
 
 For each optimization, account for savings and additional costs and check which changes can reach the critical path. If the model only permits speedups, document the assumptions and omitted penalties. Changing just the peak PV rate estimates ideal arithmetic savings. Recommending an FP4 implementation also requires considering dynamic quantization and layout changes.
 
+<a id="provider-contract"></a>
+
+### Reviewing new operators and providers
+
+Use the [two public IRs](ARCHITECTURE_V02A.md#ir-boundary) to review future models. F0–F4 describe available information. They imply neither mandatory registry fields today nor empirical accuracy.
+
+| Information available | Supported questions | When to refine |
+|---|---|---|
+| F0 Fixed duration | Solo time and queues | Bandwidth contention needs service demand |
+| F1 Whole-launch service and solo caps | Screening under average bandwidth constraints | Co-residency needs space and domain bindings |
+| F2 Independent groups | Residency, tails and local contention | Phase-sensitive overlap needs phase demands |
+| F3 Phased groups | Dependencies, resource changes and local overlap | Fusion or reuse may require implementation details |
+| F4 Private backend detail | Local tile, access trace and pipeline analysis | Identify what survives materialization into F0–F3 and what remains diagnostic only |
+
+- **Workspaces** choose topology, hardware, implementation and mapping. GPU authors can use TileSight directly. A custom Python function can supply costs. Describe applicability, inputs, outputs, evidence and missing capabilities at registration. Keep backend objects out of the kernel and public messages.
+- **Logical operators** declare dynamic shape origins, data identity and quality constraints. Matmul and GroupedMatmul are the first test cases. Reductions, elementwise work, gather/scatter, layout, quantization and transfers describe semantics. Implementations choose instructions and pipelines.
+- **Adapters** assign each cost to one owner. Reconcile whole launches with shards, launches with internal operations, and useful with padded work. Retain resource mappings and cost provenance. Compare implementations under the same workspace, traffic and quality constraints. Recheck mapping legality on hardware changes.
+- **Missing information** stays unknown. A fixed duration cannot establish co-residency. Identify missing attributes and refine, compare explicit serial and overlapping scenarios, or leave the decision open. Replay can use only exported detail even when a detailed backend produced the whole-launch summary.
+
 ### Mixed Fidelity and Local Substitution
 
 Start screening with an ideal Roofline bound. Possible refinements include architecture-aware estimates, tile and resource residency analysis, and detailed execution pipelines. Calibration and trace replay bring additional evidence with their own limits on extrapolation. Structural scale, behavioral fidelity and evidence source are independent. A detailed analytical subsystem can coexist with coarse models elsewhere.

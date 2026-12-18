@@ -99,6 +99,8 @@ $$
 
 Estimating $D$ from file size or allocated KV bytes adds residency assumptions; prefix hits, active MoE experts, layouts, and operator fusion shift $D$ directly, while shape efficiency, launch overhead, and synchronization separate analytical ceilings from measured realities. Analytical bounds, microbenchmarks, interpolations, and extrapolations carry explicit distinct provenance.
 
+**Two public contracts support hardware portability.** The logical layer preserves required computation, data identity, dependencies and quality. The physical layer describes eligible placement, space held during execution, services consumed, completion and visibility. Tiling, instructions, pipelines and cache analysis between them can vary by hardware and implementation. Keep the problem and accounting boundary fixed across backend substitutions and record differences and unknowns. See the [analytical architecture](ARCHITECTURE_V02A.md#ir-boundary) and [model review criteria](MODEL_LIBRARY.md#provider-contract).
+
 ### Dependencies & Resource Contention
 
 DES jumps directly to state-changing events (arrivals, completions, releases). Execution starts when inputs become visible, predecessors complete, and resources allocate; concurrent activities either overlap or contend on shared flows, recomputing rates dynamically on every join/exit. **Overlap must be derived from dependency and contention structure**, never frozen from an unverified single-run observation. [5–7]
