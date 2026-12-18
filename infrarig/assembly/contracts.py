@@ -33,3 +33,8 @@ class ComponentType:
     costs: tuple[str, ...] = ()
     # Optional private drain check and report for standalone library replay.
     finish: Callable[[object, dict], dict] | None = None
+    # A trusted factory may derive a finite resource layout from static parameters.
+    # Values are (kind, unit, exact capacity). The manifest still binds every role.
+    resource_layout: Callable[[dict], Mapping[str, tuple]] | None = None
+    # Cross-input checks for actors consuming a finite external schedule.
+    validate_schedule: Callable[[dict, tuple], None] | None = None

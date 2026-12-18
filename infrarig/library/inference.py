@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from infrarig.assembly import ComponentType, Port
 from infrarig.components import comm, device, execution, operators, workloads
+from infrarig.components.device import residency
 
 from .definitions import Card, Expansion
 
@@ -414,6 +415,27 @@ def inference_cards():
     }
 
     return {
+        "execution_device@1": Card(
+            ComponentType(
+                residency.DeviceExecutionScheduler,
+                {
+                    "submit": Port("plan_id@1", "id", external=True),
+                    "cancel": Port("plan_id@1", "id", external=True),
+                    "limit": Port("rate_limit@1", "role,units/ns", external=True),
+                },
+                {},
+                costs=("device_execution",),
+                finish=residency.report,
+                resource_layout=residency.resource_layout,
+                validate_schedule=residency.validate_schedule,
+            ),
+            "execution_device",
+            ("residency", "phase_service", "local_contention"),
+            "Finite materialized launches. Static domain resources derived from hardware.",
+            tuple(residency.PARAMS),
+            param_specs=residency.PARAMS,
+            layer="device",
+        ),
         # 1. Operator layer
         "roofline_op@1": Card(
             kernel,

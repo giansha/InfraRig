@@ -2,7 +2,7 @@
 
 import re
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from infrarig.core.capacity import ObjectRef
@@ -60,6 +60,12 @@ def validate(data, registry) -> Plan:
     kinds = _components(data, registry)
     routes, sources, targets = _links(data, kinds)
     inputs = _inputs(data, kinds)
+    for actor, kind in kinds.items():
+        if kind.validate_schedule:
+            events = tuple(
+                (at, port, value) for at, target, port, value in inputs if target == actor
+            )
+            kind.validate_schedule(data["components"][actor], events)
     snapshots = _snapshots(data)
 
     return Plan(pools, flows, kinds, routes, sources, targets, inputs, snapshots)
@@ -144,11 +150,21 @@ def _components(data, registry):
                 raise ValueError(f"duplicate cost {key}: {charged[key]} and {actor}")
             charged[key] = actor
         bindings = spec.get("bind", {})
+        layout = {}
+        if kind.resource_layout:
+            layout = kind.resource_layout(spec.get("params", {}))
+            kind = kinds[actor] = replace(
+                kind, requires={k: (tag, unit) for k, (tag, unit, _) in layout.items()}
+            )
         _fields(bindings, kind.requires, where=f"{actor}.bind")
         for role, name in bindings.items():
             resource = data["resources"].get(name) if _name(name) else None
             if not resource or (resource["kind"], resource["unit"]) != kind.requires[role]:
                 raise ValueError(f"{actor}.{role}: expected {kind.requires[role]}, got {name!r}")
+            if kind.resource_layout and Fraction(resource["capacity"]) != layout[role][2]:
+                raise ValueError(f"{actor}.{role}: capacity differs from materialized hardware")
+        if kind.resource_layout and len(set(bindings.values())) != len(bindings):
+            raise ValueError(f"{actor}: aliased physical resources in device layout")
         for field_name in ("sources", "controls"):
             names = spec.get(field_name, [])
             if (

@@ -45,7 +45,7 @@ def _selected(spans, stages):
             yield parts[0], parts[1], parts[2], span
 
 
-def summarize(spans: Iterable[Span], *, stages=None, overlap=None) -> dict:
+def summarize(spans: Iterable[Span], *, stages=None, overlap=None, physical=False) -> dict:
     """Measure global active unions and cross-stage overlap over half-open execution spans.
 
     Mathematical Model:
@@ -66,7 +66,8 @@ def summarize(spans: Iterable[Span], *, stages=None, overlap=None) -> dict:
         standard sweep-line interval union measure (Klee's measure problem in 1D).
 
     Applicability:
-        Exact whole-run timeline decomposition. Use ``summarize_by_scope()`` when multiple
+        Set physical=True to include elapsed STOPPED and DRAINED spans in occupancy.
+        Use ``summarize_by_scope()`` when multiple
         devices run in parallel so cross-device concurrency is not conflated with single-device
         compute/transfer overlap.
 
@@ -77,11 +78,11 @@ def summarize(spans: Iterable[Span], *, stages=None, overlap=None) -> dict:
           saturation whenever an activity interval is open.
     """
     stages, sides = _selection(stages, overlap)
-    return _summary(_selected(spans, stages), stages, sides)
+    return _summary(_selected(spans, stages), stages, sides, physical)
 
 
 def summarize_by_scope(
-    spans: Iterable[Span], scopes: Mapping[str, str], *, stages=None, overlap=None
+    spans: Iterable[Span], scopes: Mapping[str, str], *, stages=None, overlap=None, physical=False
 ) -> dict[str, dict]:
     """Partition spans by actor-to-scope mapping and apply ``summarize()`` per physical scope.
 
@@ -113,16 +114,18 @@ def summarize_by_scope(
         if actor not in scopes:
             raise ValueError(f"missing scope for actor {actor!r}")
         groups[scopes[actor]].append(row)
-    return {name: _summary(rows, stages, sides) for name, rows in groups.items()}
+    return {name: _summary(rows, stages, sides, physical) for name, rows in groups.items()}
 
 
-def _summary(rows, stages, sides):
+def _summary(rows, stages, sides, physical):
     grouped = {}
     seen = set()
     totals = dict.fromkeys(stages, 0)
     boundaries = []
     for _, job, stage, span in rows:
-        if span.outcome != "COMPLETED":
+        if span.outcome != "COMPLETED" and not (
+            physical and span.outcome in ("STOPPED", "DRAINED")
+        ):
             raise ValueError(f"{span.activity_id} ended with {span.outcome}")
         start, end = time(span.start), time(span.end)
         if end < start:
