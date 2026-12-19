@@ -17,7 +17,7 @@
 <p>
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/DES_Kernel-Exact_Rational-0EA5E9?style=flat-square" alt="Exact Rational DES Kernel">
-  <img src="https://img.shields.io/badge/Catalog-47_Blocks_%C2%B7_6_Layers-10B981?style=flat-square" alt="Catalog 47 Blocks">
+  <img src="https://img.shields.io/badge/Catalog-48_Blocks_%C2%B7_6_Layers-10B981?style=flat-square" alt="Catalog 48 Blocks">
   <img src="https://img.shields.io/badge/Backends-Heap_%7C_SimPy-6366F1?style=flat-square" alt="Heap and SimPy Backends">
   <img src="https://img.shields.io/badge/Exports-Perfetto_%7C_Mermaid_%7C_SVG-F59E0B?style=flat-square" alt="Trace and Topology Exports">
 </p>
@@ -102,7 +102,7 @@ print("end_ns =", report["simulation_end_ns"], "overlap_ns =", report["global"][
 ### 3. 命令行查询目录、独立重放与可视化导出
 
 ```powershell
-# 查询 7 层标准目录与参数契约（共 47 个积木、6 个硬件/构图模板）
+# 查询 7 层标准目录与参数契约（共 48 个积木、7 个硬件/构图模板）
 python -m infrarig.library
 python -m infrarig.library --layer operator
 python -m infrarig.library grouped_moe_op@1
@@ -121,7 +121,7 @@ python -m infrarig examples/moe_ep.json `
 
 标准库按照推理系统的结构尺度统一分层，底层资源角色全部去厂商化（`compute` / `memory`），支持跨层级精确绑定同一物理硬件实例：
 
-| 结构层级 (`layer`) | 核心积木与抽象（目录共 **47** 个组件） | 负责刻画的物理机制与争用边界 |
+| 结构层级 (`layer`) | 核心积木与抽象（目录共 **48** 个组件） | 负责刻画的物理机制与争用边界 |
 |---|---|---|
 | **1. 算子级** (`operator`) | `gemm_op@1`、`gqa_attention_op@1`（含 `kv_budget`/`kv_stride`）、`linear_attn_op@1`、`grouped_moe_op@1`、`elementwise_op@1`、`attention_op@1`、`roofline_op@1`、`curve_op@1`、`expert_stage@1`、`expert_work@1`、`batch_join@1`、`step_finish@1` | 运算量与必经访存字节、精度倍率 `precision_mult`、MoE 激活专家膨胀与倾斜、`calib_points` 微基准标定 `Flow` |
 | **2. 线程与执行流** (`execution`) | `request_ingress@1`（HTTP/分词/IPC 主机流，`max_worker_rate` 单核封顶）、`launch_overhead_op@1`（Eager vs Graph + 分相主机固定开销）、`host_thread@1`、`fork_join@1`、`submit_tail@1`、`submit_burst@1`、`pair_sequence@1` | 流内 FIFO 顺序、并发在途窗口、图捕获批上限（`graph_max_tokens` / `graph_max_seqs`）与主机提交偏序 |
@@ -189,7 +189,7 @@ InfraRig/
 │   ├── components/    # 分层状态机与回调（operators / execution / device / comm / workloads）
 │   ├── assembly/      # 端口契约校验、Model JSON Manifest 解析、@subsystem 展开与 expand
 │   ├── analysis/      # 只读区间/作用域统计，Perfetto JSON / Mermaid / DOT / SVG 导出
-│   ├── library/       # 异构 DeviceSpec、DType/QuantPolicy、ModelArch、CalibrationStore、Workspace 与 47 积木目录
+│   ├── library/       # 异构 DeviceSpec、DType/QuantPolicy、ModelArch、CalibrationStore、Workspace 与 48 积木目录
 │   └── pipeline/      # 内置有界暂存模型重放与策略替换
 ├── docs/              # 中英双语文档（zh/ 与 en/）：项目原理、核心契约、模型库、工作区与开发规范（含 assets/）
 ├── examples/          # 独立可复制的 Python 工作区示例与 JSON 模型
@@ -206,6 +206,7 @@ InfraRig/
 | [工作区指南](docs/zh/WORKSPACE.md) | 职责边界、`@subsystem` 封装、混合粒度、开/闭环流量配置与导出命令行手册 |
 | [模型库规范](docs/zh/MODEL_LIBRARY.md) | 7 层标准组件、领域端口契约、算子参数语义与局部细化不变量 |
 | [解析性能参考实现](docs/zh/ARCHITECTURE_V02A.md#reference) | T0–T3 工作区、成本契约、TileSight 与 DES 重放 |
+| [解析实验与盲测结果](docs/zh/T4_T6_RESULTS.md) | T4 分组执行、T5 负优化回溯、T6 实机评分 |
 | [核心契约](docs/zh/ARCHITECTURE_V01.md) | 五阶段微步调度、租约与原地覆写规则、Schema v1 JSON 规范、C1–C9 最小反例 |
 | [项目原理](docs/zh/INFERENCE_SIMULATION_PRINCIPLES.md) | 通用推理仿真理论框架、置信度与停止判据、跨架构迁移原理及参考文献 |
 | [工程组织](docs/zh/DEVELOPMENT.md) | 目录职责、依赖方向约束、新增离线研究规范与验证/构建命令 |

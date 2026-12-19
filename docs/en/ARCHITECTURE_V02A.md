@@ -6,7 +6,7 @@
 
 # InfraRig v0.2A analytical performance and device execution contract
 
-**T0–T3 reference `0.2.0.dev1` (`446b3dc`)**. The [two public IRs](#ir-boundary) and [TileSight reuse policy](#tilesight) extend the contract in `2c357bc`. [T4–T6](ROADMAP.md#t4-t6) are planned. Target hardware accuracy remains open.
+**0.2.0.dev6** implements a matrix subset of the [two public IRs](#ir-boundary) with [optional TileSight](#tilesight). [First T4–T6 results](T4_T6_RESULTS.md) include a V2 holdout with poor predictive accuracy.
 
 **Research question.** Can we predict when a proposed optimization will pay off before the target machine or implementation exists? Which costs can reverse that decision, and when is refinement worth its simulation cost? Freeze predictions against a fixed-efficiency Roofline baseline before evaluating independent cases.
 
@@ -87,7 +87,7 @@ flowchart TD
 
 ### 1.1 Two public intermediate representations and backend-specific representations
 
-**Architecture decision**. InfraRig defines logical operator semantics and the physical execution contract consumed by the DES. Each backend chooses its detailed kernel representation. These boundaries are independent of execution modes A/B/C above. The [reference implementation](#reference) runs finite materialized plans. Automatic translation to multiple backends, heterogeneous groups and dynamic shape generation belong to the [T4–T6 plan](ROADMAP.md#t4-t6).
+**Architecture decision**. InfraRig defines logical operator semantics and the physical execution contract consumed by the DES. Each backend chooses its detailed kernel representation. These boundaries are independent of execution modes A/B/C above. The [reference implementation](#reference) runs finite materialized plans. Plan v2 allows heterogeneous group costs under one footprint. The workspace captures and materializes new shapes on replay. In-flight repricing remains open.
 
 | Boundary | Information retained | Ownership |
 |---|---|---|
@@ -320,7 +320,7 @@ For feasible candidates $X$ at equal quality and resource constraints, recommend
 
 <a id="t4-t5"></a>
 
-### 8.3 Planned T4–T5 acceptance
+### 8.3 T4–T5 acceptance
 
 **T4A tests native expressibility first.** Record inputs, expectations, backend results and minimal differences. Classify each case as supported directly, requiring adaptation or unsupported. Synthetic probes test mechanisms only.
 

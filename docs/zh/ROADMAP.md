@@ -15,7 +15,7 @@ InfraRig 让工程师在采购硬件、实现优化或部署服务前，用硬�
 InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户工作区编译流水线：
 
 - **确定性内核与双后端验证**：基于 [v0.1 核心契约](ARCHITECTURE_V01.md) 实现 `HeapScheduler` 与 `SimPyScheduler` 双后端等价调度、精确有理数速率求解（含 `Flow.max_rate` 单流封顶）、容量租约仲裁与延迟视图，通过 [C1–C9 最小反例](../../tests/integration/test_minimal_counterexamples.py) 验证。
-- **7 层标准化模型目录**：[infrarig/library](../../infrarig/library) 提供 **47** 个版本化标准积木与 **6** 个构图/硬件模板（覆盖 `operator`、`execution`、`device`、`comm`、`cluster`、`workload` 六大结构层级与 `node` 模板），全部支持 `python -m infrarig.library` 机器可读查询与 `--layer` 检索。
+- **7 层标准化模型目录**：[infrarig/library](../../infrarig/library) 提供 **48** 个版本化标准积木与 **7** 个构图/硬件模板（覆盖 `operator`、`execution`、`device`、`comm`、`cluster`、`workload` 六大结构层级与 `node` 模板），全部支持 `python -m infrarig.library` 机器可读查询与 `--layer` 检索。
 - **第一性原理算子、异构硬件与微基准标定**：支持去厂商化的异构硬件抽象（`DeviceSpec`：`GPU` / `NPU` / `TPU` 及混部 `NodeSpec`）、可扩展量化策略（`DType` / `QuantPolicy.from_hf_config()`）、架构推导（`ModelArch` / `derive_layer_params()` / `EfficiencySpec.roofline()`）以及可复用的单层算子微基准标定存储与生成工具（`CalibrationStore` / `build_bench_plan` / `run_microbench`）。
 - **独立工作区与零代码导出**：工程师和 Agent 可在独立 Python 文件中使用 `Workspace`、`@subsystem` 与 `refine` / `expand` 混配粗细粒度拓扑并保留 `metadata.hierarchy`；编译产物可通过 `python -m infrarig <model.json>` 脱离原代码重放，并导出 Perfetto Trace JSON、可折叠分层 Mermaid / DOT 拓扑图与纯 SVG 泳道图（L1 可视化基础）。
 
@@ -64,7 +64,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 
 ### v0.2A 研发顺序与交付依据
 
-**已交付**的 `0.2.0.dev1` 覆盖 [T0–T3 参考路径](ARCHITECTURE_V02A.md#reference)。下一步沿[两层公共 IR 与后端私有表示](ARCHITECTURE_V02A.md#ir-boundary)推进，优先复用 TileSight 的 GPU 建模与求解能力，原生解析和自定义 Python 共享物理执行契约。下表为计划，子版本仅建议分批范围。
+**0.2.0.dev6 已完成首轮参考实验。** [T0–T3](ARCHITECTURE_V02A.md#reference) 之后已接入分组计划，完成 T5 回溯和 T6 首轮 V2 实机揭晓。见[结果与复核命令](T4_T6_RESULTS.md)。六点盲测 MAPE 73.53%，两组均未给出唯一推荐。下表保留原定验收目标。下一轮应在新留出集上区分图调度、频率与指令发射误差，再扩展到服务级盲测。
 
 | 阶段 | 研发内容 | 完成依据 |
 |---|---|---|

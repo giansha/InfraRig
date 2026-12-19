@@ -17,7 +17,7 @@ InfraRig 采用 **Python Workspace + 可组合组件 + `@subsystem` 装饰器 + 
 - **标准模型库负责**：`infrarig.library` 与分层包 `infrarig.library.blocks` 中的版本化组件（算子、执行流、卡级调度与缓存、通信与集群控制、流量源）、异构硬件抽象（`DeviceSpec`、`GPU`、`NPU`、`TPU`、`NodeSpec`、`device`、`node`）、纯数据量化与架构推导（`DType`、`QuantPolicy`、`ModelArch`、`derive_layer_params`、`MemoryBudget`、`estimate_memory_budget`）、算子微基准标定库（`CalibrationStore`、`BenchPlan`、`build_bench_plan`、`run_microbench`）、`Workspace` / `@subsystem` 编译装配、静态契约校验、`refine` / `expand` 局部展开以及统一 CLI 重放。
 - **用户工作区负责**：系统整体拓扑、卡数与硬件参数、专家放置与选路逻辑、`@subsystem` 局部接线、多粒度混合展开决策、负载与故障注入，以及通过 `Workspace(extra=...)` 隔离验证的自定义运行时行为。
 
-运行 `python -m infrarig.library` 查看当前已注册的 **47** 个组件契约、所属结构层级（`layer`）与详细参数说明（`param_specs`），运行 `python -m infrarig.library --layer operator` 按层级检索，运行 `python -m infrarig.library <block>`（例如 `python -m infrarig.library grouped_moe_op@1` 或 `python -m infrarig.library open_workload`）查询单个积木契约，运行 `python -m infrarig.library --templates` 查看公共资源与构图模板（`device@1`、`node@1`、`gpu@1`、`gpu_node@1`、`paired_windows@1`、`execution_device@1`）。可直接复制[独立算子流](../../examples/operator_stream.py)、[多卡 MoE](../../examples/moe_ep.py)、[异构硬件混合 MoE 服务](../../examples/hybrid_moe_serving.py)、[连续组批](../../examples/continuous_batching.py)、[闭环多轮混部](../../examples/closed_loop_serving.py)、[分层缓存](../../examples/tiered_kv_cache.py)、[MoE TBO](../../examples/moe_tbo.py)或[PD 分离](../../examples/pd_disagg.py)到仓库外空目录修改拓扑并运行。
+运行 `python -m infrarig.library` 查看当前已注册的 **48** 个组件契约、所属结构层级（`layer`）与详细参数说明（`param_specs`），运行 `python -m infrarig.library --layer operator` 按层级检索，运行 `python -m infrarig.library <block>`（例如 `python -m infrarig.library grouped_moe_op@1` 或 `python -m infrarig.library open_workload`）查询单个积木契约，运行 `python -m infrarig.library --templates` 查看公共资源与构图模板（`device@1`、`node@1`、`gpu@1`、`gpu_node@1`、`paired_windows@1`、`execution_device@1`、`routed_device@1`）。可直接复制[独立算子流](../../examples/operator_stream.py)、[多卡 MoE](../../examples/moe_ep.py)、[异构硬件混合 MoE 服务](../../examples/hybrid_moe_serving.py)、[连续组批](../../examples/continuous_batching.py)、[闭环多轮混部](../../examples/closed_loop_serving.py)、[分层缓存](../../examples/tiered_kv_cache.py)、[MoE TBO](../../examples/moe_tbo.py)或[PD 分离](../../examples/pd_disagg.py)到仓库外空目录修改拓扑并运行。
 
 标准化能力体系按 7 层结构尺度统一组织，支持**零实测先验推导 + 可选微基准标定 + Roofline 上限分析**：
 - **异构硬件（亚卡资源级 / 卡级 / 节点级）**：[infrarig/library/hardware](../../infrarig/library/hardware) 定义亚卡原语 `ComputeUnitSpec` / `MemoryTierSpec` / `DispatchSpec`、统一抽象基类 `DeviceSpec` 与 `NodeSpec`，内置 `GPU`（统一 `compute` 争用）、`NPU`（Cube + Vector 解耦）、`TPU`（MXU + VPU + 编译态低发射），支持单节点混部异构加速卡。
@@ -86,7 +86,7 @@ for model in (coarse, tail, burst):
 
 ## 面向事前预测的模型要求
 
-以下是模型贡献和评审的依据。当前版本已支持工作量推导、固定效率先验、可选标定与变体重放。更细的解析模型、自动探索和跨硬件预测验证仍在规划中。
+当前版本支持 [Matmul 与 GroupedMatmul](../../infrarig/library/matmul.py) 的显式后端选择。[routed_device](../../infrarig/library/analytical.py) 接收按批次物化的投影并复用路由与集合通信端口。未定价形状由工作区接管。自动探索与跨硬件预测精度仍待验证。详见[适用范围](T4_T6_RESULTS.md)。
 
 ### 对照同一算法的不同实现
 
@@ -172,7 +172,7 @@ V0–V4 描述证据覆盖范围，须同时注明预测模式。对固定负载
 
 `infrarig/library` 按独立职责组织组件族与硬件资源模板，业务拓扑（如多节点 MoE、PD 分离）不再作为黑盒函数写死进运行库，而是由用户在工作区组合：
 
-| 结构层级 (`layer`) | 代码子包（`components/` & `library/blocks/`） | 已交付组件与资源抽象（目录共 `47` 个组件） | 端口与物理资源绑定要点 |
+| 结构层级 (`layer`) | 代码子包（`components/` & `library/blocks/`） | 已交付组件与资源抽象（目录共 `48` 个组件） | 端口与物理资源绑定要点 |
 |---|---|---|---|
 | **1. 算子级** (`operator`) | `operators/` | `gemm_op@1`、`gqa_attention_op@1`（含 `kv_budget`/`kv_stride`/`include_pv`/`tile_union_factor`）、`linear_attn_op@1`、`grouped_moe_op@1`、`elementwise_op@1`、`batch_join@1`、`step_finish@1`、`roofline_op@1`、`attention_op@1`、`curve_op@1`、`expert_stage@1`、`expert_work@1` | 统一绑定去厂商化 `compute`（`FLOP/ns`）与 `memory`（`B/ns`）；可串联/并联的算子采用 `work (batch@1) -> next (batch@1, fanout=True)` 透传，精度倍比 `precision_mult` 映射到同一物理计算引擎 |
 | **2. 线程与执行流级** (`execution`) | `execution/` | `request_ingress@1`（HTTP/分词/IPC 前端）、`launch_overhead_op@1`（Eager vs Device Graph + 分阶段主机固定开销）、`host_thread@1`；`fork_join@1`、`submit_tail@1`、`submit_burst@1`、`pair_sequence@1` | 基于 [StreamQueue](../../infrarig/components/execution/stream.py) 维护流内 FIFO、发射开销与共享主机周期争用 |

@@ -15,7 +15,7 @@ InfraRig lets engineers explore designs before buying hardware, implementing an 
 InfraRig already ships the deterministic reference kernel, 7-layer composable standard catalog, and user workspace compilation pipeline:
 
 - **Deterministic Kernel & Dual-Backend Parity**: Implements the [v0.1 Core Contract](ARCHITECTURE_V01.md) across `HeapScheduler` and `SimPyScheduler`, exact rational flow rate solving (including `Flow.max_rate` per-flow caps), capacity lease arbitration, and delayed snapshot views, verified against [C1–C9 minimal counterexamples](../../tests/integration/test_minimal_counterexamples.py).
-- **7-Layer Standardized Block Catalog**: [infrarig/library](../../infrarig/library) provides **47** versioned blocks and **6** hardware/composition templates spanning `operator`, `execution`, `device`, `comm`, `cluster`, and `workload` plus `node` templates, all queryable in machine-readable JSON via `python -m infrarig.library` and `--layer`.
+- **7-Layer Standardized Block Catalog**: [infrarig/library](../../infrarig/library) provides **48** versioned blocks and **7** hardware/composition templates spanning `operator`, `execution`, `device`, `comm`, `cluster`, and `workload` plus `node` templates, all queryable in machine-readable JSON via `python -m infrarig.library` and `--layer`.
 - **First-Principles Operators, Heterogeneous Hardware & Microbenchmark Calibration**: Provides vendor-neutral hardware abstractions (`DeviceSpec`: `GPU` / `NPU` / `TPU` and heterogeneous `NodeSpec`), extensible quantization rules (`DType` / `QuantPolicy.from_hf_config()`), model derivation (`ModelArch` / `derive_layer_params()` / `EfficiencySpec.roofline()`), and reusable per-layer CSV microbenchmark tooling (`CalibrationStore` / `build_bench_plan` / `run_microbench`).
 - **Standalone Workspaces & Zero-Code Exports**: Engineers and agents assemble mixed-fidelity graphs via `Workspace`, `@subsystem`, `refine`, and `expand` while preserving `metadata.hierarchy`; compiled models replay standalone via `python -m infrarig <model.json>` and export Perfetto Trace JSON, collapsible hierarchical Mermaid/DOT topologies, and standalone SVG swimlanes (L1 visualization baseline).
 
@@ -64,7 +64,7 @@ See [Simulation Principles](INFERENCE_SIMULATION_PRINCIPLES.md), [Workspace Guid
 
 ### v0.2A sequence and acceptance
 
-**Delivered** in `0.2.0.dev1` are the [T0–T3 reference paths](ARCHITECTURE_V02A.md#reference). Next, use [two public IRs and backend-specific representations](ARCHITECTURE_V02A.md#ir-boundary). Reuse TileSight GPU modeling and solving first. Native analytical models and custom Python providers share the physical execution contract. These milestones are planned and version suffixes suggest possible delivery batches.
+**0.2.0.dev6 includes the first reference experiments.** After [T0–T3](ARCHITECTURE_V02A.md#reference), grouped plans, T5 retrospective scoring and the first V2 reveal are available. See [results and reproduction](T4_T6_RESULTS.md). Six-point MAPE was 73.53% with no unique recommendation. The original targets follow. Isolate graph dispatch, clock and instruction issue effects on a fresh holdout before extending to blind service evaluation.
 
 | Stage | Work | Acceptance |
 |---|---|---|
