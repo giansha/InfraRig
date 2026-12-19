@@ -83,6 +83,7 @@ def assemble(
     streams=1,
     changes=(),
     submit_cycles=None,
+    projection=None,
 ):
     """Choose topology, costs, traffic attribution and synchronization in this file."""
     w = Workspace(
@@ -109,7 +110,9 @@ def assemble(
     computed = w.add("expert_gemm", barrier("expert_gemm", ranks), scope="control")
     for rank, dev in enumerate(devices):
         params = dict(rank=rank, flops_per_token=flops_per_token, weight_bytes=weight_bytes)
-        if submit_cycles and rank in submit_cycles:
+        if projection is not None:
+            stage = projection(rank, dev)
+        elif submit_cycles and rank in submit_cycles:
             stage = submitted_expert(dev, owners[rank].host, submit_cycles[rank], streams, **params)
         else:
             stage = expert_stage(dev.compute("moe"), dev.memory(), streams=streams, **params)

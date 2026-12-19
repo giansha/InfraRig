@@ -5,6 +5,7 @@ Mathematical Model:
     isolation, demand D_r in resource units and relative weight w. Submit
     (T, D_r/T, w, 1) or (1, D_r, w/T, 1/T). Synchronous equal shards divide
     demand by k, leaving relative speed unchanged. Launch overhead occurs once.
+    Version 2 adds ordered costs for groups 1..G-1 under one placement rule.
 Reference(s):
     ARCHITECTURE_V02A.md sections 2, 4 and 6. Flow's weighted max-min invariant.
 Applicability:
@@ -144,6 +145,7 @@ class ExecutionPlan:
     interruptible: bool = False
     evidence: str = "analytical"
     details: dict = field(default_factory=dict)
+    other_groups: tuple[tuple[KernelCost, ...], ...] = ()
 
     def __post_init__(self):
         name(self.key)
@@ -156,6 +158,18 @@ class ExecutionPlan:
         object.__setattr__(self, "launch_ns", quantity(self.launch_ns))
         if not self.phases or not all(isinstance(c, KernelCost) for c in self.phases):
             raise ValueError("missing phases")
+        if not isinstance(self.other_groups, (tuple, list)) or (
+            self.other_groups and len(self.other_groups) != self.groups - 1
+        ):
+            raise ValueError("expected one phase list per additional group")
+        for row in self.other_groups:
+            if (
+                not isinstance(row, (list, tuple))
+                or not row
+                or not all(isinstance(c, KernelCost) for c in row)
+            ):
+                raise ValueError("invalid group phases")
+        object.__setattr__(self, "other_groups", tuple(map(tuple, self.other_groups)))
         if any(type(x) is not int or x < 0 for x in self.domains) or len(set(self.domains)) != len(
             self.domains
         ):
@@ -174,10 +188,17 @@ class ExecutionPlan:
         ):
             raise ValueError("invalid evidence or details")
 
+    def costs(self, index):
+        return self.other_groups[index - 1] if index and self.other_groups else self.phases
+
     def record(self):
+        data = vars(self).copy()
+        data.pop("other_groups")
+        if self.other_groups:
+            data["other_groups"] = [[c.record() for c in row] for row in self.other_groups]
         return dict(
-            vars(self),
-            version=1,
+            data,
+            version=2 if self.other_groups else 1,
             phases=[c.record() for c in self.phases],
             after=list(self.after),
             domains=list(self.domains),
@@ -187,12 +208,18 @@ class ExecutionPlan:
     @classmethod
     def load(cls, record):
         data = dict(record)
-        if data.pop("version", None) != 1:
+        version = data.pop("version", None)
+        if version not in (1, 2) or (version == 2) != ("other_groups" in data):
             raise ValueError("unsupported execution plan version")
-        phases = []
-        for row in data.pop("phases"):
+
+        def parse(row):
             row = dict(row)
             if row.get("signature") is not None:
                 row["signature"] = ComputeSignature(**row["signature"])
-            phases.append(KernelCost(**row))
-        return cls(phases=tuple(phases), **data)
+            return KernelCost(**row)
+
+        if version == 2:
+            if not data["other_groups"]:
+                raise ValueError("missing additional groups")
+            data["other_groups"] = tuple(tuple(map(parse, r)) for r in data["other_groups"])
+        return cls(phases=tuple(map(parse, data.pop("phases"))), **data)

@@ -33,6 +33,7 @@ __all__ = [
     "KernelCost",
     "seconds_to_ns",
     "execution_device",
+    "routed_device",
     "from_device",
 ]
 
@@ -81,12 +82,39 @@ def execution_device(
         if latency_multiplier is None
         else number(quantity(latency_multiplier)),
     )
+    return _mount(w, hardware, params, shared, "execution_device@1")
+
+
+@subsystem
+def routed_device(w, hardware, rank, projections, *, shared=None):
+    """Bind batch id -> (hidden bytes, plan). See components.device.routed for exact coverage."""
+    shared = shared or {}
+    if shared.keys() - hardware.shared.keys():
+        raise ValueError("undeclared shared binding")
+    params = dict(
+        hardware=hardware.record(),
+        plans=[p.record() for _, p in projections.values()],
+        policy="backfill",
+        latency_multiplier=None,
+    )
+    coverage = [
+        [batch, p.key, width, [[m["expert"], m["m"]] for m in p.details["products"]]]
+        for batch, (width, p) in projections.items()
+    ]
+    return _mount(w, hardware, params, shared, "routed_device@1", rank=rank, coverage=coverage)
+
+
+def _mount(w, hardware, params, shared, kind, **extra):
     bind = {}
     controls = []
-    for role, (kind, unit, cap) in resource_layout(params).items():
-        if kind == "flow":
+    for role, (resource_kind, unit, cap) in resource_layout(params).items():
+        if resource_kind == "flow":
             bind[role] = shared.get(role) or w.flow(role, unit, number(cap))
             controls.append(bind[role])
         else:
             bind[role] = w.pool(role, unit, cap)
-    return w.add("scheduler", Block("execution_device@1", params, bind, controls=tuple(controls)))
+    return w.add(
+        "scheduler",
+        Block(kind, params | extra, bind, controls=tuple(controls)),
+        scope=f"gpu{extra['rank']}" if "rank" in extra else None,
+    )

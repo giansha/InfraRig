@@ -22,6 +22,7 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 from graphlib import TopologicalSorter, CycleError
+from itertools import chain
 
 from infrarig.core.capacity import (
     Acquire,
@@ -50,7 +51,7 @@ from .plans import ExecutionPlan, quantity
 
 PARAMS = {
     "hardware": "HardwareSpec record with domains, placement pools, per-domain and shared rates.",
-    "plans": "Array of version 1 ExecutionPlan records, one submission per unique key.",
+    "plans": "Array of version 1 or 2 ExecutionPlan records, one submission per unique key.",
     "policy": "backfill or grid_order_leftover, with stable submission order.",
     "latency_multiplier": "null for unknown loaded latency or rational multiplier >= 1 for sensitive phases.",
 }
@@ -122,7 +123,7 @@ def _validate(hw, plans):
         graph[p.key] = p.after
         if not p.dma:
             hw.footprint(p.space)
-        for c in p.phases:
+        for c in chain(p.phases, *p.other_groups):
             if c.signature and c.signature not in hw.peaks:
                 raise ValueError("unsupported compute signature")
             for role, amount in c.service.items():
@@ -197,7 +198,7 @@ class DeviceExecutionScheduler:
 
     def _start(self, state, res, now):
         p = self.plans[res.key]
-        phase = p.phases[res.phase]
+        phase = p.costs(res.index)[res.phase]
         bindings = {
             r: self.bound[r if r in self.hw.shared else f"d{res.domain}_{r}"] for r in phase.service
         }
@@ -297,7 +298,7 @@ class DeviceExecutionScheduler:
         k = res.key
         if not ok:
             self._cancel(state, k, effects)
-        if k not in state.cancelled and res.phase + 1 < len(self.plans[k].phases):
+        if k not in state.cancelled and res.phase + 1 < len(self.plans[k].costs(res.index)):
             res.phase += 1
             effects.append(self._start(state, res, now))
             return
@@ -367,7 +368,7 @@ def report(state, params):
         for p in params["plans"]
         if p["key"] in state.submitted
         and params["latency_multiplier"] is None
-        and any(c["latency_sensitive"] for c in p["phases"])
+        and any(c["latency_sensitive"] for c in chain(p["phases"], *p.get("other_groups", ())))
     ]
     modes = ("analytical", "transfer", "calibrated")
     evidence = max(

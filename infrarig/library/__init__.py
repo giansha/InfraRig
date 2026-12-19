@@ -53,7 +53,7 @@ from .quant import (
 from .recipes import paired_windows
 from .runner import replay
 from .workspace import Block, Workspace, subsystem
-from .analytical import execution_device
+from .analytical import execution_device, routed_device
 
 
 def templates():
@@ -73,12 +73,13 @@ def templates():
 
     return {
         fn.__name__ + "@1": spec(fn)
-        for fn in (paired_windows, device, node, gpu, gpu_node, execution_device)
+        for fn in (paired_windows, device, node, gpu, gpu_node, execution_device, routed_device)
     }
 
 
 __all__ = [
     "execution_device",
+    "routed_device",
     "BF16",
     "BenchPlan",
     "BenchRunResult",

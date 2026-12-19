@@ -4,7 +4,7 @@ from dataclasses import replace
 
 from infrarig.assembly import ComponentType, Port
 from infrarig.components import comm, device, execution, operators, workloads
-from infrarig.components.device import residency
+from infrarig.components.device import residency, routed
 
 from .definitions import Card, Expansion
 
@@ -415,6 +415,22 @@ def inference_cards():
     }
 
     return {
+        "routed_device@1": Card(
+            ComponentType(
+                routed.factory,
+                {"work": _PLAN},
+                {"done": _ACK},
+                costs=("device_execution",),
+                finish=routed.report,
+                resource_layout=routed.layout,
+            ),
+            "routed_device",
+            ("residency", "grouped_experts", "local_contention"),
+            "One materialized projection per active batch on this rank.",
+            tuple(routed.PARAMS),
+            param_specs=routed.PARAMS,
+            layer="device",
+        ),
         "execution_device@1": Card(
             ComponentType(
                 residency.DeviceExecutionScheduler,
