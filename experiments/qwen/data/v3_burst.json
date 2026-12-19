@@ -1,0 +1,735 @@
+{
+  "components": {
+    "client": {
+      "bind": {},
+      "params": {},
+      "scope": "client",
+      "type": "request_source@1"
+    },
+    "draft/draft_attn": {
+      "bind": {
+        "compute": "gpu0/compute",
+        "memory": "gpu0/memory"
+      },
+      "params": {
+        "act_bits": 16,
+        "head_dim": 128,
+        "include_pv": true,
+        "kv_bits": 16,
+        "kv_budget": 2048,
+        "kv_stride": 1,
+        "layers": 5,
+        "mbu_bps": 7500,
+        "mfu_bps": 5000,
+        "num_kv_heads": 2,
+        "num_q_heads": 16,
+        "pv_precision_mult": 1,
+        "qk_precision_mult": 1,
+        "stage": "draft_attn",
+        "streams": 1,
+        "tile_union_factor": 1
+      },
+      "scope": "draft/draft_attn",
+      "type": "gqa_attention_op@1"
+    },
+    "draft/draft_proj": {
+      "bind": {
+        "compute": "gpu0/compute",
+        "memory": "gpu0/memory"
+      },
+      "params": {
+        "act_bits": 16,
+        "in_features": 2048,
+        "layers": 5,
+        "matrices": 2,
+        "mbu_bps": 7500,
+        "mfu_bps": 5000,
+        "out_features": 6144,
+        "precision_mult": 1,
+        "stage": "draft_gemm",
+        "streams": 1,
+        "token_mode": "all",
+        "weight_bits": 16
+      },
+      "scope": "draft/draft_proj",
+      "type": "gemm_op@1"
+    },
+    "draft/finish": {
+      "bind": {},
+      "params": {
+        "branches": 1
+      },
+      "scope": "draft/finish",
+      "type": "step_finish@1"
+    },
+    "draft/launch": {
+      "bind": {},
+      "params": {
+        "decode_fixed_host_ns": 0,
+        "eager_per_kernel_ns": 5000,
+        "fixed_host_ns": 0,
+        "graph_max_seqs": 2,
+        "graph_max_tokens": 0,
+        "graph_prefill": false,
+        "graph_replay_ns": 2000,
+        "kernels_per_step": 12,
+        "prefill_fixed_host_ns": 0,
+        "stage": "draft_launch"
+      },
+      "scope": "draft/launch",
+      "type": "launch_overhead_op@1"
+    },
+    "forward/attn_indexer": {
+      "bind": {
+        "compute": "gpu0/compute",
+        "memory": "gpu0/memory"
+      },
+      "params": {
+        "act_bits": 8,
+        "head_dim": 128,
+        "include_pv": false,
+        "kv_bits": 8,
+        "kv_budget": 0,
+        "kv_stride": 4,
+        "layers": 10,
+        "mbu_bps": 7500,
+        "mfu_bps": 5000,
+        "num_kv_heads": 1,
+        "num_q_heads": 4,
+        "pv_precision_mult": 2,
+        "qk_precision_mult": 2,
+        "stage": "attn_indexer",
+        "streams": 1,
+        "tile_union_factor": 1
+      },
+      "scope": "forward/attn_indexer",
+      "type": "gqa_attention_op@1"
+    },
+    "forward/elementwise": {
+      "bind": {
+        "memory": "gpu0/memory"
+      },
+      "params": {
+        "bytes_per_token": 40960,
+        "layers": 40,
+        "mbu_bps": 6500,
+        "stage": "elementwise",
+        "streams": 1
+      },
+      "scope": "forward/elementwise",
+      "type": "elementwise_op@1"
+    },
+    "forward/finish": {
+      "bind": {},
+      "params": {
+        "branches": 1
+      },
+      "scope": "forward/finish",
+      "type": "step_finish@1"
+    },
+    "forward/full_proj": {
+      "bind": {
+        "compute": "gpu0/compute",
+        "memory": "gpu0/memory"
+      },
+      "params": {
+        "act_bits": 16,
+        "in_features": 2048,
+        "layers": 10,
+        "matrices": 1,
+        "mbu_bps": 7500,
+        "mfu_bps": 5000,
+        "out_features": 13312,
+        "precision_mult": 1,
+        "stage": "full_attn_proj",
+        "streams": 1,
+        "token_mode": "all",
+        "weight_bits": 16
+      },
+      "scope": "forward/full_proj",
+      "type": "gemm_op@1"
+    },
+    "forward/gqa": {
+      "bind": {
+        "compute": "gpu0/compute",
+        "memory": "gpu0/memory"
+      },
+      "params": {
+        "act_bits": 16,
+        "head_dim": 256,
+        "include_pv": true,
+        "kv_bits": "9/2",
+        "kv_budget": 2048,
+        "kv_stride": 1,
+        "layers": 10,
+        "mbu_bps": 7500,
+        "mfu_bps": 5000,
+        "num_kv_heads": 2,
+        "num_q_heads": 16,
+        "pv_precision_mult": 1,
+        "qk_precision_mult": 1,
+        "stage": "gqa_attention",
+        "streams": 1,
+        "tile_union_factor": 1
+      },
+      "scope": "forward/gqa",
+      "type": "gqa_attention_op@1"
+    },
+    "forward/launch": {
+      "bind": {},
+      "params": {
+        "decode_fixed_host_ns": 0,
+        "eager_per_kernel_ns": 5000,
+        "fixed_host_ns": 0,
+        "graph_max_seqs": 2,
+        "graph_max_tokens": 0,
+        "graph_prefill": false,
+        "graph_replay_ns": 2000,
+        "kernels_per_step": 242,
+        "prefill_fixed_host_ns": 15000000,
+        "stage": "launch"
+      },
+      "scope": "forward/launch",
+      "type": "launch_overhead_op@1"
+    },
+    "forward/linear": {
+      "bind": {
+        "compute": "gpu0/compute",
+        "memory": "gpu0/memory"
+      },
+      "params": {
+        "act_bits": 16,
+        "chunk_size": 64,
+        "conv_kernel": 4,
+        "key_head_dim": 128,
+        "layers": 30,
+        "mbu_bps": 7000,
+        "mfu_bps": 4000,
+        "num_k_heads": 16,
+        "num_v_heads": 32,
+        "precision_mult": 1,
+        "stage": "linear_attn",
+        "state_bits": 16,
+        "streams": 1,
+        "value_head_dim": 128
+      },
+      "scope": "forward/linear",
+      "type": "linear_attn_op@1"
+    },
+    "forward/linear_proj": {
+      "bind": {
+        "compute": "gpu0/compute",
+        "memory": "gpu0/memory"
+      },
+      "params": {
+        "act_bits": 16,
+        "in_features": 2048,
+        "layers": 30,
+        "matrices": 1,
+        "mbu_bps": 7500,
+        "mfu_bps": 5000,
+        "out_features": 16384,
+        "precision_mult": 1,
+        "stage": "linear_attn_proj",
+        "streams": 1,
+        "token_mode": "all",
+        "weight_bits": 16
+      },
+      "scope": "forward/linear_proj",
+      "type": "gemm_op@1"
+    },
+    "forward/lm_head": {
+      "bind": {
+        "compute": "gpu0/compute",
+        "memory": "gpu0/memory"
+      },
+      "params": {
+        "act_bits": 16,
+        "in_features": 2048,
+        "layers": 1,
+        "matrices": 1,
+        "mbu_bps": 7500,
+        "mfu_bps": 5000,
+        "out_features": 248320,
+        "precision_mult": 1,
+        "stage": "lm_head",
+        "streams": 1,
+        "token_mode": "active_seqs",
+        "weight_bits": 16
+      },
+      "scope": "forward/lm_head",
+      "type": "gemm_op@1"
+    },
+    "forward/moe": {
+      "bind": {
+        "compute": "gpu0/compute",
+        "memory": "gpu0/memory"
+      },
+      "params": {
+        "act_bits": "9/2",
+        "hidden_size": 2048,
+        "layers": 40,
+        "matrices_per_expert": 3,
+        "mbu_bps": 7000,
+        "mfu_bps": 3500,
+        "moe_intermediate_size": 512,
+        "num_experts": 256,
+        "precision_mult": "2375/419",
+        "routing_skew_bps": 0,
+        "shared_intermediate_size": 0,
+        "stage": "grouped_moe",
+        "streams": 1,
+        "top_k": 8,
+        "weight_bits": "9/2"
+      },
+      "scope": "forward/moe",
+      "type": "grouped_moe_op@1"
+    },
+    "forward/ple_h2d": {
+      "bind": {
+        "link": "pcie_h2d"
+      },
+      "params": {
+        "alpha_ns": 5000,
+        "bytes_per_seq": 0,
+        "bytes_per_token": 4096,
+        "fixed_bytes": 0,
+        "stage": "ple_h2d",
+        "streams": 1,
+        "token_mode": "all"
+      },
+      "scope": "forward/ple_h2d",
+      "type": "batch_transfer_op@1"
+    },
+    "forward/shared_ffn": {
+      "bind": {
+        "compute": "gpu0/compute",
+        "memory": "gpu0/memory"
+      },
+      "params": {
+        "act_bits": 16,
+        "in_features": 2048,
+        "layers": 40,
+        "matrices": 3,
+        "mbu_bps": 7500,
+        "mfu_bps": 5000,
+        "out_features": 512,
+        "precision_mult": 1,
+        "stage": "shared_ffn",
+        "streams": 1,
+        "token_mode": "all",
+        "weight_bits": 16
+      },
+      "scope": "forward/shared_ffn",
+      "type": "gemm_op@1"
+    },
+    "hicache": {
+      "bind": {
+        "evict_link": "pcie_d2h",
+        "l1_pool": "kv_pool",
+        "l2_pool": "host_kv",
+        "restore_link": "pcie_h2d"
+      },
+      "params": {
+        "evict_overhead_ns": 0,
+        "restore_overhead_ns": 5000,
+        "write_policy": "write_through"
+      },
+      "scope": "hicache",
+      "type": "tiered_cache@1"
+    },
+    "ingress": {
+      "bind": {
+        "host": "host_cpu"
+      },
+      "params": {
+        "cycles_per_token": 12000,
+        "fixed_cycles": 80000000,
+        "max_worker_rate": 1,
+        "stage": "ingress",
+        "workers": 4
+      },
+      "scope": "ingress",
+      "type": "request_ingress@1"
+    },
+    "mamba_gate": {
+      "bind": {
+        "state_pool": "mamba_pool"
+      },
+      "params": {
+        "allow_prefix_cache": true,
+        "slots_per_req": 1
+      },
+      "scope": "mamba_gate",
+      "type": "state_pool_gate@1"
+    },
+    "sched": {
+      "bind": {
+        "kv_pool": "kv_pool"
+      },
+      "params": {
+        "cache_prefix_write": "on_complete",
+        "chunked_prefill": true,
+        "max_num_batched_tokens": 2048,
+        "max_num_seqs": 2,
+        "page_size": 64,
+        "policy": "fcfs",
+        "preemption": "recompute",
+        "seed": 42,
+        "spec_accept_weights": [
+          20,
+          30,
+          25,
+          12,
+          6,
+          4,
+          2,
+          1
+        ],
+        "spec_draft_steps": 1,
+        "spec_draft_tokens": 7
+      },
+      "scope": "sched",
+      "type": "spec_serving_batcher@1"
+    }
+  },
+  "costs": {
+    "client": [],
+    "draft/draft_attn": [
+      "compute"
+    ],
+    "draft/draft_proj": [
+      "compute"
+    ],
+    "draft/finish": [],
+    "draft/launch": [
+      "submit"
+    ],
+    "forward/attn_indexer": [
+      "compute"
+    ],
+    "forward/elementwise": [
+      "compute"
+    ],
+    "forward/finish": [],
+    "forward/full_proj": [
+      "compute"
+    ],
+    "forward/gqa": [
+      "compute"
+    ],
+    "forward/launch": [
+      "submit"
+    ],
+    "forward/linear": [
+      "compute"
+    ],
+    "forward/linear_proj": [
+      "compute"
+    ],
+    "forward/lm_head": [
+      "compute"
+    ],
+    "forward/moe": [
+      "compute"
+    ],
+    "forward/ple_h2d": [
+      "transfer"
+    ],
+    "forward/shared_ffn": [
+      "compute"
+    ],
+    "hicache": [
+      "cache"
+    ],
+    "ingress": [
+      "ingress"
+    ],
+    "mamba_gate": [],
+    "sched": []
+  },
+  "inputs": [
+    {
+      "at_ns": 0,
+      "payload": [
+        "r0",
+        10240,
+        32,
+        "k0",
+        5760,
+        0
+      ],
+      "to": "client.arrive"
+    },
+    {
+      "at_ns": 0,
+      "payload": [
+        "r1",
+        10240,
+        32,
+        "k1",
+        5760,
+        0
+      ],
+      "to": "client.arrive"
+    },
+    {
+      "at_ns": 0,
+      "payload": [
+        "r2",
+        10240,
+        32,
+        "k2",
+        5760,
+        0
+      ],
+      "to": "client.arrive"
+    },
+    {
+      "at_ns": 0,
+      "payload": [
+        "r3",
+        10240,
+        32,
+        "k3",
+        5760,
+        0
+      ],
+      "to": "client.arrive"
+    }
+  ],
+  "links": [
+    [
+      "forward/launch.next",
+      "forward/ple_h2d.work"
+    ],
+    [
+      "forward/ple_h2d.next",
+      "forward/elementwise.work"
+    ],
+    [
+      "forward/elementwise.next",
+      "forward/full_proj.work"
+    ],
+    [
+      "forward/full_proj.next",
+      "forward/attn_indexer.work"
+    ],
+    [
+      "forward/attn_indexer.next",
+      "forward/gqa.work"
+    ],
+    [
+      "forward/gqa.next",
+      "forward/linear_proj.work"
+    ],
+    [
+      "forward/linear_proj.next",
+      "forward/linear.work"
+    ],
+    [
+      "forward/linear.next",
+      "forward/moe.work"
+    ],
+    [
+      "forward/moe.next",
+      "forward/shared_ffn.work"
+    ],
+    [
+      "forward/shared_ffn.next",
+      "forward/lm_head.work"
+    ],
+    [
+      "forward/lm_head.next",
+      "forward/finish.work"
+    ],
+    [
+      "draft/launch.next",
+      "draft/draft_proj.work"
+    ],
+    [
+      "draft/draft_proj.next",
+      "draft/draft_attn.work"
+    ],
+    [
+      "draft/draft_attn.next",
+      "draft/finish.work"
+    ],
+    [
+      "ingress.forward",
+      "mamba_gate.arrive"
+    ],
+    [
+      "mamba_gate.admitted",
+      "sched.arrive"
+    ],
+    [
+      "sched.completed",
+      "mamba_gate.release"
+    ],
+    [
+      "sched.cache_req",
+      "hicache.request"
+    ],
+    [
+      "hicache.result",
+      "sched.cache_res"
+    ],
+    [
+      "sched.dispatch",
+      "forward/launch.work"
+    ],
+    [
+      "forward/finish.done",
+      "sched.step_done"
+    ],
+    [
+      "sched.draft_dispatch",
+      "draft/launch.work"
+    ],
+    [
+      "draft/finish.done",
+      "sched.draft_done"
+    ],
+    [
+      "client.send",
+      "ingress.arrive"
+    ],
+    [
+      "sched.completed",
+      "client.done"
+    ]
+  ],
+  "metadata": {
+    "analysis": {
+      "scopes": {
+        "client": "client",
+        "draft/draft_attn": "gpu0",
+        "draft/draft_proj": "gpu0",
+        "draft/finish": "gpu0",
+        "draft/launch": "gpu0",
+        "forward/attn_indexer": "gpu0",
+        "forward/elementwise": "gpu0",
+        "forward/finish": "gpu0",
+        "forward/full_proj": "gpu0",
+        "forward/gqa": "gpu0",
+        "forward/launch": "gpu0",
+        "forward/linear": "gpu0",
+        "forward/linear_proj": "gpu0",
+        "forward/lm_head": "gpu0",
+        "forward/moe": "gpu0",
+        "forward/ple_h2d": "node0",
+        "forward/shared_ffn": "gpu0",
+        "hicache": "node0",
+        "ingress": "host",
+        "mamba_gate": "host",
+        "sched": "host"
+      }
+    },
+    "hierarchy": {
+      "draft": {
+        "components": [
+          "draft/draft_attn",
+          "draft/draft_proj",
+          "draft/finish",
+          "draft/launch"
+        ],
+        "exposed": {
+          "done": "draft/finish.done",
+          "work": "draft/launch.work"
+        },
+        "parent": null,
+        "resources": [],
+        "subsystems": [],
+        "template": "dflash_draft"
+      },
+      "forward": {
+        "components": [
+          "forward/attn_indexer",
+          "forward/elementwise",
+          "forward/finish",
+          "forward/full_proj",
+          "forward/gqa",
+          "forward/launch",
+          "forward/linear",
+          "forward/linear_proj",
+          "forward/lm_head",
+          "forward/moe",
+          "forward/ple_h2d",
+          "forward/shared_ffn"
+        ],
+        "exposed": {
+          "done": "forward/finish.done",
+          "work": "forward/launch.work"
+        },
+        "parent": null,
+        "resources": [],
+        "subsystems": [],
+        "template": "qwen4_forward"
+      },
+      "gpu0": {
+        "components": [],
+        "exposed": {
+          "compute_units": {
+            "compute": "gpu0/compute"
+          },
+          "memory_tiers": {
+            "memory": "gpu0/memory"
+          }
+        },
+        "parent": null,
+        "resources": [
+          "gpu0/compute",
+          "gpu0/memory"
+        ],
+        "subsystems": [],
+        "template": "device"
+      }
+    },
+    "model": "Qwen4-35B-A3B-NVFP4",
+    "scenario": "qwen4_sglang_rtx5090d_v3"
+  },
+  "resources": {
+    "gpu0/compute": {
+      "capacity": 209500,
+      "kind": "flow",
+      "unit": "FLOP/ns"
+    },
+    "gpu0/memory": {
+      "capacity": 1792,
+      "kind": "flow",
+      "unit": "B/ns"
+    },
+    "host_cpu": {
+      "capacity": 4,
+      "kind": "flow",
+      "unit": "cycle/ns"
+    },
+    "host_kv": {
+      "capacity": 29127,
+      "kind": "pool",
+      "unit": "page"
+    },
+    "kv_pool": {
+      "capacity": 8192,
+      "kind": "pool",
+      "unit": "page"
+    },
+    "mamba_pool": {
+      "capacity": 11,
+      "kind": "pool",
+      "unit": "slot"
+    },
+    "pcie_d2h": {
+      "capacity": 50,
+      "kind": "flow",
+      "unit": "B/ns"
+    },
+    "pcie_h2d": {
+      "capacity": 50,
+      "kind": "flow",
+      "unit": "B/ns"
+    }
+  },
+  "version": 1
+}
