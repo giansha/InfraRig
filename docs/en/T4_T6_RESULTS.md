@@ -50,3 +50,5 @@ B2 recovers the slowdown direction. All 108 B3 scenarios predict a slowdown. B3 
 MAPE was 73.53% versus 83.91% for fixed efficiency. The sensitivity envelope covered 1/6 versus 0/6. Median rank tau-b was +1/3 and −1/3, undefined for the tied baseline. Of four distinguishable pairs, two were called and one correct. Both central forecasts tied M=8 and 16 within 3%. Neither method made a unique selection, so regret is undefined. Relative MAD stayed below 0.23%.
 
 Central build and solve cost was 49–174 ms per point with 322–1234 deliveries and 160–616 peak groups. The largest predicted resource floors were L2 for M=4/8 and shared memory for M=16. No counters confirmed the bottleneck. Processes ran separately per load. A new holdout should interleave loads, monitor clocks and distinguish graph gaps, shared memory broadcasts and issue costs. No blind service or cross-machine result is available.
+
+The [post-reveal T6 diagnosis](T6_DIAGNOSIS.md) adds matched traces, interleaved controls and 5090 D counters. The original holdout score remains frozen.

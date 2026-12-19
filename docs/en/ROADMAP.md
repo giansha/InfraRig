@@ -64,7 +64,7 @@ See [Simulation Principles](INFERENCE_SIMULATION_PRINCIPLES.md), [Workspace Guid
 
 ### v0.2A sequence and acceptance
 
-**0.2.0.dev6 includes the first reference experiments.** After [T0–T3](ARCHITECTURE_V02A.md#reference), grouped plans, T5 retrospective scoring and the first V2 reveal are available. See [results and reproduction](T4_T6_RESULTS.md). Six-point MAPE was 73.53% with no unique recommendation. The original targets follow. Isolate graph dispatch, clock and instruction issue effects on a fresh holdout before extending to blind service evaluation.
+**0.2.0.dev6 includes the first reference experiments.** After [T0–T3](ARCHITECTURE_V02A.md#reference), grouped plans, T5 retrospective scoring and the first V2 reveal are available. See [results and reproduction](T4_T6_RESULTS.md). Six-point MAPE was 73.53% with no unique recommendation. The [post-reveal diagnosis](T6_DIAGNOSIS.md) identifies load dependencies, shared transactions and measurement effects. The original targets follow. Validate a finer model on a fresh holdout before extending to blind service evaluation.
 
 | Stage | Work | Acceptance |
 |---|---|---|
