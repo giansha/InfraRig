@@ -3,7 +3,8 @@
 Mathematical Model:
     g=ceil(q/8), 2g CTAs. A CTA handles 8x8 query heads, d=256.
     For U selected keys rounded to BN, S=64U logits and V=256U elements.
-    Logical QK and PV each cost F=2*S*256 FLOPs. B0 charges one product
+    Padded QK and PV each cost F=2*S*256 FLOPs. Logical work counts
+    min(2048, prefix + row + 1) keys per query head. B0 charges one product
     each at half peak. B1+ issues QK twice (two Q limbs). B2+ issues
     FP4 PV four times (two P x two V limbs). FP16 PV uses one product.
     Count 5 scalar ops/logit, 2 per expanded V, 2 per reordered V,
@@ -12,8 +13,9 @@ Mathematical Model:
     DRAM per CTA = 2*144*U*miss + 2*64*256*2 bytes (packed K,V and Q,O).
     B0 uses global max at 50% compute, 75% bandwidth. B1/B2 take the
     max of tensor, vector and memory times per wave. B3 serializes
-    expansion/reblocking, QK, softmax, quantization and PV with two
-    barriers/tile. Model first fetch + (L-1)*max(fetch,overlappable)
+    expansion/reblocking, QK, softmax, quantization and PV with three
+    barriers per Exact-V tile or two per FP4 tile. Model first fetch
+    + (L-1)*max(fetch,overlappable)
     + final overlappable work; remaining work serial. Bound by aggregate
     service and by the longest domain. Each CTA holds SMEM throughout.
     Compact scans one 4-byte word per causal four-key block per query
@@ -115,7 +117,7 @@ def predict(q, context, mode, level, scenario=Scenario()):
             bounds["pipeline"] = (
                 visible
                 + io * live
-                + 2 * steps * a.barrier_ns
+                + (2 if fp4 else 3) * steps * a.barrier_ns
                 + (kv * live + part + (steps - 1) * max(kv * live, part)) / steps
             )
         body += max(bounds.values())
@@ -124,12 +126,15 @@ def predict(q, context, mode, level, scenario=Scenario()):
     scan = sum((context - q + min(i + 8, q) + 3) // 4 for i in range(0, q, 8))
     compact = 4 * scan / a.memory
     scatter = q * 2048 * 4 / a.memory
+    ramp = min(q, max(0, 2048 - (context - q)))
+    valid_keys = ramp * (context - q) + ramp * (ramp + 1) // 2 + (q - ramp) * 2048
     return dict(
         ns=body + compact + scatter,
         body_ns=body,
         compact_ns=compact,
         scatter_ns=scatter,
-        logical_flops=2 * f * groups,
+        logical_flops=4 * 16 * 256 * valid_keys,
+        padded_flops=2 * f * groups,
         per_cta=counts,
         smem_bytes=smem,
         groups=groups,

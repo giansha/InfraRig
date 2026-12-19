@@ -50,6 +50,24 @@ def test_native_grid_identity_gap_and_tail_accounting():
     assert b["order"] == [0, 0, 0, 0, 1, 2, 3] and c["order"] == [0, 1, 0, 2, 0, 3, 0]
 
 
+@pytest.mark.parametrize("rows", [(64,), (253, 1, 1, 1)])
+def test_providers_preserve_same_device_dispatch_and_precision(rows):
+    pytest.importorskip("tilesight")
+    t = task("x", enumerate(rows))
+    hw, p = materialize(t, lambda x: provider(x, "tilesight"))
+    _, native = materialize(
+        t, lambda x: (hw, analytical(x, hw, tile=(64, 64), cache=1, space=p.space))
+    )
+    _, custom = materialize(t, lambda x: (hw, replace(native, launch_ns=15)))
+    for plan in (native, custom):
+        assert p.groups == plan.groups
+        for i in range(p.groups):
+            a, b = p.costs(i)[0], plan.costs(i)[0]
+            assert a.signature == b.signature and a.service["tensor"] == b.service["tensor"]
+            assert p.details["dispatch"][i]["expert"] == plan.details["dispatch"][i]["expert"]
+        assert p.details["weight_ddr_bytes"] == plan.details["weight_ddr_bytes"]
+
+
 def test_g5_heterogeneous_single_launch_release_and_contract():
     hw = HardwareSpec(2, {"block": 1}, {"local": 800}, {"memory": 1000}, units={"local": "B/ns"})
     read = KernelCost("read", 6250, {"local": 5000000, "memory": 5000000})
@@ -105,3 +123,17 @@ def test_callable_boundary_and_balanced_ep():
         materialize(replace(t, dtype="bf16"), lambda x: (hw, p))
     res = replay(ep(hot=()))
     assert all(res["actor_reports"][f"gpu{r}/scheduler"]["peak_residents"] == 2 for r in range(4))
+
+
+def test_packed_weights_same_task_different_architectures():
+    t = task("projection", [(0, 67), (1, 3)])
+    for kind in ("gpu_w4", "npu_w4"):
+        hw, p = materialize(t, lambda x: provider(x, kind))
+        assert p.details["weight_ddr_bytes"] == 4608
+        assert (
+            sum(c.service.get("memory", 0) for i in range(3) for c in p.costs(i))
+            == 3 * 16384 + 4608
+        )
+        assert sum(c.service.get("vector", 0) for i in range(3) for c in p.costs(i)) == 3 * 4096
+        assert len(p.phases) == (1 if kind == "gpu_w4" else 4)
+        assert replay(ep(kind))["actor_reports"]["router"]["batches"]["b0"]["assignments"] == 512

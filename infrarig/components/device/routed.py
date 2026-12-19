@@ -53,13 +53,30 @@ def factory(ctx):
     scheduler = residency.DeviceExecutionScheduler(ctx) if plans else None
     table = {}
     for batch, key, width, loads in ctx.params["coverage"]:
-        if not scheduler or key not in scheduler.plans or batch in table:
+        if (
+            not scheduler
+            or key not in scheduler.plans
+            or batch in table
+            or not isinstance(batch, str)
+            or not batch
+            or type(width) is not int
+            or width < 1
+        ):
             raise ValueError("invalid projection coverage")
         plan = scheduler.plans[key]
+        products = plan.details.get("products")
         if (
             plan.after
             or plan.dma
-            or loads != [[p["expert"], p["m"]] for p in plan.details["products"]]
+            or not products
+            or any(
+                not isinstance(p, dict)
+                or type(p.get("expert")) is not int
+                or type(p.get("m")) is not int
+                or p["m"] < 1
+                for p in products
+            )
+            or loads != [[p["expert"], p["m"]] for p in products]
         ):
             raise ValueError("incompatible routed projection")
         table[batch] = (key, width, tuple(map(tuple, loads)))

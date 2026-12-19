@@ -8,7 +8,7 @@ from experiments.qwen.pv_study import study
 
 
 @pytest.mark.parametrize("mode", ["fp16", "fp4"])
-def test_t5_private_cca_pricing_only(mode):
+def test_t5_private_mma_pricing_only(mode):
     """Only cross-check tensor work and precision via the optional backend."""
     ts = pytest.importorskip("tilesight")
     from tilesight.arch.h200_sxm import H200_SXM
@@ -37,6 +37,9 @@ def test_operands_and_fusion():
     x, y = [predict(2048, 524288, m, 3) for m in ("fp16", "fp4")]
     assert (x["smem_bytes"], y["smem_bytes"]) == (45920, 39488)
     assert x["groups"] == y["groups"] == 512 and not y["split_proxy"]
+    assert x["logical_flops"] == y["logical_flops"] == x["padded_flops"]
+    short = predict(33, 2048, "fp16", 3)
+    assert short["logical_flops"] < short["padded_flops"] and short["split_proxy"]
     a, b = x["per_cta"], y["per_cta"]
     assert b["pv"] == 4 * a["pv"] and a["qk"] == b["qk"] == 2 * a["pv"]
     assert b["scales"] and b["reorder"] and not a["quantize"]

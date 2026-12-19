@@ -5,6 +5,11 @@ Mathematical Model:
     Runtime lookup is exact. Discover missing projections by deterministic
     replay with an expanded table. For a portability control use local vector
     unpack (K*N conversions), matrix and DMA phases in series per group.
+    Optional paired W4 control stores 4096 nibbles and 256 byte scales.
+    Each group reads 8192 B of A and writes 8192 B of C. B misses
+    cost 2304 B on both devices. Synthetic GPU overlaps unpack with
+    memory and compute; synthetic NPU stages them serially. Custom
+    Python example adds 10 ns of private delay per group.
 Reference(s):
     ARCHITECTURE_V02A.md T4, examples.moe_ep and library.matmul.
 Applicability:
@@ -30,12 +35,18 @@ def task(key, loads, n=64, k=64):
 
 
 def provider(t, kind):
+    if (
+        any((p.n, p.k) != (64, 64) for p in t.products)
+        or t.dtype != "fp16"
+        or t.accumulator != "fp32"
+    ):
+        raise ValueError("this workspace requires FP16 64x64 weights and FP32 accumulation")
     if kind == "tilesight":
         from tilesight.arch.h200_sxm import H200_SXM
         from infrarig.library.tile_grouped import grouped
 
         return grouped(t, H200_SXM().set_to_microbench(), cache=1)
-    if kind not in ("native", "python", "npu"):
+    if kind not in ("native", "python", "npu", "gpu_w4", "npu_w4"):
         raise ValueError("unknown provider")
     sig = t.signature("matrix")
     hw = HardwareSpec(
@@ -49,24 +60,31 @@ def provider(t, kind):
     plan = analytical(t, hw, tile=(64, 64), engine="matrix", cache=1, space={"scratch": 24576})
     if kind == "native":
         return hw, plan
+    details = plan.details | {"backend": kind}
+    if kind.endswith("_w4"):
+        details.update(
+            storage="packed_fp4", scale_bytes_per_16=1, weight_ddr_bytes=2304 * len(t.products)
+        )
     rows = []
     for i in range(plan.groups):
         c = plan.costs(i)[0]
         b = c.service["memory"]
+        if kind.endswith("_w4"):
+            b = 16384 + 2304 * plan.details["dispatch"][i]["miss"]
         if kind == "python":
             rows.append((replace(c, solo_ns=c.solo_ns + 10),))
+        elif kind == "gpu_w4":
+            rows.append((hw.roofline("expert_gemm", sig, 524288, {"memory": b, "vector": 4096}),))
         else:
             rows.append(
                 (
-                    KernelCost("load", (b - 8192) / 128, {"dma": b - 8192, "memory": b - 8192}),
+                    KernelCost("load", (b - 8192) // 128, {"dma": b - 8192, "memory": b - 8192}),
                     KernelCost("unpack", 64, {"vector": 4096}),
                     hw.roofline("expert_gemm", sig, 524288),
                     KernelCost("store", 64, {"dma": 8192, "memory": 8192}),
                 )
             )
-    return hw, replace(
-        plan, phases=rows[0], other_groups=tuple(rows[1:]), details=plan.details | {"backend": kind}
-    )
+    return hw, replace(plan, phases=rows[0], other_groups=tuple(rows[1:]), details=details)
 
 
 def ep(kind="native", *, hot=(2, 6), tables=None, discover=True):
@@ -75,7 +93,7 @@ def ep(kind="native", *, hot=(2, 6), tables=None, discover=True):
     hw, _ = provider(task("sample", [(0, 64)]), kind)
     device = (
         NPU(cube=4096, vector=256, memory=256)
-        if kind == "npu"
+        if kind.startswith("npu")
         else GPU(compute=100000, memory=int(hw.shared["memory"]))
     )
     machine = NodeSpec(devices=(device,) * 2, local=400, tx=50, rx=50, host=4)
@@ -172,7 +190,10 @@ if __name__ == "__main__":
                 probes=list(probes()) if optional else [],
                 ep=[
                     measure(k)
-                    for k in (["native", "python", "npu"] + (["tilesight"] if optional else []))
+                    for k in (
+                        ["native", "python", "npu", "gpu_w4", "npu_w4"]
+                        + (["tilesight"] if optional else [])
+                    )
                 ],
             ),
             indent=2,
