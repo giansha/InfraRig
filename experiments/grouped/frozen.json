@@ -1,0 +1,406 @@
+{
+  "sha256": "e5581a2a9e594f3555cd125671251593c6db99dc0d1e495a71ff1a4c3069e2ef",
+  "data": {
+    "device": "NVIDIA GeForce RTX 4070 Laptop GPU|8 9 36 128 1980000 8001000 33554432 38 1280 24 38 1536 12 38 2048 6",
+    "loads": {
+      "even": [
+        79,
+        77,
+        73,
+        71
+      ],
+      "skew": [
+        263,
+        19,
+        11,
+        7
+      ]
+    },
+    "scenarios": {
+      "central": [
+        "1.98",
+        32,
+        1000
+      ],
+      "fast": [
+        "2.4",
+        64,
+        500
+      ],
+      "slow": [
+        "1.2",
+        16,
+        3000
+      ]
+    },
+    "evidence": "V2 target-zero-calibration",
+    "versions": "CUDA 12.4.99, driver 621.40, MSVC 14.42, sm89 -O3 C++17, Python 3.12.4",
+    "sources": {
+      "benchmark.cu": "b86cce396df3f64a3eff53039f3f15e8ce91ea4102dc3a09aa03e3371dfff2fd",
+      "forecast.py": "1112372afcf8ccc41825c9754719ec51fb5b3501a911041f5cbaf822559a9c22",
+      "reveal.py": "30312e899b3197d50891f5b87c15e75c0aa9be019d326dac49b6f4f839d8e284",
+      "PROTOCOL.md": "5c975a351a81ad5c0af9c68fcd5a76e7aa80b82628f0566fe2623c741d5a77b9",
+      "HOLDOUT.md": "adc111cd69d1067413ac4ae9a2333901781018fd05c099ca11ae38b005fb40c1"
+    },
+    "forecasts": {
+      "even": {
+        "central": {
+          "4": {
+            "sha256": "1ae5a709a5dad0dd5c7b77c55eb521b8b1be160c9b4ce186bb3ef517e396db2f",
+            "ns": 6569.4725028058365,
+            "baseline_ns": 3154.8821548821547,
+            "solve_s": 0.17352189996745437,
+            "deliveries": 1234,
+            "spans": 617,
+            "peak_groups": 616,
+            "issue_flops": 20185088,
+            "useful_flops": 19660800,
+            "l2_bytes": 12703744,
+            "bounds_ns": {
+              "fma": 1106.1728395061727,
+              "l2": 5569.4725028058365,
+              "shared": 3871.604938271605,
+              "dependency": 775.7575757575758
+            },
+            "largest_bound": "l2"
+          },
+          "8": {
+            "sha256": "508c3fefa035e872bc755b674cbb247153490b8b1da39578593de88dc6c2945e",
+            "ns": 4490.909090909091,
+            "baseline_ns": 3154.8821548821547,
+            "solve_s": 0.0958536000107415,
+            "deliveries": 626,
+            "spans": 313,
+            "peak_groups": 312,
+            "issue_flops": 20447232,
+            "useful_flops": 19660800,
+            "l2_bytes": 7723008,
+            "bounds_ns": {
+              "fma": 1120.5387205387206,
+              "l2": 3385.8585858585857,
+              "shared": 3361.6161616161617,
+              "dependency": 775.7575757575758
+            },
+            "largest_bound": "l2"
+          },
+          "16": {
+            "sha256": "c5e682e2677d82357b6f9f2ff73f8df59950d0a910eaead5ca350099c9802f72",
+            "ns": 4555.555555555556,
+            "baseline_ns": 3154.8821548821547,
+            "solve_s": 0.048521700024139136,
+            "deliveries": 322,
+            "spans": 161,
+            "peak_groups": 160,
+            "issue_flops": 20971520,
+            "useful_flops": 19660800,
+            "l2_bytes": 5232640,
+            "bounds_ns": {
+              "fma": 1149.270482603816,
+              "l2": 2294.0516273849607,
+              "shared": 3160.4938271604938,
+              "dependency": 775.7575757575758
+            },
+            "largest_bound": "shared"
+          }
+        },
+        "fast": {
+          "4": {
+            "sha256": "bc3b3436c1409aad74147c437846b4f6064973ea8349609108249f25238fd3a5",
+            "ns": 3860.0,
+            "baseline_ns": 2277.777777777778,
+            "solve_s": 0.1688282000250183,
+            "deliveries": 1234,
+            "spans": 617,
+            "peak_groups": 616,
+            "issue_flops": 20185088,
+            "useful_flops": 19660800,
+            "l2_bytes": 12703744,
+            "bounds_ns": {
+              "fma": 912.5925925925926,
+              "l2": 2297.4074074074074,
+              "shared": 3194.074074074074,
+              "dependency": 640.0
+            },
+            "largest_bound": "shared"
+          },
+          "8": {
+            "sha256": "6de327aee48a0118fd6b3a15f446d1684a2179a3d0de6dfbe36b8b506e58736c",
+            "ns": 3380.0,
+            "baseline_ns": 2277.777777777778,
+            "solve_s": 0.0896775999572128,
+            "deliveries": 626,
+            "spans": 313,
+            "peak_groups": 312,
+            "issue_flops": 20447232,
+            "useful_flops": 19660800,
+            "l2_bytes": 7723008,
+            "bounds_ns": {
+              "fma": 924.4444444444445,
+              "l2": 1396.6666666666667,
+              "shared": 2773.3333333333335,
+              "dependency": 640.0
+            },
+            "largest_bound": "shared"
+          },
+          "16": {
+            "sha256": "79055d0c8fc095a98541abdb2dfddd64ac8325e204d2b948fae9a062b613c7bd",
+            "ns": 3433.3333333333335,
+            "baseline_ns": 2277.777777777778,
+            "solve_s": 0.050707200018223375,
+            "deliveries": 322,
+            "spans": 161,
+            "peak_groups": 160,
+            "issue_flops": 20971520,
+            "useful_flops": 19660800,
+            "l2_bytes": 5232640,
+            "bounds_ns": {
+              "fma": 948.1481481481482,
+              "l2": 946.2962962962963,
+              "shared": 2607.4074074074074,
+              "dependency": 640.0
+            },
+            "largest_bound": "shared"
+          }
+        },
+        "slow": {
+          "4": {
+            "sha256": "5f70b869509df6982506619aad3007c4d267f563f287332b3280a7b6697247a8",
+            "ns": 21379.25925925926,
+            "baseline_ns": 6555.555555555556,
+            "solve_s": 0.16926469997270033,
+            "deliveries": 1234,
+            "spans": 617,
+            "peak_groups": 616,
+            "issue_flops": 20185088,
+            "useful_flops": 19660800,
+            "l2_bytes": 12703744,
+            "bounds_ns": {
+              "fma": 1825.1851851851852,
+              "l2": 18379.25925925926,
+              "shared": 6388.148148148148,
+              "dependency": 1280.0
+            },
+            "largest_bound": "l2"
+          },
+          "8": {
+            "sha256": "f7587e1edf0343d07cef03e8d7c3f7abab997594337b08923c9b5b3c19180c2c",
+            "ns": 14173.333333333334,
+            "baseline_ns": 6555.555555555556,
+            "solve_s": 0.08330140000907704,
+            "deliveries": 626,
+            "spans": 313,
+            "peak_groups": 312,
+            "issue_flops": 20447232,
+            "useful_flops": 19660800,
+            "l2_bytes": 7723008,
+            "bounds_ns": {
+              "fma": 1848.888888888889,
+              "l2": 11173.333333333334,
+              "shared": 5546.666666666667,
+              "dependency": 1280.0
+            },
+            "largest_bound": "l2"
+          },
+          "16": {
+            "sha256": "ced46adf1f3e38546622b72dd7faf48341002ac672f1db9e0ec63ba490efbe3c",
+            "ns": 10570.37037037037,
+            "baseline_ns": 6555.555555555556,
+            "solve_s": 0.04420359997311607,
+            "deliveries": 322,
+            "spans": 161,
+            "peak_groups": 160,
+            "issue_flops": 20971520,
+            "useful_flops": 19660800,
+            "l2_bytes": 5232640,
+            "bounds_ns": {
+              "fma": 1896.2962962962963,
+              "l2": 7570.37037037037,
+              "shared": 5214.814814814815,
+              "dependency": 1280.0
+            },
+            "largest_bound": "l2"
+          }
+        }
+      },
+      "skew": {
+        "central": {
+          "4": {
+            "sha256": "0ce89136ae219d035d4d7b7eeb0e7d99c60b91e378fcbcf320236f17b3137358",
+            "ns": 6512.008978675645,
+            "baseline_ns": 3154.8821548821547,
+            "solve_s": 0.16543009999440983,
+            "deliveries": 1218,
+            "spans": 609,
+            "peak_groups": 608,
+            "issue_flops": 19922944,
+            "useful_flops": 19660800,
+            "l2_bytes": 12572672,
+            "bounds_ns": {
+              "fma": 1091.8069584736252,
+              "l2": 5512.008978675645,
+              "shared": 3821.324354657688,
+              "dependency": 775.7575757575758
+            },
+            "largest_bound": "l2"
+          },
+          "8": {
+            "sha256": "6919954409cf3f27857df26db48f99322506b52765d218eea88555d7703e0542",
+            "ns": 4490.909090909091,
+            "baseline_ns": 3154.8821548821547,
+            "solve_s": 0.09094899997580796,
+            "deliveries": 626,
+            "spans": 313,
+            "peak_groups": 312,
+            "issue_flops": 20447232,
+            "useful_flops": 19660800,
+            "l2_bytes": 7723008,
+            "bounds_ns": {
+              "fma": 1120.5387205387206,
+              "l2": 3385.8585858585857,
+              "shared": 3361.6161616161617,
+              "dependency": 775.7575757575758
+            },
+            "largest_bound": "l2"
+          },
+          "16": {
+            "sha256": "d5d1ba886771d787fb7651134a683f8d3aa9893fa58d22d84e0920a4dd2f5581",
+            "ns": 4555.555555555556,
+            "baseline_ns": 3154.8821548821547,
+            "solve_s": 0.05099250003695488,
+            "deliveries": 338,
+            "spans": 169,
+            "peak_groups": 168,
+            "issue_flops": 22020096,
+            "useful_flops": 19660800,
+            "l2_bytes": 5363712,
+            "bounds_ns": {
+              "fma": 1206.7340067340067,
+              "l2": 2351.5151515151515,
+              "shared": 3318.5185185185187,
+              "dependency": 775.7575757575758
+            },
+            "largest_bound": "shared"
+          }
+        },
+        "fast": {
+          "4": {
+            "sha256": "af83b14dcef1dde0693d914a04e9246f467363dedfaf5949ec2030b344c0fa8d",
+            "ns": 3673.3333333333335,
+            "baseline_ns": 2277.777777777778,
+            "solve_s": 0.17726430000038818,
+            "deliveries": 1218,
+            "spans": 609,
+            "peak_groups": 608,
+            "issue_flops": 19922944,
+            "useful_flops": 19660800,
+            "l2_bytes": 12572672,
+            "bounds_ns": {
+              "fma": 900.7407407407408,
+              "l2": 2273.703703703704,
+              "shared": 3152.5925925925926,
+              "dependency": 640.0
+            },
+            "largest_bound": "shared"
+          },
+          "8": {
+            "sha256": "585b38cc4f444f84d22c58fa58ff91204d146d25eb3e74941edac62faf3459c0",
+            "ns": 3380.0,
+            "baseline_ns": 2277.777777777778,
+            "solve_s": 0.09312530001625419,
+            "deliveries": 626,
+            "spans": 313,
+            "peak_groups": 312,
+            "issue_flops": 20447232,
+            "useful_flops": 19660800,
+            "l2_bytes": 7723008,
+            "bounds_ns": {
+              "fma": 924.4444444444445,
+              "l2": 1396.6666666666667,
+              "shared": 2773.3333333333335,
+              "dependency": 640.0
+            },
+            "largest_bound": "shared"
+          },
+          "16": {
+            "sha256": "40017440589890480b6c34b19c8fb8337b63473908a155484fae7565c807a6ac",
+            "ns": 3433.3333333333335,
+            "baseline_ns": 2277.777777777778,
+            "solve_s": 0.04969200002960861,
+            "deliveries": 338,
+            "spans": 169,
+            "peak_groups": 168,
+            "issue_flops": 22020096,
+            "useful_flops": 19660800,
+            "l2_bytes": 5363712,
+            "bounds_ns": {
+              "fma": 995.5555555555555,
+              "l2": 970.0,
+              "shared": 2737.777777777778,
+              "dependency": 640.0
+            },
+            "largest_bound": "shared"
+          }
+        },
+        "slow": {
+          "4": {
+            "sha256": "890ee75782baafee9d5ec188d5badb14a070ed5413c7088da5f6d046d4a5ae3a",
+            "ns": 21189.62962962963,
+            "baseline_ns": 6555.555555555556,
+            "solve_s": 0.1589189000078477,
+            "deliveries": 1218,
+            "spans": 609,
+            "peak_groups": 608,
+            "issue_flops": 19922944,
+            "useful_flops": 19660800,
+            "l2_bytes": 12572672,
+            "bounds_ns": {
+              "fma": 1801.4814814814815,
+              "l2": 18189.62962962963,
+              "shared": 6305.185185185185,
+              "dependency": 1280.0
+            },
+            "largest_bound": "l2"
+          },
+          "8": {
+            "sha256": "7ecf6f34fe9f1bde7daa4caae3e6cc0efda1a1272fc195a2df72f0d36b1f9536",
+            "ns": 14173.333333333334,
+            "baseline_ns": 6555.555555555556,
+            "solve_s": 0.07872769999084994,
+            "deliveries": 626,
+            "spans": 313,
+            "peak_groups": 312,
+            "issue_flops": 20447232,
+            "useful_flops": 19660800,
+            "l2_bytes": 7723008,
+            "bounds_ns": {
+              "fma": 1848.888888888889,
+              "l2": 11173.333333333334,
+              "shared": 5546.666666666667,
+              "dependency": 1280.0
+            },
+            "largest_bound": "l2"
+          },
+          "16": {
+            "sha256": "d0e2e2e5df3a94d3fcb2aab95785d8a3a6ca4f29fffed94107b62b7c27d19df1",
+            "ns": 10760.0,
+            "baseline_ns": 6555.555555555556,
+            "solve_s": 0.04514439997728914,
+            "deliveries": 338,
+            "spans": 169,
+            "peak_groups": 168,
+            "issue_flops": 22020096,
+            "useful_flops": 19660800,
+            "l2_bytes": 5363712,
+            "bounds_ns": {
+              "fma": 1991.111111111111,
+              "l2": 7760.0,
+              "shared": 5475.555555555556,
+              "dependency": 1280.0
+            },
+            "largest_bound": "l2"
+          }
+        }
+      }
+    }
+  }
+}
