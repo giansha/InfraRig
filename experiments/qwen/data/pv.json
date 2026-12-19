@@ -1,0 +1,93 @@
+{
+  "commit": "8f304aa56a51ce6bedacc4461ce5a2f2082794c3",
+  "sha256": {
+    "kernel-probe-v2.log": "c3806154fb6280a174cc41715251db8babf692ccfa1754f5caf8df64cb846a2b",
+    "serving-compare.log": "9429710ddd5d5d08e8eae197a396269229aca6fd770bcb0bdc94be31cfb84fb4",
+    "kernel-probe.py": "f187aaf381c65a00e1124d02750edaac11c3cc8808784e07f581d27219c5b6b3",
+    "candidate.bundle": "7b9a335dd03cfba4608a6e62723916ebba72725ee2635507796ebce18868e004",
+    "model_v3.py": "4f6ff5b74395442e909f1349f022e58fce686c35cd208deb45781c703f7309f7",
+    "qwen4_config.json": "ac29bb0b008decf6359044f4eae5bd9ec2bd0b40cbc504b524024aa8b710f534"
+  },
+  "micro": [
+    {
+      "context": 16384,
+      "pv": "fp16",
+      "ms": 0.3298,
+      "relative_l2": 0.0,
+      "scratch_mib": 12.003
+    },
+    {
+      "context": 16384,
+      "pv": "fp4",
+      "ms": 3.0606,
+      "relative_l2": 0.011,
+      "scratch_mib": 12.003
+    },
+    {
+      "context": 131072,
+      "pv": "fp16",
+      "ms": 0.3574,
+      "relative_l2": 0.0,
+      "scratch_mib": 40.003
+    },
+    {
+      "context": 131072,
+      "pv": "fp4",
+      "ms": 3.1263,
+      "relative_l2": 0.011105,
+      "scratch_mib": 64.003
+    },
+    {
+      "context": 524288,
+      "pv": "fp16",
+      "ms": 0.5794,
+      "relative_l2": 0.0,
+      "scratch_mib": 136.003
+    },
+    {
+      "context": 524288,
+      "pv": "fp4",
+      "ms": 3.3379,
+      "relative_l2": 0.011105,
+      "scratch_mib": 160.003
+    }
+  ],
+  "service": [
+    {
+      "test": "exact_v-216K",
+      "needle_hits": 3,
+      "prompt_tokens": 216327,
+      "ttft_s": 11.924
+    },
+    {
+      "test": "exact_v-near512K",
+      "needle_hits": 3,
+      "prompt_tokens": 509359,
+      "ttft_s": 29.165
+    },
+    {
+      "test": "fp4_pv-216K",
+      "needle_hits": 3,
+      "prompt_tokens": 216327,
+      "ttft_s": 13.024
+    },
+    {
+      "test": "fp4_pv-near512K",
+      "needle_hits": 3,
+      "prompt_tokens": 509359,
+      "ttft_s": 32.608
+    }
+  ],
+  "background": {
+    "216327": {
+      "model": "1720d39620e1639a4ec54efda969bff4610f7e95ee0596cd8e7f120aa175aa8e",
+      "ttft_without_gqa_ms": 12904.649800084278,
+      "original_ms": 13594.328716562752
+    },
+    "509359": {
+      "model": "bdcd92b60efc88ac6f8294401fd30b6bcc354bf42964ca4fefa32e0bf8441991",
+      "ttft_without_gqa_ms": 31170.197302855086,
+      "original_ms": 32798.54183440029
+    }
+  }
+}
