@@ -336,8 +336,8 @@ For feasible candidates $X$ at equal quality and resource constraints, recommend
 
 **T5 retrospective ablation.** Pin the implementation and inspect source for actual fusion boundaries across shared QK, softmax and both PV paths. Compare B0 fixed efficiency, B1 precision and tiles/waves, B2 adding repacking, scales, dynamic quantization and multi-component MMA, then B3 adding pipeline dependencies and residency. These labels are local to this comparison. Score microbenchmarks and serving TTFT separately for direction, magnitude, bottleneck, quality constraints and solver cost. Sweep reuse, precision and space assumptions to report reversals or unresolved terms. Neither count internal operations as launches nor multiply microbenchmark deltas by layer count to infer TTFT.
 
-## 9. Further review
+## 9. Review after the reference implementation
 
-1. Check T0–T2 identity, units and solo accounting before T3 composition. Keep single-kernel claims separate from system accuracy. Follow with T4–T6 routing, mixed precision and generalization.
+1. T0–T4 check contracts, composition and backend behavior. T5 revisits known results. The first V2 T6 reveal followed the [frozen protocol](../../experiments/grouped/PROTOCOL.md). The [next phase](ROADMAP.md#sufficiency) compares closed forms and event expansion within existing contracts and separately tests system sensitivity to operator errors.
 2. Validate per-domain sharding on T3 and measure runtime, events, memory and cohort count. Consider a kernel Split only when costs exceed a predeclared budget and safe compression is insufficient. Any proposal must address settlement, domain rebinding, leases, dependencies, cancellation and unique terminals. Proportional replication alone cannot resolve T3i.
-3. Open decisions include heterogeneous group serialization, indirect access adaptation, lossless low-precision snapshots, dynamic cache budgets and specific unseen T6 points and thresholds. Keep unknowns visible.
+3. Grouped plan v2 serializes distinct group costs under common placement and space requirements. Heterogeneous footprints, indirect access, lossless low-precision snapshots and dynamic cache budgets retain limitations. Apply the [model review](MODEL_LIBRARY.md#sufficiency) to identify decision-relevant gaps. Freeze any new holdout separately and preserve the first result.

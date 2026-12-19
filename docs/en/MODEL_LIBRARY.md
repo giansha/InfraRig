@@ -123,6 +123,19 @@ Start screening with an ideal Roofline bound. Possible refinements include archi
 
 Refine where unknowns could change feasibility, ranking or decision regret. Preserve comparable port semantics, offered traffic and shared resource identities. Explain changes in physical work and avoid billing a cost at both parent and child. Keep the coarse model to compare forecast improvements against simulation time per design.
 
+<a id="sufficiency"></a>
+
+### Reviewing simplification and refinement
+
+Keep the simplest comparable baseline in the user's workspace. These checks guide the [next comparisons](ROADMAP.md#sufficiency) using existing ports and plans.
+
+| Question | Comparison and action |
+|---|---|
+| Can the model distinguish implementations? | Fix logical input. Compare issued work, conversion, memory transactions, dependencies and outstanding work. Identify distinctions lost at the cost model input. A common efficiency multiplier cannot recover a missing ranking |
+| Can the subsystem be solved in isolation? | For a subgraph without external feedback, compare a closed form with expanded events. Check downstream completion, occupancy, release and visibility. Preserve relevant events when backfill, changing contention or independent releases affect successors. Use [T3i/k/m](ARCHITECTURE_V02A.md#acceptance) as counterexamples |
+| Does a local change reach the service? | Check invocation shapes and counts, common background cost, overlap and critical paths. Fix external requests while allowing queue feedback to change batches. Evaluate per-request metrics and feasibility. Multiplying a microbenchmark gap by layer count alone cannot establish service gains |
+| Does the added detail pay off? | Compare direction, gain magnitude, reversals, recommendation coverage and regret. Record extra parameter sources, build and solve time. Keep a simpler model when adequate. Where evidence falls short, document scope, failure cases and a discriminating measurement |
+
 <a id="prediction-evidence"></a>
 
 ### Prediction Evidence and Validation Scope

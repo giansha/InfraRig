@@ -152,6 +152,12 @@ flowchart TD
     C --> M
 ~~~
 
+### How much detail does a decision need?
+
+Define candidates, traffic, quality constraints, tolerable regret and compute budget. Among the models compared, seek the least expensive one that supports the choice within its validated scope. Subtracting host wait may suffice to estimate the benefit of removing it. Choosing a prefetch time also requires knowing which computation can overlap a transfer.
+
+**Can the model distinguish the alternatives?** If an implementation changes dependencies but exposes identical FLOP and byte counts to the model, greater solver precision still yields the same prediction. **Can the difference affect the decision?** Invocation counts, critical paths, concurrency and queues can hide or amplify a local change. Select operator detail and scheduling detail independently. Compare direction, feasibility, regret and cost before and after simplification and record a condition that breaks it. See [model review](MODEL_LIBRARY.md#sufficiency) and [research tasks](ROADMAP.md#sufficiency).
+
 ### Choosing Fidelity Before Measuring the Target
 
 Start where designs differ in execution and uncertainty can change feasibility or ranking. Use the same scenarios for shared hardware parameters and external arrivals. Let batching, queues and contention evolve separately in each design. Keep a region coarse when its error largely cancels across designs and leaves constraints intact. Report the conditions that reverse a choice and the quantities still unknown.

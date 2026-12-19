@@ -52,3 +52,51 @@ MAPE was 73.53% versus 83.91% for fixed efficiency. The sensitivity envelope cov
 Central build and solve cost was 49–174 ms per point with 322–1234 deliveries and 160–616 peak groups. The largest predicted resource floors were L2 for M=4/8 and shared memory for M=16. No counters confirmed the bottleneck. Processes ran separately per load. A new holdout should interleave loads, monitor clocks and distinguish graph gaps, shared memory broadcasts and issue costs. No blind service or cross-machine result is available.
 
 The [post-reveal T6 diagnosis](T6_DIAGNOSIS.md) adds matched traces, interleaved controls and 5090 D counters. The original holdout score remains frozen.
+
+<a id="review"></a>
+
+## Retrospective · Which details changed the decision?
+
+These checks use known data and leave the original scores intact. They provide controls for the [next phase](ROADMAP.md#sufficiency).
+
+- **Strata latency and overlap need different detail.** Removing all fault-associated waits from the [39-token v1 window](../../experiments/strata/data/observations.json) gives 66.4746 − (189.995 + 229.133) / 39 ≈ 55.7277 ms, matching the [fixed-residual scenario](../../experiments/strata/study.py). Run `python -m experiments.strata.refine`. From fork_join to submit_burst, v2 overlap error falls from 100% to 1.67% while forward error goes from 1.56% to 1.85%.
+- **T5 direction and magnitude differ.** Across the [108 B3 scenarios](../../experiments/qwen/pv_study.py) at context 524288, B1/B2/B3 predict slower FP4 in 0/96/108 cases respectively. Remaining B2 cases show at most a 0.72% speedup. Scenarios carry no probability weights. At 509359 the [simulated background](../../experiments/qwen/data/pv.json) without GQA already takes 31.170 s against 29.165 s measured for all of Exact-V. Repricing GQA alone cannot close that gap under serial addition.
+- **Separate T6 inputs from solver detail.** One launch, one wave, no external contention. Under the [frozen assumptions](../../experiments/grouped/forecast.py), take the maximum of aggregate L2 cycles, compute and shared memory cycles on the busiest SM, and dependency cycles. Convert to time and add dispatch. All 18 times across two loads, three tile sizes and three scenarios match the DES forecasts within 0.000001 ns. This checks these outputs only. Dynamic backfill, per-domain release and accuracy against hardware require separate evidence.
+- **Identical cost inputs can hide an implementation change.** On the [5090 D warm even load](T6_DIAGNOSIS.md), M=16 was fastest originally and M=4 after prefetch. Forcing the same positive prediction on the two M=4 observations, 4.064 and 11.448 μs, implies a minimum worst relative error of $(11.448-4.064)/(11.448+4.064)≈47.6\%$ for this pair.
+
+<a id="recheck"></a>
+
+### Recheck from the repository root
+
+The first line gives the number of T6 forecasts and maximum absolute difference in ns. Subsequent lines give the T5 level, scenario count, count of FP4 slowdowns and minimum relative latency change.
+
+```python
+from itertools import product
+from math import ceil
+import json
+from experiments.grouped.forecast import ROOT
+from experiments.qwen.pv import Scenario, predict
+
+data = json.loads((ROOT / "frozen.json").read_text())["data"]
+errors = []
+for load, rows in data["loads"].items():
+    for name, (ghz, l2, launch) in data["scenarios"].items():
+        for m in (4, 8, 16):
+            groups = 8 * sum(ceil(r / m) for r in rows)
+            memory = 4 * (sum(rows) * 8 * (256 + 16) + groups * 256 * 16)
+            scratch = 4 * 256 * (m + 16 + (m // 2) * 18)
+            local = ceil(groups / 36) * max(2 * m * 16 * 256 / 256, scratch / 128)
+            ns = launch + max(memory / (36 * l2), local, 1536) / float(ghz)
+            errors.append(abs(ns - data["forecasts"][load][name][str(m)]["ns"]))
+print(len(errors), max(errors))
+
+for level in (1, 2, 3):
+    ratios = []
+    grid = product((0, 0.5, 1), (1, 2), (600000, 1187500, 1700000), (1, 2),
+                   (13000, 26000, 52000))
+    for miss, union, peak, cap, vec in grid:
+        a = Scenario(miss=miss, union=union, fp4=peak, resident=cap, vector=vec)
+        x, y = [predict(2048, 524288, mode, level, a)["ns"] for mode in ("fp16", "fp4")]
+        ratios.append(y / x - 1)
+    print(level, len(ratios), sum(r > 0 for r in ratios), min(ratios))
+```

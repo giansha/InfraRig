@@ -65,7 +65,7 @@ The pinned [GenericOracle](https://github.com/tile-ai/TileSight/blob/75428c41b7a
 
 A second synthetic probe gives two independent actors explicit load and compute latencies of 40 ns and 60 ns over 16 iterations. It constrains buffer lifetime to one or two slots. TileSight reports 1600 ns and 810 ns respectively, with the same 16 load and 16 compute operations. This confirms that its private IR can express an explicitly described overlap and capacity constraint. The two-actor timing model is a hypothetical example, not a reconstruction of the measured single-CTA implementation.
 
-The next model should retain K-tile data dependencies, outstanding depth, barrier overlap and service demand as explicit inputs to a backend. Preserve the present baseline and validate predictions on a fresh holdout before claiming general accuracy.
+K-tile dependencies, outstanding depth, barrier overlap and shared transactions are candidate explanations. The [next phase](ROADMAP.md#sufficiency) compares simple analytical baselines, bounded outstanding work and explicit stages for their ability to distinguish implementations and improve system choices. Preserve the native baseline and score on fresh holdouts. Current repeats support diagnosis only.
 
 ## Reproduction
 

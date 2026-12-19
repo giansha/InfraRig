@@ -37,6 +37,8 @@
 
 **InfraRig** is a general-purpose discrete-event simulation (DES) and performance tuning workbench built for inference infrastructure engineers and AI agents. Before committing expensive multi-GPU or multi-node clusters to exhaustive benchmarking, compose hardware specs, model architectures, schedulers, and interconnect topologies in standard Python to analyze resource contention, cache lifecycles, traffic bursts, link degradation, and multi-granularity bottlenecks.
 
+**Current status · 0.2.0.dev6** supports grouped execution plans and standalone replay. The [first holdout](docs/en/T4_T6_RESULTS.md) did not establish reliable selection accuracy. The [next phase](docs/en/ROADMAP.md#sufficiency) compares achievable operator accuracy with the error that system decisions tolerate.
+
 <a id="why-infrarig"></a>
 ## 🎯 Why InfraRig?
 
@@ -210,7 +212,7 @@ InfraRig/
 | [Core Contract](docs/en/ARCHITECTURE_V01.md) | 5-phase microstep scheduling, leases & in-place overwrite semantics, Schema v1 JSON spec, C1–C9 counterexamples |
 | [Simulation Principles](docs/en/INFERENCE_SIMULATION_PRINCIPLES.md) | Research principles, confidence & stopping criteria, cross-architecture transfer & 24 references |
 | [Development Guide](docs/en/DEVELOPMENT.md) | Directory ownership, dependency boundaries, adding offline system studies, verification & packaging commands |
-| [Roadmap](docs/en/ROADMAP.md) | Current v0.1 baseline, research & release milestones, and L1/L2/L3 visualization workbench roadmap |
+| [Roadmap](docs/en/ROADMAP.md) | Current capabilities, model sufficiency, independent validation and planned releases |
 | [Contributing](docs/en/CONTRIBUTING.md) · [Code of Conduct](docs/en/CODE_OF_CONDUCT.md) | Verification scope matrix, separating measured vs predicted results, Git & collaboration norms |
 
 ## 🧪 Testing & Development Verification

@@ -35,7 +35,9 @@
 
 ---
 
-**InfraRig** 是面向一线推理基础设施工程师与 AI Agent 的通用离散事件仿真（DES）与调优研究平台。在真正占用多卡或跨节点集群压测之前，只需用常规 Python 组合硬件规格、模型结构、调度器与通信链路，即可精确推演资源争用、缓存生命周期、负载突增、链路降级与多粒度瓶颈归因。
+**InfraRig** 面向推理基础设施工程师与 AI Agent。用 Python 组合硬件、模型、调度与通信，在给定假设下推演争用、缓存生命周期、流量突增和链路降级，并与实机轨迹对照。
+
+**当前进展 · 0.2.0.dev6** 已支持分组执行计划和独立重放。[首轮盲测](docs/zh/T4_T6_RESULTS.md)尚未达到可靠选型精度。[下一阶段](docs/zh/ROADMAP.md#sufficiency)将并行比较算子模型的预测能力与系统决策对误差的容忍范围。
 
 <a id="why-infrarig"></a>
 ## 🎯 为什么选择 InfraRig？
@@ -210,7 +212,7 @@ InfraRig/
 | [核心契约](docs/zh/ARCHITECTURE_V01.md) | 五阶段微步调度、租约与原地覆写规则、Schema v1 JSON 规范、C1–C9 最小反例 |
 | [项目原理](docs/zh/INFERENCE_SIMULATION_PRINCIPLES.md) | 通用推理仿真理论框架、置信度与停止判据、跨架构迁移原理及参考文献 |
 | [工程组织](docs/zh/DEVELOPMENT.md) | 目录职责、依赖方向约束、新增离线研究规范与验证/构建命令 |
-| [路线图](docs/zh/ROADMAP.md) | 当前能力基线、版本演进规划与 L1/L2/L3 可视化工作台路线 |
+| [路线图](docs/zh/ROADMAP.md) | 当前能力、模型充分性研究、独立验证与后续版本规划 |
 | [贡献指南](docs/zh/CONTRIBUTING.md) · [行为准则](docs/zh/CODE_OF_CONDUCT.md) | 验证标准、实测与预测区分要求、Git 提交流程与协作规范 |
 
 ## 🧪 测试与开发验证
