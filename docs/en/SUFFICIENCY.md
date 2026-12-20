@@ -1,8 +1,8 @@
 [中文](../zh/SUFFICIENCY.md)
 
-# Model sufficiency · First comparisons
+# Model sufficiency · First comparisons and joint selection
 
-The first two [studies](ROADMAP.md#sufficiency) use known timings and simulated perturbations. Study three has no frozen candidates yet. The original T6 score stands.
+The first two [studies](ROADMAP.md#sufficiency) distinguish retrospective scores, simulated thresholds and device observations. Study three has no frozen candidates, thresholds or forecasts yet. The original [T6 reveal](T4_T6_RESULTS.md) retains its six-point MAPE of 73.53%.
 
 ## 1. Distinguishing implementations
 
@@ -19,7 +19,28 @@ Both zeroes cover the original implementation only. The two detailed models abst
 
 Diagnostic assumptions include 1 μs dispatch, 36 SMs at 1.98 GHz or 170 at 2.4 GHz, with otherwise common rates. Original loads serialize by assumption. Staging and prefetch allow four outstanding loads at 256 cycles per round. Sweep latency over 64/128/256/512 cycles and width over 1/2/4/8. The reported CPU timing covers formula evaluation only.
 
-On the even 5090 D prefetch case, M=4 wins in the measurements and never wins in the sweep. Local service floors for increasing M are 1792/1536/1408 cycles. L2 cycles also decline. Per-thread loads decrease from five to three to two, so the dependency chain cannot increase with M at common width and latency. Their maximum can never uniquely favor M=4. Inspect compiled load groups, eligible warps and local throughput across M before adding detail.
+On the even 5090 D prefetch case, M=4 wins in measurements and never wins in the sweep. Local service floors for increasing M are 1792/1536/1408 cycles. L2 cycles also decline. Per-thread loads fall from five to three to two. At common width and latency the maximum of these floors and the dependency chain cannot uniquely favor M=4.
+
+[Repeated diagnostics](../zh/PREFILL_CTA_DIAGNOSIS.md) show 616/312/160 CTAs at 2/4/8 warps each, or 1232/1248/1280 warps overall. Unprofiled timings were 4.064/4.224/4.320 μs. Both M=4 and M=8 covered all 170 SMs in replay. Counts of dispatched CTAs cannot establish simultaneous residency. Two NCU metric sets even gave different timing orders.
+
+Test SM coverage, independent work ready across CTAs, then instruction and data service limits separately. Match source, binaries and timing boundaries. Check barrier scope, interleaving opportunities and compiled load groups. Keep observed issue rates, eligible warps and clocks for diagnosis. Use permitted static inputs or explicit scenarios for advance predictions.
+
+<a id="joint"></a>
+
+### Choosing the implementation and tile together
+
+For each device and load, retain all of the nine implementation × M combinations whose forecasts are within 3% of the predicted minimum. Regret compares measured latency with the measured minimum across all nine. The lower end measures what retesting the entire shortlist can recover. The upper end describes the risk of picking any retained option.
+
+| Device and load | Measured winner | Pipeline retained | Pipeline regret range | Worst Dependency shortlist regret |
+|---|---|---:|---:|---:|
+| 4070 Laptop even | Prefetch M16 | 4/9 | 0–4.52% | 4.52% |
+| 4070 Laptop skew | Prefetch M16 | 4/9 | 0–4.52% | 4.52% |
+| 5090 D even | Prefetch M4 | 2/9 | 3.94–6.31% | 32.29% |
+| 5090 D skew | Prefetch M8 | 2/9 | 0–3.20% | 27.31% |
+
+Pipeline slightly increased MAPE but cut both 5090 D shortlists from four to two, dropping costly Staged variants. It kept 12 of 36 options (66.7% reduction) and three of four measured winners. It missed M4 on the even 5090 D case. Actual device time saved remains unknown.
+
+A fixed Prefetch M8 choice identified after reveal also had just 3.94% worst regret. Compare against a preregistered fixed policy and a screening baseline with the same retest budget. To reproduce, pool `predicted_ns` and `observed_ns` across implementations under `study()[case]["models"][level][variant]` before taking minima. The script's `choice` compares M within each implementation.
 
 ## 2. Service decisions under error
 
@@ -40,11 +61,53 @@ At 2048/2 burst clients finish at 2412.19 ms and the simulation drains at 2413.3
 
 The [Strata control](../../experiments/strata/sensitivity.py) uses the calibrated v1 no-fault-wait scenario. Compute finishes last in 62 of 1560 layer windows. Reducing compute or the entire prefetch branch by 20% saves 0.082 or 6.245 ms per token respectively under a serial-layer fork/join assumption.
 
+<a id="host"></a>
+
+### When do the two budgets leave the tie band?
+
+With admission capped at two, let $h$ be extra serial milliseconds before each forward step containing prefill. The last client completion times in `base` and `host0` give the following local relationships while requests, step counts and the critical path stay fixed. Times are in ms.
+
+| Load | 4096 completion | 8192 completion | Fixed term's share of the gap at $h=15$ | 3% tie boundary |
+|---|---:|---:|---:|---:|
+| 4 × 10K | 1954.372 + 12h | 1943.498 + 6h | 90 / 100.874 ≈ 89.2% | 8.15 ms/step |
+| 128K | 6811.803 + 32h | 6780.248 + 16h | 240 / 271.555 ≈ 88.4% | 11.07 ms/step |
+
+Solve $T_{4096}=1.03T_{8192}$, checked at 8/9 and 11/12 ms. Below these thresholds the budgets tie. The earlier operator slowdown experiment instead measures a strict order reversal. Replay each budget separately if exposed host time or overlap differs. Measure the incremental critical path cost of one more prefill step.
+
+The [QSA control](../zh/PREFILL_CTA_DIAGNOSIS.md) used 2048-token chunks. Each of 100 baseline ranges included a 4 B copy and a stream synchronization. The alternative launched a device conversion kernel and removed synchronization in those ranges. Other APIs still showed long waits. Grouping [untraced pairs](../../experiments/qwen/data/qsa_toggle_interleaved.json) by `first` gives these medians of `ttft_delta_s` (candidate minus baseline).
+
+| Order | Candidate faster | Median paired TTFT difference |
+|---|---:|---:|
+| Baseline first | 4/5 | −931.48 ms |
+| Candidate first | 2/5 | +19.26 ms |
+| Overall | 6/10 | −192.95 ms |
+
+Only five pairs per order, different inputs, incomplete clock records and within-path output variation limit inference. The call dependency changed. Order effects, numerical equivalence and stable gains remain unresolved. Neither cumulative synchronization time nor paired medians estimate $h$. Interleave 4096/8192 on matched traffic, checking actual chunks, mixed batches, cache state and speculative acceptance. Separate blocked submission, device progress and downstream waits.
+
 ## 3. Independent evaluation plan
 
-Prioritize V3 with a new implementation, matching mathematical work, correctness and timing boundaries. Rank tiles within implementation and implementations within tile separately. Exclude all 36 known points. Reserve shapes separately for V2 and whole unseen devices or frameworks for V4. Serving requires independent arrivals, batch traces and host submission times. Do not transfer the T6 FP32 error ratio to NVFP4.
+**Reserve holdouts before developing local models.** Study two identifies sensitive calls, shapes, dependencies and error budgets. Study one compares costs for these plans and feeds predictions back into serving replay. Study three evaluates two levels independently. Keep FP32 T6 error ratios out of Qwen4 NVFP4.
 
-Before reveal, commit candidate and source digests, permitted evidence, controls, measurement order, ties, regret tolerance, minimum coverage and budget. Interleave repeated windows and retain clock data, dispersion and anomalies. Score separately by load and device.
+- **Operators.** Prioritize V3 with an unseen implementation such as vectorized loads, double buffering or a new thread mapping. Audit prior exposure and exclude all 36 known points. Match math, correctness and timing boundaries. Score M within implementation, implementation within M and joint screening separately. V2 reserves shapes. V4 reserves entire unseen devices or frameworks. Both studied GPUs are ineligible as unseen hardware.
+- **Serving.** Reserve new Qwen4 chunk and traffic mixtures or Strata prefetch windows and residency combinations. Record arrivals, batches, call distributions, submission, critical paths and per-request outcomes. Score makespan and agreed service objectives separately.
+
+Before reveal, commit candidate and source digests, permitted evidence, controls, forecasts, measurement order, ties, abstentions, quality constraints, thresholds and budgets. Interleave repeated windows and retain clock data, dispersion and anomalies. Score separately by load and device.
+
+<a id="targets"></a>
+
+### Proposed goals pending preregistration
+
+| Task | Starting point for discussion |
+|---|---|
+| Operator timing and gain direction | MAPE ≤20%, direction accuracy ≥80% outside predefined noise and tie bands, with counts of comparable pairs |
+| Unique recommendation | Coverage ≥60%, worst regret among selections ≤10% |
+| Screening | Candidate reduction ≥60%, best retained regret ≤5% |
+| Serving | Regret ≤5% under quality and service constraints |
+| Research cost | Separate modeling, solving and retesting costs. Compare with exhaustive measurement and simple policies |
+
+Evaluate tasks separately. Choose thresholds, aggregation and compute budgets in advance based on noise, risk and sample size. These values remain provisional. The 3% band applies to these diagnostics only.
+
+## Offline replay
 
 ```powershell
 python -m experiments.grouped.sufficiency

@@ -136,6 +136,16 @@ Keep the simplest comparable baseline in the user's workspace. These checks guid
 | Does a local change reach the service? | Check invocation shapes and counts, common background cost, overlap and critical paths. Fix external requests while allowing queue feedback to change batches. Evaluate per-request metrics and feasibility. Multiplying a microbenchmark gap by layer count alone cannot establish service gains |
 | Does the added detail pay off? | Compare direction, gain magnitude, reversals, recommendation coverage and regret. Record extra parameter sources, build and solve time. Keep a simpler model when adequate. Where evidence falls short, document scope, failure cases and a discriminating measurement |
 
+**From local costs to serving.** Record plan shapes, invocation counts, input placement, synchronization scope and waiting actors in the workspace. When replacing a metadata path, check when host submission resumes, what device work overlaps and where waits move. Replay matched arrivals and report both local time changes and service gains. See the [host overhead comparison](SUFFICIENCY.md#host).
+
+### Score screening separately from a unique recommendation
+
+For a feasible set $X$ under matched quality and resource constraints, predicted time $\hat T$ and a declared tolerance $\epsilon$ define the shortlist $S=\{x\in X:\hat T(x)\le(1+\epsilon)\min_X\hat T\}$. A fixed K with a declared tie rule is another option. Define $X$ separately for tile choice, implementation choice and joint search.
+
+- For unique recommendations, count ties as abstentions and report coverage. Regret on abstention is undefined.
+- For a full shortlist retest, report candidate reduction $1-|S|/|X|$, inclusion of a measured winner and best retained regret $\min_S T/\min_X T-1$ for comparable positive measured times $T$. If any retained choice may be used, also report worst regret $\max_S T/\min_X T-1$. State the reference set and unknowns when measurements are incomplete.
+- Compare with a predetermined simple policy and screening under an equal retest budget. Separate construction, solving and retesting costs. Measure device time savings independently of candidate counts. See the [joint comparison](SUFFICIENCY.md#joint).
+
 <a id="prediction-evidence"></a>
 
 ### Prediction Evidence and Validation Scope

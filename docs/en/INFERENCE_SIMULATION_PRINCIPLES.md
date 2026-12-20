@@ -158,6 +158,10 @@ Define candidates, traffic, quality constraints, tolerable regret and compute bu
 
 **Can the model distinguish the alternatives?** If an implementation changes dependencies but exposes identical FLOP and byte counts to the model, greater solver precision still yields the same prediction. **Can the difference affect the decision?** Invocation counts, critical paths, concurrency and queues can hide or amplify a local change. Select operator detail and scheduling detail independently. Compare direction, feasibility, regret and cost before and after simplification and record a condition that breaks it. See [model review](MODEL_LIBRARY.md#sufficiency) and [research tasks](ROADMAP.md#sufficiency).
 
+**Sufficiency depends on what the user will do with the result.** Check absolute error for a deployment latency estimate, coverage and regret for a direct recommendation, and the cost of missed opportunities and actual search savings for a shortlist. Each task needs its own evaluation.
+
+Work backward from the serving objective. Find perturbations that change feasibility or ranking, then select relevant execution plans from the actual call distribution. Replay different local cost models in the same graph, letting queues, batches and overlap respond. When a coarse model meets the objective on independent workloads, retain its scope and spend refinement effort where decisions could still change.
+
 ### Choosing Fidelity Before Measuring the Target
 
 Start where designs differ in execution and uncertainty can change feasibility or ranking. Use the same scenarios for shared hardware parameters and external arrivals. Let batching, queues and contention evolve separately in each design. Keep a region coarse when its error largely cancels across designs and leaves constraints intact. Report the conditions that reverse a choice and the quantities still unknown.
