@@ -1,0 +1,592 @@
+{
+  "binary_sha256": "abe4e848ff855d0b0c31f163748d46e443dfa6099b08f5f8ebaa31dd3e97e98c",
+  "configurations": {
+    "m16_ahead0_grid160": {
+      "duration_ns": {
+        "median": 6784.0,
+        "samples": [
+          6720.0,
+          6816.0,
+          6784.0
+        ]
+      },
+      "eligible_warp": {
+        "median": 0.17,
+        "samples": [
+          0.17,
+          0.17,
+          0.17
+        ]
+      },
+      "instructions": {
+        "median": 1024960.0,
+        "samples": [
+          1024960.0,
+          1024960.0,
+          1024960.0
+        ]
+      },
+      "issue_pct": {
+        "median": 12.38,
+        "samples": [
+          12.38,
+          12.38,
+          12.35
+        ]
+      },
+      "long_scoreboard_pct": {
+        "median": 45.85,
+        "samples": [
+          46.03,
+          45.85,
+          45.82
+        ]
+      },
+      "occupancy_pct": {
+        "median": 16.65,
+        "samples": [
+          16.65,
+          16.65,
+          16.65
+        ]
+      },
+      "shared_load_wavefronts": {
+        "median": 491520.0,
+        "samples": [
+          491520.0,
+          491520.0,
+          491520.0
+        ]
+      }
+    },
+    "m16_ahead0_grid168": {
+      "duration_ns": {
+        "median": 5984.0,
+        "samples": [
+          6016.0,
+          5984.0,
+          5952.0
+        ]
+      },
+      "eligible_warp": {
+        "median": 0.17,
+        "samples": [
+          0.17,
+          0.17,
+          0.17
+        ]
+      },
+      "instructions": {
+        "median": 1075904.0,
+        "samples": [
+          1075904.0,
+          1075904.0,
+          1075904.0
+        ]
+      },
+      "issue_pct": {
+        "median": 12.13,
+        "samples": [
+          12.13,
+          12.13,
+          12.13
+        ]
+      },
+      "long_scoreboard_pct": {
+        "median": 46.58,
+        "samples": [
+          46.58,
+          46.54,
+          46.58
+        ]
+      },
+      "occupancy_pct": {
+        "median": 16.64,
+        "samples": [
+          16.64,
+          16.64,
+          16.64
+        ]
+      },
+      "shared_load_wavefronts": {
+        "median": 516096.0,
+        "samples": [
+          516096.0,
+          516096.0,
+          516096.0
+        ]
+      }
+    },
+    "m16_ahead1_grid160": {
+      "duration_ns": {
+        "median": 4896.0,
+        "samples": [
+          4896.0,
+          4896.0,
+          4896.0
+        ]
+      },
+      "eligible_warp": {
+        "median": 0.22,
+        "samples": [
+          0.22,
+          0.22,
+          0.22
+        ]
+      },
+      "instructions": {
+        "median": 1051840.0,
+        "samples": [
+          1051840.0,
+          1051840.0,
+          1051840.0
+        ]
+      },
+      "issue_pct": {
+        "median": 15.95,
+        "samples": [
+          15.96,
+          15.94,
+          15.95
+        ]
+      },
+      "long_scoreboard_pct": {
+        "median": 31.61,
+        "samples": [
+          31.58,
+          31.7,
+          31.61
+        ]
+      },
+      "occupancy_pct": {
+        "median": 16.63,
+        "samples": [
+          16.63,
+          16.63,
+          16.63
+        ]
+      },
+      "shared_load_wavefronts": {
+        "median": 491520.0,
+        "samples": [
+          491520.0,
+          491520.0,
+          491520.0
+        ]
+      }
+    },
+    "m16_ahead1_grid168": {
+      "duration_ns": {
+        "median": 4928.0,
+        "samples": [
+          4928.0,
+          4928.0,
+          4960.0
+        ]
+      },
+      "eligible_warp": {
+        "median": 0.21,
+        "samples": [
+          0.21,
+          0.21,
+          0.21
+        ]
+      },
+      "instructions": {
+        "median": 1104128.0,
+        "samples": [
+          1104128.0,
+          1104128.0,
+          1104128.0
+        ]
+      },
+      "issue_pct": {
+        "median": 15.92,
+        "samples": [
+          15.91,
+          15.92,
+          15.92
+        ]
+      },
+      "long_scoreboard_pct": {
+        "median": 31.59,
+        "samples": [
+          31.59,
+          31.63,
+          31.59
+        ]
+      },
+      "occupancy_pct": {
+        "median": 16.62,
+        "samples": [
+          16.62,
+          16.62,
+          16.62
+        ]
+      },
+      "shared_load_wavefronts": {
+        "median": 516096.0,
+        "samples": [
+          516096.0,
+          516096.0,
+          516096.0
+        ]
+      }
+    },
+    "m4_ahead0_grid608": {
+      "duration_ns": {
+        "median": 5792.0,
+        "samples": [
+          5760.0,
+          5824.0,
+          5792.0
+        ]
+      },
+      "eligible_warp": {
+        "median": 0.15,
+        "samples": [
+          0.15,
+          0.15,
+          0.15
+        ]
+      },
+      "instructions": {
+        "median": 1090752.0,
+        "samples": [
+          1090752.0,
+          1090752.0,
+          1090752.0
+        ]
+      },
+      "issue_pct": {
+        "median": 13.77,
+        "samples": [
+          13.77,
+          13.76,
+          13.79
+        ]
+      },
+      "long_scoreboard_pct": {
+        "median": 61.01,
+        "samples": [
+          61.01,
+          60.93,
+          61.18
+        ]
+      },
+      "occupancy_pct": {
+        "median": 14.38,
+        "samples": [
+          14.38,
+          14.38,
+          14.37
+        ]
+      },
+      "shared_load_wavefronts": {
+        "median": 466944.0,
+        "samples": [
+          466944.0,
+          466944.0,
+          466944.0
+        ]
+      }
+    },
+    "m4_ahead0_grid616": {
+      "duration_ns": {
+        "median": 6464.0,
+        "samples": [
+          6400.0,
+          6496.0,
+          6464.0
+        ]
+      },
+      "eligible_warp": {
+        "median": 0.16,
+        "samples": [
+          0.16,
+          0.16,
+          0.16
+        ]
+      },
+      "instructions": {
+        "median": 1105024.0,
+        "samples": [
+          1105024.0,
+          1105024.0,
+          1105024.0
+        ]
+      },
+      "issue_pct": {
+        "median": 15.08,
+        "samples": [
+          15.05,
+          15.1,
+          15.08
+        ]
+      },
+      "long_scoreboard_pct": {
+        "median": 58.56,
+        "samples": [
+          58.1,
+          58.56,
+          58.66
+        ]
+      },
+      "occupancy_pct": {
+        "median": 14.7,
+        "samples": [
+          14.71,
+          14.7,
+          14.67
+        ]
+      },
+      "shared_load_wavefronts": {
+        "median": 473088.0,
+        "samples": [
+          473088.0,
+          473088.0,
+          473088.0
+        ]
+      }
+    },
+    "m4_ahead1_grid608": {
+      "duration_ns": {
+        "median": 5024.0,
+        "samples": [
+          5024.0,
+          4992.0,
+          5088.0
+        ]
+      },
+      "eligible_warp": {
+        "median": 0.18,
+        "samples": [
+          0.18,
+          0.18,
+          0.18
+        ]
+      },
+      "instructions": {
+        "median": 1116288.0,
+        "samples": [
+          1116288.0,
+          1116288.0,
+          1116288.0
+        ]
+      },
+      "issue_pct": {
+        "median": 16.53,
+        "samples": [
+          16.53,
+          16.55,
+          16.47
+        ]
+      },
+      "long_scoreboard_pct": {
+        "median": 43.7,
+        "samples": [
+          43.7,
+          43.88,
+          43.63
+        ]
+      },
+      "occupancy_pct": {
+        "median": 14.49,
+        "samples": [
+          14.49,
+          14.48,
+          14.49
+        ]
+      },
+      "shared_load_wavefronts": {
+        "median": 466944.0,
+        "samples": [
+          466944.0,
+          466944.0,
+          466944.0
+        ]
+      }
+    },
+    "m4_ahead1_grid616": {
+      "duration_ns": {
+        "median": 5376.0,
+        "samples": [
+          5376.0,
+          5408.0,
+          4768.0
+        ]
+      },
+      "eligible_warp": {
+        "median": 0.21,
+        "samples": [
+          0.21,
+          0.21,
+          0.2
+        ]
+      },
+      "instructions": {
+        "median": 1130896.0,
+        "samples": [
+          1130896.0,
+          1130896.0,
+          1130896.0
+        ]
+      },
+      "issue_pct": {
+        "median": 18.43,
+        "samples": [
+          18.44,
+          18.43,
+          17.88
+        ]
+      },
+      "long_scoreboard_pct": {
+        "median": 29.56,
+        "samples": [
+          29.14,
+          29.56,
+          35.71
+        ]
+      },
+      "occupancy_pct": {
+        "median": 14.78,
+        "samples": [
+          14.78,
+          14.76,
+          14.83
+        ]
+      },
+      "shared_load_wavefronts": {
+        "median": 473088.0,
+        "samples": [
+          473088.0,
+          473088.0,
+          473088.0
+        ]
+      }
+    },
+    "m8_ahead0_grid312": {
+      "duration_ns": {
+        "median": 6048.0,
+        "samples": [
+          6048.0,
+          6048.0,
+          6048.0
+        ]
+      },
+      "eligible_warp": {
+        "median": 0.15,
+        "samples": [
+          0.15,
+          0.15,
+          0.15
+        ]
+      },
+      "instructions": {
+        "median": 1039424.0,
+        "samples": [
+          1039424.0,
+          1039424.0,
+          1039424.0
+        ]
+      },
+      "issue_pct": {
+        "median": 13.99,
+        "samples": [
+          13.97,
+          13.99,
+          14.03
+        ]
+      },
+      "long_scoreboard_pct": {
+        "median": 55.08,
+        "samples": [
+          55.08,
+          55.05,
+          55.37
+        ]
+      },
+      "occupancy_pct": {
+        "median": 15.22,
+        "samples": [
+          15.22,
+          15.22,
+          15.22
+        ]
+      },
+      "shared_load_wavefronts": {
+        "median": 479232.0,
+        "samples": [
+          479232.0,
+          479232.0,
+          479232.0
+        ]
+      }
+    },
+    "m8_ahead1_grid312": {
+      "duration_ns": {
+        "median": 5408.0,
+        "samples": [
+          5504.0,
+          5408.0,
+          4832.0
+        ]
+      },
+      "eligible_warp": {
+        "median": 0.18,
+        "samples": [
+          0.18,
+          0.18,
+          0.18
+        ]
+      },
+      "instructions": {
+        "median": 1065632.0,
+        "samples": [
+          1065632.0,
+          1065632.0,
+          1065632.0
+        ]
+      },
+      "issue_pct": {
+        "median": 16.53,
+        "samples": [
+          16.56,
+          16.53,
+          16.21
+        ]
+      },
+      "long_scoreboard_pct": {
+        "median": 38.12,
+        "samples": [
+          37.82,
+          38.12,
+          40.36
+        ]
+      },
+      "occupancy_pct": {
+        "median": 15.3,
+        "samples": [
+          15.31,
+          15.3,
+          15.3
+        ]
+      },
+      "shared_load_wavefronts": {
+        "median": 479232.0,
+        "samples": [
+          479232.0,
+          479232.0,
+          479232.0
+        ]
+      }
+    }
+  },
+  "evidence": "NCU replay",
+  "platform": "Windows native, RTX 5090 D, NCU 2026.2.1, clock-control none, cache-control none",
+  "source_sha256": {
+    "infrarig-ncu-win-1.csv": "2a9aba19c7c07ac26cffef089b25d8d81e90cb94f898109b46db62202e0e6ab8",
+    "infrarig-ncu-win-2.csv": "a2cd7b9732d43d323f445c637a2c8610808d76b00529a6ee7b6b052bd6ee7b3d",
+    "infrarig-ncu-win-3.csv": "46cfcae408c3016edbdaf8b2e612be7ee6f0a493a540ef75ca51d7435a5099cf"
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "baseline_dirty_diff_sha256": "52e43073245dec46bf76698f9628b476db275c31947bf7c48639ff33f578298e",
+  "baseline_median_ttft_s": 0.6346952800146255,
+  "baseline_tree_head": "8f304aa56a51ce6bedacc4461ce5a2f2082794c3",
+  "candidate_median_ttft_s": 0.4795433596297016,
+  "evidence": "post-reveal non-interleaved, isolated worktrees, synthetic requests, NVTX enabled",
+  "pairs": [
+    {
+      "baseline_ttft_s": 0.9851557030813183,
+      "baseline_wall_s": 1.0878137170000173,
+      "candidate_ttft_s": 0.5252480132860455,
+      "candidate_wall_s": 0.6286439980001433,
+      "identical_output_ids": true,
+      "offset": 1504
+    },
+    {
+      "baseline_ttft_s": 0.6490316075266946,
+      "baseline_wall_s": 0.7681865209999614,
+      "candidate_ttft_s": 0.4474916410060814,
+      "candidate_wall_s": 0.5690010979999442,
+      "identical_output_ids": true,
+      "offset": 1605
+    },
+    {
+      "baseline_ttft_s": 0.6203589525025563,
+      "baseline_wall_s": 0.7119819590000134,
+      "candidate_ttft_s": 0.5115950782533218,
+      "candidate_wall_s": 0.6059157679999316,
+      "identical_output_ids": true,
+      "offset": 1706
+    },
+    {
+      "baseline_ttft_s": 0.5439452667596925,
+      "baseline_wall_s": 0.6723924679999982,
+      "candidate_ttft_s": 0.4339902858953337,
+      "candidate_wall_s": 0.564197637999996,
+      "identical_output_ids": true,
+      "offset": 1807
+    }
+  ],
+  "source_sha256": {
+    "infrarig-qsa-baseline.jsonl": "b398fb971c725ba06fa0b97239a8867b013d6d22a004e066a64edd589c38be3c",
+    "infrarig-qsa-candidate.jsonl": "50635d1427030b2f6fccab9316797ea389c79a15cc299a33bb37cca481028021"
+  }
+}

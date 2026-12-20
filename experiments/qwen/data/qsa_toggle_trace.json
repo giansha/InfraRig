@@ -1,0 +1,59 @@
+{
+  "modes": {
+    "baseline": {
+      "cuda_calls": {
+        "cudaMemcpyAsync_v3020": {
+          "count": 100,
+          "max_ms": 0.027537,
+          "over_1ms": 0,
+          "total_ms": 0.891939
+        },
+        "cudaStreamIsCapturing_v10000": {
+          "count": 100,
+          "max_ms": 0.0008,
+          "over_1ms": 0,
+          "total_ms": 0.054335
+        },
+        "cudaStreamSynchronize_v3020": {
+          "count": 100,
+          "max_ms": 74.944893,
+          "over_1ms": 7,
+          "total_ms": 171.790671
+        }
+      },
+      "device_kernel_names": {},
+      "device_kernel_total_ms": 0.0,
+      "memcpy_size_histogram": {
+        "4": 100
+      },
+      "range_median_ms": 0.0428795,
+      "range_total_ms": 174.592067,
+      "ranges": 100
+    },
+    "candidate": {
+      "cuda_calls": {
+        "cuKernelGetName": {
+          "count": 100,
+          "max_ms": 0.000581,
+          "over_1ms": 0,
+          "total_ms": 0.017952
+        },
+        "cudaLaunchKernel_v7000": {
+          "count": 100,
+          "max_ms": 0.522947,
+          "over_1ms": 0,
+          "total_ms": 1.298315
+        }
+      },
+      "device_kernel_names": {
+        "unrolled_elementwise_kernel": 100
+      },
+      "device_kernel_total_ms": 0.105596,
+      "memcpy_size_histogram": {},
+      "range_median_ms": 0.014991,
+      "range_total_ms": 2.292158,
+      "ranges": 100
+    }
+  },
+  "sqlite_sha256": "e33d9130a5b992b759998b614038f1d41aa221b0e72e2604ef135ad379ae6646"
+}

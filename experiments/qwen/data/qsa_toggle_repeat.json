@@ -1,0 +1,14 @@
+{
+  "modes": {
+    "baseline": {
+      "3b00b9ce414f384dedd4f9fbd682d2cb830c5f637b94ab34597a85d23030cc47": 1,
+      "c29b8aef0c3b887eefa84e321c2a84d2e75eec2ca9ab2d5028b7e081d6216abf": 3
+    },
+    "candidate": {
+      "3b00b9ce414f384dedd4f9fbd682d2cb830c5f637b94ab34597a85d23030cc47": 3,
+      "c29b8aef0c3b887eefa84e321c2a84d2e75eec2ca9ab2d5028b7e081d6216abf": 1
+    }
+  },
+  "offset": 2200,
+  "raw_sha256": "5105cefffeb4a1c654cffd5a829881ca16f1f929474919815ff421af0bd47abe"
+}

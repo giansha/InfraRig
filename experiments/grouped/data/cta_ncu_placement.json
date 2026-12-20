@@ -1,0 +1,832 @@
+{
+  "binary_sha256": "abe4e848ff855d0b0c31f163748d46e443dfa6099b08f5f8ebaa31dd3e97e98c",
+  "configurations": {
+    "m16_ahead0_grid160": {
+      "active_cycles_avg": {
+        "median": 12215.02,
+        "samples": [
+          12211.81,
+          12455.73,
+          12215.02
+        ]
+      },
+      "active_cycles_max": {
+        "median": 13595.0,
+        "samples": [
+          13595.0,
+          13807.0,
+          13571.0
+        ]
+      },
+      "active_cycles_min": {
+        "median": 0.0,
+        "samples": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "active_cycles_sum": {
+        "median": 2076554.0,
+        "samples": [
+          2076007.0,
+          2117474.0,
+          2076554.0
+        ]
+      },
+      "cta_max": {
+        "median": 1.0,
+        "samples": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "cta_min": {
+        "median": 0.0,
+        "samples": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "cta_total": {
+        "median": 160.0,
+        "samples": [
+          160.0,
+          160.0,
+          160.0
+        ]
+      },
+      "duration_ns": {
+        "median": 6784.0,
+        "samples": [
+          6784.0,
+          6784.0,
+          6752.0
+        ]
+      },
+      "elapsed_cycles_avg": {
+        "median": 16514.04,
+        "samples": [
+          16514.04,
+          16545.89,
+          16505.31
+        ]
+      },
+      "sm_throughput_pct": {
+        "median": 35.56,
+        "samples": [
+          35.56,
+          35.49,
+          35.58
+        ]
+      }
+    },
+    "m16_ahead0_grid168": {
+      "active_cycles_avg": {
+        "median": 13070.88,
+        "samples": [
+          13073.03,
+          13070.88,
+          13061.67
+        ]
+      },
+      "active_cycles_max": {
+        "median": 14004.0,
+        "samples": [
+          13950.0,
+          14015.0,
+          14004.0
+        ]
+      },
+      "active_cycles_min": {
+        "median": 0.0,
+        "samples": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "active_cycles_sum": {
+        "median": 2222050.0,
+        "samples": [
+          2222415.0,
+          2222050.0,
+          2220484.0
+        ]
+      },
+      "cta_max": {
+        "median": 1.0,
+        "samples": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "cta_min": {
+        "median": 0.0,
+        "samples": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "cta_total": {
+        "median": 168.0,
+        "samples": [
+          168.0,
+          168.0,
+          168.0
+        ]
+      },
+      "duration_ns": {
+        "median": 5984.0,
+        "samples": [
+          5984.0,
+          5984.0,
+          5952.0
+        ]
+      },
+      "elapsed_cycles_avg": {
+        "median": 17086.53,
+        "samples": [
+          17100.34,
+          17086.53,
+          17043.68
+        ]
+      },
+      "sm_throughput_pct": {
+        "median": 36.08,
+        "samples": [
+          36.05,
+          36.08,
+          36.17
+        ]
+      }
+    },
+    "m16_ahead1_grid160": {
+      "active_cycles_avg": {
+        "median": 9713.16,
+        "samples": [
+          9719.21,
+          9708.82,
+          9713.16
+        ]
+      },
+      "active_cycles_max": {
+        "median": 10875.0,
+        "samples": [
+          10875.0,
+          10900.0,
+          10872.0
+        ]
+      },
+      "active_cycles_min": {
+        "median": 0.0,
+        "samples": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "active_cycles_sum": {
+        "median": 1651238.0,
+        "samples": [
+          1652266.0,
+          1650499.0,
+          1651238.0
+        ]
+      },
+      "cta_max": {
+        "median": 1.0,
+        "samples": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "cta_min": {
+        "median": 0.0,
+        "samples": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "cta_total": {
+        "median": 160.0,
+        "samples": [
+          160.0,
+          160.0,
+          160.0
+        ]
+      },
+      "duration_ns": {
+        "median": 4896.0,
+        "samples": [
+          4864.0,
+          4896.0,
+          4896.0
+        ]
+      },
+      "elapsed_cycles_avg": {
+        "median": 13942.74,
+        "samples": [
+          13959.28,
+          13942.74,
+          13922.18
+        ]
+      },
+      "sm_throughput_pct": {
+        "median": 42.12,
+        "samples": [
+          42.07,
+          42.12,
+          42.18
+        ]
+      }
+    },
+    "m16_ahead1_grid168": {
+      "active_cycles_avg": {
+        "median": 10219.22,
+        "samples": [
+          10234.94,
+          10219.22,
+          10217.13
+        ]
+      },
+      "active_cycles_max": {
+        "median": 11001.0,
+        "samples": [
+          11001.0,
+          11049.0,
+          10980.0
+        ]
+      },
+      "active_cycles_min": {
+        "median": 0.0,
+        "samples": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "active_cycles_sum": {
+        "median": 1737267.0,
+        "samples": [
+          1739940.0,
+          1737267.0,
+          1736912.0
+        ]
+      },
+      "cta_max": {
+        "median": 1.0,
+        "samples": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "cta_min": {
+        "median": 0.0,
+        "samples": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "cta_total": {
+        "median": 168.0,
+        "samples": [
+          168.0,
+          168.0,
+          168.0
+        ]
+      },
+      "duration_ns": {
+        "median": 4928.0,
+        "samples": [
+          4928.0,
+          4896.0,
+          4928.0
+        ]
+      },
+      "elapsed_cycles_avg": {
+        "median": 14051.74,
+        "samples": [
+          14051.74,
+          14084.87,
+          14032.65
+        ]
+      },
+      "sm_throughput_pct": {
+        "median": 43.87,
+        "samples": [
+          43.87,
+          43.77,
+          43.93
+        ]
+      }
+    },
+    "m4_ahead0_grid608": {
+      "active_cycles_avg": {
+        "median": 11941.54,
+        "samples": [
+          11941.54,
+          11910.06,
+          11957.24
+        ]
+      },
+      "active_cycles_max": {
+        "median": 13637.0,
+        "samples": [
+          13530.0,
+          13686.0,
+          13637.0
+        ]
+      },
+      "active_cycles_min": {
+        "median": 10270.0,
+        "samples": [
+          10270.0,
+          9992.0,
+          10290.0
+        ]
+      },
+      "active_cycles_sum": {
+        "median": 2030061.0,
+        "samples": [
+          2030061.0,
+          2024710.0,
+          2032731.0
+        ]
+      },
+      "cta_max": {
+        "median": 4.0,
+        "samples": [
+          4.0,
+          4.0,
+          4.0
+        ]
+      },
+      "cta_min": {
+        "median": 3.0,
+        "samples": [
+          3.0,
+          3.0,
+          3.0
+        ]
+      },
+      "cta_total": {
+        "median": 608.0,
+        "samples": [
+          608.0,
+          608.0,
+          608.0
+        ]
+      },
+      "duration_ns": {
+        "median": 5792.0,
+        "samples": [
+          5792.0,
+          5760.0,
+          5792.0
+        ]
+      },
+      "elapsed_cycles_avg": {
+        "median": 16557.96,
+        "samples": [
+          16621.84,
+          16511.82,
+          16557.96
+        ]
+      },
+      "sm_throughput_pct": {
+        "median": 41.99,
+        "samples": [
+          41.83,
+          42.11,
+          41.99
+        ]
+      }
+    },
+    "m4_ahead0_grid616": {
+      "active_cycles_avg": {
+        "median": 10967.65,
+        "samples": [
+          10978.11,
+          10949.6,
+          10967.65
+        ]
+      },
+      "active_cycles_max": {
+        "median": 12760.0,
+        "samples": [
+          12799.0,
+          12428.0,
+          12760.0
+        ]
+      },
+      "active_cycles_min": {
+        "median": 9595.0,
+        "samples": [
+          9563.0,
+          9610.0,
+          9595.0
+        ]
+      },
+      "active_cycles_sum": {
+        "median": 1864501.0,
+        "samples": [
+          1866278.0,
+          1861432.0,
+          1864501.0
+        ]
+      },
+      "cta_max": {
+        "median": 4.0,
+        "samples": [
+          4.0,
+          4.0,
+          4.0
+        ]
+      },
+      "cta_min": {
+        "median": 3.0,
+        "samples": [
+          3.0,
+          3.0,
+          3.0
+        ]
+      },
+      "cta_total": {
+        "median": 616.0,
+        "samples": [
+          616.0,
+          616.0,
+          616.0
+        ]
+      },
+      "duration_ns": {
+        "median": 6528.0,
+        "samples": [
+          6336.0,
+          6528.0,
+          6528.0
+        ]
+      },
+      "elapsed_cycles_avg": {
+        "median": 15858.65,
+        "samples": [
+          15525.68,
+          15858.65,
+          15900.26
+        ]
+      },
+      "sm_throughput_pct": {
+        "median": 44.42,
+        "samples": [
+          45.37,
+          44.42,
+          44.3
+        ]
+      }
+    },
+    "m4_ahead1_grid608": {
+      "active_cycles_avg": {
+        "median": 10135.94,
+        "samples": [
+          10174.77,
+          9606.79,
+          10135.94
+        ]
+      },
+      "active_cycles_max": {
+        "median": 11262.0,
+        "samples": [
+          11315.0,
+          10626.0,
+          11262.0
+        ]
+      },
+      "active_cycles_min": {
+        "median": 8547.0,
+        "samples": [
+          8567.0,
+          8134.0,
+          8547.0
+        ]
+      },
+      "active_cycles_sum": {
+        "median": 1723110.0,
+        "samples": [
+          1729711.0,
+          1633155.0,
+          1723110.0
+        ]
+      },
+      "cta_max": {
+        "median": 4.0,
+        "samples": [
+          4.0,
+          4.0,
+          4.0
+        ]
+      },
+      "cta_min": {
+        "median": 3.0,
+        "samples": [
+          3.0,
+          3.0,
+          3.0
+        ]
+      },
+      "cta_total": {
+        "median": 608.0,
+        "samples": [
+          608.0,
+          608.0,
+          608.0
+        ]
+      },
+      "duration_ns": {
+        "median": 5024.0,
+        "samples": [
+          4992.0,
+          5056.0,
+          5024.0
+        ]
+      },
+      "elapsed_cycles_avg": {
+        "median": 14317.72,
+        "samples": [
+          14300.98,
+          14370.68,
+          14317.72
+        ]
+      },
+      "sm_throughput_pct": {
+        "median": 48.56,
+        "samples": [
+          48.62,
+          48.38,
+          48.56
+        ]
+      }
+    },
+    "m4_ahead1_grid616": {
+      "active_cycles_avg": {
+        "median": 9482.48,
+        "samples": [
+          9482.48,
+          9475.68,
+          9485.38
+        ]
+      },
+      "active_cycles_max": {
+        "median": 10457.0,
+        "samples": [
+          10510.0,
+          10457.0,
+          10418.0
+        ]
+      },
+      "active_cycles_min": {
+        "median": 8164.0,
+        "samples": [
+          8093.0,
+          8164.0,
+          8229.0
+        ]
+      },
+      "active_cycles_sum": {
+        "median": 1612021.0,
+        "samples": [
+          1612021.0,
+          1610865.0,
+          1612514.0
+        ]
+      },
+      "cta_max": {
+        "median": 4.0,
+        "samples": [
+          4.0,
+          4.0,
+          4.0
+        ]
+      },
+      "cta_min": {
+        "median": 3.0,
+        "samples": [
+          3.0,
+          3.0,
+          3.0
+        ]
+      },
+      "cta_total": {
+        "median": 616.0,
+        "samples": [
+          616.0,
+          616.0,
+          616.0
+        ]
+      },
+      "duration_ns": {
+        "median": 4736.0,
+        "samples": [
+          4768.0,
+          4736.0,
+          4736.0
+        ]
+      },
+      "elapsed_cycles_avg": {
+        "median": 13546.87,
+        "samples": [
+          13607.14,
+          13546.87,
+          13534.69
+        ]
+      },
+      "sm_throughput_pct": {
+        "median": 52.0,
+        "samples": [
+          51.77,
+          52.0,
+          52.04
+        ]
+      }
+    },
+    "m8_ahead0_grid312": {
+      "active_cycles_avg": {
+        "median": 10935.34,
+        "samples": [
+          10935.34,
+          10948.71,
+          10896.91
+        ]
+      },
+      "active_cycles_max": {
+        "median": 11814.0,
+        "samples": [
+          11879.0,
+          11814.0,
+          11759.0
+        ]
+      },
+      "active_cycles_min": {
+        "median": 9742.0,
+        "samples": [
+          9745.0,
+          9742.0,
+          9713.0
+        ]
+      },
+      "active_cycles_sum": {
+        "median": 1859007.0,
+        "samples": [
+          1859007.0,
+          1861280.0,
+          1852475.0
+        ]
+      },
+      "cta_max": {
+        "median": 2.0,
+        "samples": [
+          2.0,
+          2.0,
+          2.0
+        ]
+      },
+      "cta_min": {
+        "median": 1.0,
+        "samples": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "cta_total": {
+        "median": 312.0,
+        "samples": [
+          312.0,
+          312.0,
+          312.0
+        ]
+      },
+      "duration_ns": {
+        "median": 6016.0,
+        "samples": [
+          6048.0,
+          5984.0,
+          6016.0
+        ]
+      },
+      "elapsed_cycles_avg": {
+        "median": 14697.75,
+        "samples": [
+          14697.75,
+          14631.25,
+          14784.88
+        ]
+      },
+      "sm_throughput_pct": {
+        "median": 42.15,
+        "samples": [
+          42.15,
+          42.34,
+          41.9
+        ]
+      }
+    },
+    "m8_ahead1_grid312": {
+      "active_cycles_avg": {
+        "median": 9719.16,
+        "samples": [
+          9725.46,
+          9715.75,
+          9719.16
+        ]
+      },
+      "active_cycles_max": {
+        "median": 10706.0,
+        "samples": [
+          10706.0,
+          10757.0,
+          10673.0
+        ]
+      },
+      "active_cycles_min": {
+        "median": 8269.0,
+        "samples": [
+          8264.0,
+          8273.0,
+          8269.0
+        ]
+      },
+      "active_cycles_sum": {
+        "median": 1652258.0,
+        "samples": [
+          1653328.0,
+          1651677.0,
+          1652258.0
+        ]
+      },
+      "cta_max": {
+        "median": 2.0,
+        "samples": [
+          2.0,
+          2.0,
+          2.0
+        ]
+      },
+      "cta_min": {
+        "median": 1.0,
+        "samples": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "cta_total": {
+        "median": 312.0,
+        "samples": [
+          312.0,
+          312.0,
+          312.0
+        ]
+      },
+      "duration_ns": {
+        "median": 4800.0,
+        "samples": [
+          4800.0,
+          4800.0,
+          4896.0
+        ]
+      },
+      "elapsed_cycles_avg": {
+        "median": 13720.22,
+        "samples": [
+          13720.22,
+          13670.78,
+          13927.71
+        ]
+      },
+      "sm_throughput_pct": {
+        "median": 45.16,
+        "samples": [
+          45.16,
+          45.32,
+          44.48
+        ]
+      }
+    }
+  },
+  "evidence": "NCU replay",
+  "platform": "Windows native, RTX 5090 D, NCU 2026.2.1, clock-control none, cache-control none",
+  "source_sha256": {
+    "infrarig-ncu-placement-1.csv": "c1b66bc54ccb9a5e241ac6c5f921e05d47a3cfea6227f667729a3da4a91faebe",
+    "infrarig-ncu-placement-2.csv": "0e0a09d98eff867a93d73bdb5f31c76e6cc4ad68aef7f37192b1112412f105f6",
+    "infrarig-ncu-placement-3.csv": "2d149f88d630f6e42590c08e327fc1f3149423d8bbd1082b5577da7ea5f25c5a"
+  }
+}

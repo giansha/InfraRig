@@ -1,0 +1,191 @@
+{
+  "correlation": {
+    "gpu_before_api_entry": 0,
+    "gpu_before_api_exit": 131,
+    "matched": 33118
+  },
+  "request_separation_ms": 500,
+  "runs": [
+    {
+      "get_ms": 3.41493,
+      "get_without_recorded_gpu_ms": 3.213465,
+      "longest_sync_ms": 115.743588,
+      "request_group": 0,
+      "run_ms": 332.98088,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 21.959133,
+      "stream_sync_count": 15,
+      "stream_sync_total_ms": 216.536253,
+      "sync_on_cpu_ms": null,
+      "sync_without_recorded_gpu_ms": 0.738148
+    },
+    {
+      "get_ms": 1.271007,
+      "get_without_recorded_gpu_ms": 1.241106,
+      "longest_sync_ms": 0.059049,
+      "request_group": 0,
+      "run_ms": 171.848872,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 97.35294,
+      "stream_sync_count": 13,
+      "stream_sync_total_ms": 0.23118,
+      "sync_on_cpu_ms": null,
+      "sync_without_recorded_gpu_ms": 0.059049
+    },
+    {
+      "get_ms": 1.985859,
+      "get_without_recorded_gpu_ms": 1.955671,
+      "longest_sync_ms": 0.03148,
+      "request_group": 0,
+      "run_ms": 113.577958,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 37.322478,
+      "stream_sync_count": 13,
+      "stream_sync_total_ms": 0.243651,
+      "sync_on_cpu_ms": null,
+      "sync_without_recorded_gpu_ms": 0.031193
+    },
+    {
+      "get_ms": 1.261849,
+      "get_without_recorded_gpu_ms": 1.230444,
+      "longest_sync_ms": 75.410885,
+      "request_group": 0,
+      "run_ms": 172.377558,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 95.333324,
+      "stream_sync_count": 13,
+      "stream_sync_total_ms": 75.558139,
+      "sync_on_cpu_ms": null,
+      "sync_without_recorded_gpu_ms": 71.860099
+    },
+    {
+      "get_ms": 1.111365,
+      "get_without_recorded_gpu_ms": 1.078524,
+      "longest_sync_ms": 0.013487,
+      "request_group": 0,
+      "run_ms": 98.834305,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 20.208203,
+      "stream_sync_count": 13,
+      "stream_sync_total_ms": 0.140173,
+      "sync_on_cpu_ms": null,
+      "sync_without_recorded_gpu_ms": 0.013352
+    },
+    {
+      "get_ms": 0.519022,
+      "get_without_recorded_gpu_ms": 0.512914,
+      "request_group": 0,
+      "run_ms": 4.325897,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 1.3619,
+      "stream_sync_count": 0,
+      "stream_sync_total_ms": 0.0
+    },
+    {
+      "get_ms": 0.202159,
+      "get_without_recorded_gpu_ms": 0.002846,
+      "request_group": 0,
+      "run_ms": 3.876689,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 0.059177,
+      "stream_sync_count": 0,
+      "stream_sync_total_ms": 0.0
+    },
+    {
+      "get_ms": 0.192796,
+      "get_without_recorded_gpu_ms": 0.00483,
+      "request_group": 0,
+      "run_ms": 3.809536,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 0.167263,
+      "stream_sync_count": 0,
+      "stream_sync_total_ms": 0.0
+    },
+    {
+      "get_ms": 2.5219,
+      "get_without_recorded_gpu_ms": 2.49331,
+      "longest_sync_ms": 0.013268,
+      "request_group": 1,
+      "run_ms": 106.601388,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 33.624285,
+      "stream_sync_count": 15,
+      "stream_sync_total_ms": 0.146504,
+      "sync_on_cpu_ms": null,
+      "sync_without_recorded_gpu_ms": 0.013268
+    },
+    {
+      "get_ms": 1.249459,
+      "get_without_recorded_gpu_ms": 1.219366,
+      "longest_sync_ms": 73.537375,
+      "request_group": 1,
+      "run_ms": 177.250923,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 102.744786,
+      "stream_sync_count": 13,
+      "stream_sync_total_ms": 73.72757,
+      "sync_on_cpu_ms": null,
+      "sync_without_recorded_gpu_ms": 67.281966
+    },
+    {
+      "get_ms": 1.309574,
+      "get_without_recorded_gpu_ms": 1.277908,
+      "longest_sync_ms": 0.030887,
+      "request_group": 1,
+      "run_ms": 96.029125,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 19.802555,
+      "stream_sync_count": 13,
+      "stream_sync_total_ms": 0.168718,
+      "sync_on_cpu_ms": null,
+      "sync_without_recorded_gpu_ms": 0.029636
+    },
+    {
+      "get_ms": 1.196759,
+      "get_without_recorded_gpu_ms": 1.164875,
+      "longest_sync_ms": 0.023787,
+      "request_group": 1,
+      "run_ms": 101.359412,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 23.954726,
+      "stream_sync_count": 13,
+      "stream_sync_total_ms": 0.139136,
+      "sync_on_cpu_ms": null,
+      "sync_without_recorded_gpu_ms": 0.023531
+    },
+    {
+      "get_ms": 1.181281,
+      "get_without_recorded_gpu_ms": 1.148406,
+      "longest_sync_ms": 74.400189,
+      "request_group": 1,
+      "run_ms": 174.476737,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 95.990449,
+      "stream_sync_count": 13,
+      "stream_sync_total_ms": 74.588749,
+      "sync_on_cpu_ms": null,
+      "sync_without_recorded_gpu_ms": 72.732059
+    },
+    {
+      "get_ms": 0.559559,
+      "get_without_recorded_gpu_ms": 0.552908,
+      "request_group": 1,
+      "run_ms": 4.908938,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 1.686809,
+      "stream_sync_count": 0,
+      "stream_sync_total_ms": 0.0
+    },
+    {
+      "get_ms": 0.199938,
+      "get_without_recorded_gpu_ms": 0.003616,
+      "request_group": 1,
+      "run_ms": 3.897799,
+      "run_on_cpu_ms": null,
+      "run_without_recorded_gpu_ms": 0.058594,
+      "stream_sync_count": 0,
+      "stream_sync_total_ms": 0.0
+    }
+  ],
+  "sqlite_sha256": "d7d9405dac32d97d3bc85d55a1db59f97a644b7e196f6b0117686e0812bea326"
+}
