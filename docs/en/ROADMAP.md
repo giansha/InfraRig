@@ -53,7 +53,7 @@ See [Simulation Principles](INFERENCE_SIMULATION_PRINCIPLES.md), [Workspace Guid
 
 ### Next phase · How much detail does the decision require?
 
-**Study achievable operator accuracy and required system accuracy in parallel. Then check their fit on independent holdouts.** This work remains within v0.2A/B. The [retrospective review](T4_T6_RESULTS.md#review) led to [initial ablations and service sensitivity results](SUFFICIENCY.md). Prefetch ranking remains unresolved and host costs need independent checks. Study three awaits a separate freeze and evaluation.
+**Study achievable operator accuracy and required system accuracy in parallel. Then check their fit on independent holdouts.** This work remains within v0.2A/B. The [retrospective review](T4_T6_RESULTS.md#review) led to [initial ablations and service sensitivity results](SUFFICIENCY.md). Subsequent [device diagnostics](../zh/PREFILL_CTA_DIAGNOSIS.md) include correlated CPU/GPU traces, a QSA synchronization control and repeated CTA measurements. The measured benefit and cross-device transfer still need independent evaluation. Study three awaits a separate freeze.
 
 | Task | Experiment | Deliverable and decision |
 |---|---|---|
