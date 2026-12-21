@@ -1,0 +1,246 @@
+{
+  "schema": 1,
+  "status": "isolated_candidates_not_frozen",
+  "audit_revision": "d829e68",
+  "scope": "Repository records and Git history through audit revision, plus a literal search of the known whitebox simulation workspace. No candidate performance results accessed or generated.",
+  "audit_checks": [
+    "Reviewed startup HEAD's T6 protocol, revealed observations, interleaved graph cases, CTA diagnostics, sensitivity study, and recorded Strata/Qwen observations.",
+    "Searched grouped experiment history across local Git refs for the exact V2 row tuples and float4 in grouped sources. No match in the accessible grouped history as of this audit.",
+    "Searched the whitebox_simulation_serving/qwen4_serving_sim workspace for the service candidate lengths. 6144 appears as a layer output dimension in model_v2.py and model_v3.py. The candidate three-request composition was not found."
+  ],
+  "exclusions": [
+    {
+      "id": "t6-revealed",
+      "identity": {
+        "gpu": "RTX 4070 Laptop",
+        "dtype": "FP32 SIMT",
+        "N": 128,
+        "K": 256,
+        "rows": [
+          [
+            79,
+            77,
+            73,
+            71
+          ],
+          [
+            263,
+            19,
+            11,
+            7
+          ]
+        ],
+        "tile_M": [
+          4,
+          8,
+          16
+        ],
+        "implementation": "benchmark.cu original"
+      },
+      "reason": "Six points revealed; original scores and timings cannot be blind again.",
+      "sources": [
+        "experiments/grouped/HOLDOUT.md",
+        "experiments/grouped/PROTOCOL.md",
+        "experiments/grouped/observed.json",
+        "docs/zh/T4_T6_RESULTS.md"
+      ],
+      "history": [
+        "63a6356 isolation",
+        "7269664 freeze",
+        "f8d8789 reveal"
+      ]
+    },
+    {
+      "id": "diagnostic-36",
+      "identity": {
+        "gpu": [
+          "RTX 4070 Laptop",
+          "RTX 5090 D"
+        ],
+        "rows": [
+          [
+            79,
+            77,
+            73,
+            71
+          ],
+          [
+            263,
+            19,
+            11,
+            7
+          ]
+        ],
+        "N": 128,
+        "K": 256,
+        "tile_M": [
+          4,
+          8,
+          16
+        ],
+        "implementation": [
+          "original",
+          "fixed-loop staged",
+          "prefetch"
+        ]
+      },
+      "reason": "2 devices x 2 loads x 3 implementations x 3 tiles; all post-reveal diagnostic evidence.",
+      "sources": [
+        "docs/zh/SUFFICIENCY.md",
+        "docs/zh/T6_DIAGNOSIS.md",
+        "experiments/grouped/sufficiency.py",
+        "experiments/grouped/data/interleaved_4070.csv",
+        "experiments/grouped/data/interleaved_5090d.csv"
+      ]
+    },
+    {
+      "id": "cta",
+      "identity": "5090 D, balanced prefetch M=4/8/16, CUDA/NCU repeats and SM placement; separate WSL and Windows binaries",
+      "reason": "Post-reveal timing and counter evidence, not held out. Counters and spatial placement are diagnostics, not prediction inputs.",
+      "sources": [
+        "docs/zh/PREFILL_CTA_DIAGNOSIS.md",
+        "experiments/grouped/data/cta_ncu_repeat.json",
+        "experiments/grouped/data/cta_ncu_placement.json",
+        "experiments/grouped/data/cta_retime_repeat.json"
+      ]
+    },
+    {
+      "id": "qwen-p0",
+      "identity": {
+        "budgets": [
+          4096,
+          8192
+        ],
+        "admission_cap": 2,
+        "workloads": [
+          {
+            "requests": 4,
+            "input_tokens_each": 10240
+          },
+          {
+            "requests": 1,
+            "input_tokens_each": 131072
+          }
+        ],
+        "output_tokens": 32,
+        "prefix": "cold"
+      },
+      "reason": "Required P0 same-workload comparison and existing sensitivity replay; reserve both budgets and all four workload/config combinations from independent service scoring. Exact real-world exposure and token content not fully established.",
+      "sources": [
+        "docs/zh/ROADMAP.md",
+        "docs/zh/SUFFICIENCY.md",
+        "experiments/qwen/sensitivity.py",
+        "experiments/qwen/data/v3_burst.json"
+      ]
+    },
+    {
+      "id": "qwen-prior",
+      "identity": "Qwen4-35B-A3B / SGLang / RTX 5090 D; FP4 KV, FP16 Exact-V PV, DFLASH, HiCache, 2048 prefill; 10240-token trace and QSA toggle, including cold and cached requests; earlier cold PV 90K and 216K calibration",
+      "reason": "Existing retrospective traces, configuration variants and source snapshots are development evidence. Exclude exact prior request identities even if other fields differ.",
+      "sources": [
+        "docs/zh/PREFILL_CTA_DIAGNOSIS.md",
+        "experiments/qwen/data/observations.json",
+        "experiments/qwen/data/qsa_toggle_interleaved.json"
+      ]
+    },
+    {
+      "id": "strata-prior",
+      "identity": "Nemotron 3.5 Super 120B-A12B NVFP4 GGUF, RTX 5090 D Windows, 44 GiB, MTP off, r=4 budget=1, 8 pinned slots, 184 expert slots/layer",
+      "reason": "Observed host-prefetch and replay are development evidence, not an independent service holdout.",
+      "sources": [
+        "experiments/strata/data/observations.json",
+        "experiments/strata/sensitivity.py",
+        "docs/zh/SUFFICIENCY.md"
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "id": "V3-vector4",
+      "kind": "cross_implementation",
+      "identity": {
+        "task": "four expert contiguous grouped FP32 GEMM; N=128 K=256; original T6 two row vectors",
+        "gpu": "RTX 4070 Laptop",
+        "tiles_M": [
+          4,
+          8,
+          16
+        ],
+        "implementation": "new aligned float4 cooperative global loads with explicit scalar tail handling, single shared buffer, same FP32 accumulation order and CTA mapping as benchmark.cu"
+      },
+      "evidence_mode": "static source and target compilation only; no candidate timing/counters",
+      "status": "design identity only; source not authored or verified; historical absence not proven",
+      "claim": "V3 implementation transfer on previously exposed shapes and hardware only"
+    },
+    {
+      "id": "V2-new-shapes",
+      "kind": "unseen_shapes",
+      "identity": {
+        "task": "four expert contiguous grouped FP32 GEMM",
+        "gpu": "RTX 4070 Laptop",
+        "N": 128,
+        "K": 256,
+        "rows": [
+          [
+            113,
+            89,
+            59,
+            39
+          ],
+          [
+            281,
+            9,
+            7,
+            3
+          ]
+        ],
+        "tiles_M": [
+          4,
+          8,
+          16
+        ],
+        "implementation": "frozen T6 original benchmark.cu at 7269664"
+      },
+      "evidence_mode": "known baseline source and static shape/work only; no timing/counters for these shapes",
+      "status": "reserved, historical absence not proven",
+      "claim": "V2 row-distribution and padding transfer at fixed N, K and total rows on known implementation and hardware"
+    },
+    {
+      "id": "service-mixed-cold",
+      "kind": "service",
+      "identity": {
+        "engine": "SGLang Qwen4-35B-A3B on RTX 5090 D",
+        "budgets": [
+          4096,
+          8192
+        ],
+        "admission_cap": 2,
+        "arrival": "simultaneous",
+        "input_tokens": [
+          6144,
+          9216,
+          14336
+        ],
+        "output_tokens_each": 32,
+        "prefix": "independent cold unique prefixes"
+      },
+      "evidence_mode": "known public source, configuration and static workload; no candidate service outcomes, trace, batch distribution or counters",
+      "status": "reserved composition; exact tokens and engine revision not yet fixed; historical absence not proven",
+      "claim": "mixed-length workload transfer on known model/device, not new hardware or framework"
+    }
+  ],
+  "allowed_inputs": [
+    "Existing disclosed development data and source, hardware specifications, candidate task and source, compiler version and static compilation/resource report, explicitly declared model scenarios.",
+    "Candidate correctness results only if obtained without timing or profiling and not used as performance proxies; record access and provenance."
+  ],
+  "forbidden_before_freeze": [
+    "Candidate latency, throughput, dynamic frequency, cache, counters, trace, actual batch/call distributions, ranks and derivatives; no timing-based revisions or retries.",
+    "Disclosed P0 serving outcomes as scoring evidence for the reserved service candidate; they may be labeled development evidence."
+  ],
+  "ownership_and_freeze": [
+    "An independent owner must inventory local working copies, ignored captures, external records and private prior runs by candidate identity without revealing candidate performance to developers; record scope, exact versions, provenance and conflicts. If overlap or uncertain exposure cannot be resolved, replace the candidate and audit again.",
+    "Pin source, implementation semantics, exact token IDs and prefix isolation, hardware/engine/config and compilation; validate correctness without performance feedback. A source identity is not yet a finished implementation.",
+    "Before any reveal, separately commit protocol, allowed inputs, baseline strategies, quality constraints, uncertainty and noise rules, loss/coverage thresholds, measurement order, budget and immutable predictions. Do not treat suggested targets as frozen.",
+    "Independent operator runs randomized interleaved measurement after freeze, logs cache, clocks, quality, errors and invalidation; separate calibration, holdout and scoring. Two known GPUs are not V4 holdout hardware."
+  ]
+}
