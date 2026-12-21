@@ -1,0 +1,45 @@
+{
+  "revision": "5ab02e98c8e6e06452df409c43460bf6a6223231",
+  "sources": {
+    "recipe": "https://github.com/infinigence/EvoInf-EvoEngine/blob/5ab02e98c8e6e06452df409c43460bf6a6223231/recipes/prefill-bucket-graph-capture.md",
+    "profile": "https://github.com/infinigence/EvoInf-EvoEngine/blob/5ab02e98c8e6e06452df409c43460bf6a6223231/recipes/ceiling-estimates-expire-when-the-tip-moves.md",
+    "implementation": "https://github.com/infinigence/EvoInf-EvoEngine/blob/5ab02e98c8e6e06452df409c43460bf6a6223231/enginetailor/models/qwen3/graph_decode.py",
+    "roofline": "https://github.com/infinigence/EvoInf-EvoEngine/blob/5ab02e98c8e6e06452df409c43460bf6a6223231/enginetailor/roofline.py"
+  },
+  "sm100": {
+    "target": "Qwen3-4B / SM100",
+    "timing_boundary": "GraphDecoder.prefill, batch 1, graph already captured",
+    "points": [
+      {"tokens": 64, "eager_ns": 15356000, "replay_ns": 3790000},
+      {"tokens": 128, "eager_ns": 15540000, "replay_ns": 4245000},
+      {"tokens": 256, "eager_ns": 15501000, "replay_ns": 5000000}
+    ],
+    "capture_ns": null
+  },
+  "rtx4090": {
+    "target": "APXInf Qwen3.8-27B / RTX 4090",
+    "screen": {
+      "timing_boundary": "64-layer first-1K screen",
+      "eager_ns": 1271803000,
+      "replay_ns": 1126272000,
+      "capture_ns": 1155905000
+    },
+    "service": {
+      "timing_boundary": "Service TTFT with startup capture outside request timing",
+      "eager_ns": 1755751000,
+      "replay_ns": 1587710000,
+      "capture_ns": 948058000,
+      "extra_peak_mib": 1010,
+      "reported_free_mib": 3807,
+      "reported_break_even_requests": 5.64,
+      "exact_records": 5,
+      "records": 5
+    },
+    "profile": {
+      "timing_boundary": "First-1K profile window, not an end-to-end paired TTFT run",
+      "eager_gap_ns": 183949000,
+      "after_graph_gap_ns": 30105000,
+      "graph_cold_request_ns": null
+    }
+  }
+}

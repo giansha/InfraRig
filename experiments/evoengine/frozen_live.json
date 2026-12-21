@@ -1,0 +1,119 @@
+{
+  "checkpoint": "Qwen/Qwen3-4B@1cfa9a7208912126459214e8b04321603b3df60c",
+  "engine_revision": "5ab02e98c8e6e06452df409c43460bf6a6223231",
+  "target_gpu": "NVIDIA GeForce RTX 5090 D",
+  "prompt_tokens": 64,
+  "batch_size": 1,
+  "requests_per_process": 16,
+  "blocks": [
+    [
+      "eager",
+      "pre_capture",
+      "on_demand"
+    ],
+    [
+      "eager",
+      "on_demand",
+      "pre_capture"
+    ],
+    [
+      "pre_capture",
+      "eager",
+      "on_demand"
+    ],
+    [
+      "pre_capture",
+      "on_demand",
+      "eager"
+    ],
+    [
+      "on_demand",
+      "eager",
+      "pre_capture"
+    ],
+    [
+      "on_demand",
+      "pre_capture",
+      "eager"
+    ]
+  ],
+  "eager_prior_ns": 15356000,
+  "warm_replay_prior_ns": 3790000,
+  "anchors": {
+    "screen": {
+      "capture_ns": 91864944,
+      "boundaries": {
+        "break_even_hits": 7.9426719695659695,
+        "strict_busy_hits": 8,
+        "strict_boot_burst_mean_hits": 15
+      },
+      "busy_ns_by_hits": {
+        "5": {
+          "eager": 76780000,
+          "pre_capture": 110814944,
+          "on_demand": 110814944
+        },
+        "6": {
+          "eager": 92136000,
+          "pre_capture": 114604944,
+          "on_demand": 114604944
+        },
+        "7": {
+          "eager": 107492000,
+          "pre_capture": 118394944,
+          "on_demand": 118394944
+        },
+        "8": {
+          "eager": 122848000,
+          "pre_capture": 122184944,
+          "on_demand": 122184944
+        },
+        "16": {
+          "eager": 245696000,
+          "pre_capture": 152504944,
+          "on_demand": 152504944
+        }
+      }
+    },
+    "service": {
+      "capture_ns": 65253354,
+      "boundaries": {
+        "break_even_hits": 5.641825523084904,
+        "strict_busy_hits": 6,
+        "strict_boot_burst_mean_hits": 11
+      },
+      "busy_ns_by_hits": {
+        "5": {
+          "eager": 76780000,
+          "pre_capture": 84203354,
+          "on_demand": 84203354
+        },
+        "6": {
+          "eager": 92136000,
+          "pre_capture": 87993354,
+          "on_demand": 87993354
+        },
+        "7": {
+          "eager": 107492000,
+          "pre_capture": 91783354,
+          "on_demand": 91783354
+        },
+        "8": {
+          "eager": 122848000,
+          "pre_capture": 95573354,
+          "on_demand": 95573354
+        },
+        "16": {
+          "eager": 245696000,
+          "pre_capture": 125893354,
+          "on_demand": 125893354
+        }
+      }
+    }
+  },
+  "strict_busy_crossover_hypothesis": [
+    6,
+    8
+  ],
+  "acceptance": "Both graph arms have a median sustained crossover in [6,8], lose or tie at five hits in at least four of six blocks, and win at eight in at least four of six blocks."
+}
