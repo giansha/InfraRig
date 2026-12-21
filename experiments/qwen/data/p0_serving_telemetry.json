@@ -1,0 +1,175 @@
+{
+  "scope": "Approximate whole-device coverage from nominal 1 s nvidia-smi polling. Use first server forward epoch plus observed client workload wall for each window, clipped at next forward in the same configuration. The join is coarse and lacks per-kernel coverage.",
+  "clock_check": "A sequential WSL date and nvidia-smi timestamp check agreed to the local second at UTC+08:00.",
+  "limitations": "4096 block 3 has no continuous telemetry. Large polling gaps coincide with workload windows. Captured polls cannot support a clock-normalized timing comparison or determine what caused the gaps.",
+  "captures": [
+    {
+      "budget": 4096,
+      "capture": "p0-gpu-4096.csv",
+      "sha256": "2b38235d28d411e98db987ded9ecc2b1cf202481490f70a0ec4d3a73461dec36",
+      "sample_count": 103,
+      "median_interval_s": 1.002,
+      "longest_poll_gaps_s": [
+        [
+          111.182,
+          50.089
+        ],
+        [
+          28.238,
+          35.993
+        ],
+        [
+          104.83,
+          4.348
+        ]
+      ],
+      "gap_fields": [
+        "start_s_relative_to_first_poll",
+        "duration_s"
+      ],
+      "runs": [
+        {
+          "block": 4,
+          "load": "burst",
+          "rep": 0,
+          "samples": 1
+        },
+        {
+          "block": 4,
+          "load": "burst",
+          "rep": 1,
+          "samples": 0
+        },
+        {
+          "block": 4,
+          "load": "burst",
+          "rep": 2,
+          "samples": 0
+        },
+        {
+          "block": 4,
+          "load": "burst",
+          "rep": 3,
+          "samples": 0
+        },
+        {
+          "block": 4,
+          "load": "burst",
+          "rep": 4,
+          "samples": 0
+        }
+      ]
+    },
+    {
+      "budget": 8192,
+      "capture": "p0-gpu-8192.csv",
+      "sha256": "8636bc701f59f3719c71d8ff2de28bbb59d75ccd111bfa71fe670c17e2099880",
+      "sample_count": 56,
+      "median_interval_s": 1.003,
+      "longest_poll_gaps_s": [
+        [
+          47.578,
+          58.54
+        ],
+        [
+          165.142,
+          53.125
+        ],
+        [
+          123.67,
+          41.472
+        ]
+      ],
+      "gap_fields": [
+        "start_s_relative_to_first_poll",
+        "duration_s"
+      ],
+      "runs": [
+        {
+          "block": 3,
+          "load": "burst",
+          "rep": 0,
+          "samples": 1
+        },
+        {
+          "block": 3,
+          "load": "burst",
+          "rep": 1,
+          "samples": 0
+        },
+        {
+          "block": 3,
+          "load": "burst",
+          "rep": 2,
+          "samples": 0
+        },
+        {
+          "block": 3,
+          "load": "burst",
+          "rep": 3,
+          "samples": 0
+        },
+        {
+          "block": 3,
+          "load": "burst",
+          "rep": 4,
+          "samples": 0
+        },
+        {
+          "block": 3,
+          "load": "long",
+          "rep": 0,
+          "samples": 4
+        },
+        {
+          "block": 3,
+          "load": "long",
+          "rep": 1,
+          "samples": 0
+        },
+        {
+          "block": 3,
+          "load": "long",
+          "rep": 2,
+          "samples": 1
+        },
+        {
+          "block": 3,
+          "load": "long",
+          "rep": 3,
+          "samples": 0
+        },
+        {
+          "block": 4,
+          "load": "burst",
+          "rep": 0,
+          "samples": 1
+        },
+        {
+          "block": 4,
+          "load": "burst",
+          "rep": 1,
+          "samples": 0
+        },
+        {
+          "block": 4,
+          "load": "burst",
+          "rep": 2,
+          "samples": 0
+        },
+        {
+          "block": 4,
+          "load": "burst",
+          "rep": 3,
+          "samples": 0
+        },
+        {
+          "block": 4,
+          "load": "burst",
+          "rep": 4,
+          "samples": 0
+        }
+      ]
+    }
+  ]
+}

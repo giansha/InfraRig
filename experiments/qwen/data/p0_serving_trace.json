@@ -1,0 +1,272 @@
+[
+  {
+    "capture": "p0-trace4096.gz",
+    "sha256": "d3a6ba3982f7adb13e5ce52e6696f398ccc329e9cfd61072cc9f7e57c03118ae",
+    "clock_check": {
+      "kernel_events": 103229,
+      "matched_by_correlation": 103229,
+      "host_after_kernel_end": 0
+    },
+    "cross_domain_order_check_passed": true,
+    "prefill_scopes": 11,
+    "median_prefill_ms": 164.895398,
+    "windows": [
+      {
+        "prefill": {
+          "wall_ms": 207.366646,
+          "recorded_gpu_union_ms": 198.814149,
+          "without_recorded_gpu_ms": 8.552497
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 4.077141,
+          "recorded_gpu_union_ms": 0.040568,
+          "without_recorded_gpu_ms": 4.036572
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 105.801451,
+        "sync_api_without_recorded_gpu_ms": 3.69446
+      },
+      {
+        "prefill": {
+          "wall_ms": 209.393552,
+          "recorded_gpu_union_ms": 200.746295,
+          "without_recorded_gpu_ms": 8.647257
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.290564,
+          "recorded_gpu_union_ms": 1.162982,
+          "without_recorded_gpu_ms": 0.127582
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 106.9142,
+        "sync_api_without_recorded_gpu_ms": 3.860718
+      },
+      {
+        "prefill": {
+          "wall_ms": 178.15797,
+          "recorded_gpu_union_ms": 167.75778,
+          "without_recorded_gpu_ms": 10.400189
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.85829,
+          "recorded_gpu_union_ms": 1.733243,
+          "without_recorded_gpu_ms": 0.125047
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 71.7227,
+        "sync_api_without_recorded_gpu_ms": 3.159913
+      },
+      {
+        "prefill": {
+          "wall_ms": 161.486702,
+          "recorded_gpu_union_ms": 152.88151,
+          "without_recorded_gpu_ms": 8.605192
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.491507,
+          "recorded_gpu_union_ms": 0.532684,
+          "without_recorded_gpu_ms": 0.958823
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 62.054941,
+        "sync_api_without_recorded_gpu_ms": 3.20501
+      },
+      {
+        "prefill": {
+          "wall_ms": 166.344424,
+          "recorded_gpu_union_ms": 157.630711,
+          "without_recorded_gpu_ms": 8.713713
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.39445,
+          "recorded_gpu_union_ms": 0.57998,
+          "without_recorded_gpu_ms": 0.81447
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 65.968968,
+        "sync_api_without_recorded_gpu_ms": 3.574428
+      },
+      {
+        "prefill": {
+          "wall_ms": 158.883263,
+          "recorded_gpu_union_ms": 150.017753,
+          "without_recorded_gpu_ms": 8.86551
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.877142,
+          "recorded_gpu_union_ms": 0.042671,
+          "without_recorded_gpu_ms": 1.834471
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 54.950193,
+        "sync_api_without_recorded_gpu_ms": 2.873687
+      },
+      {
+        "prefill": {
+          "wall_ms": 164.895398,
+          "recorded_gpu_union_ms": 156.004485,
+          "without_recorded_gpu_ms": 8.890913
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.500528,
+          "recorded_gpu_union_ms": 0.820228,
+          "without_recorded_gpu_ms": 0.680301
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 64.874428,
+        "sync_api_without_recorded_gpu_ms": 3.535241
+      },
+      {
+        "prefill": {
+          "wall_ms": 98.836988,
+          "recorded_gpu_union_ms": 78.747171,
+          "without_recorded_gpu_ms": 20.089817
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.419016,
+          "recorded_gpu_union_ms": 0.813458,
+          "without_recorded_gpu_ms": 0.605558
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 0.191785,
+        "sync_api_without_recorded_gpu_ms": 0.180007
+      },
+      {
+        "prefill": {
+          "wall_ms": 159.128495,
+          "recorded_gpu_union_ms": 150.629869,
+          "without_recorded_gpu_ms": 8.498626
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.536779,
+          "recorded_gpu_union_ms": 0.034701,
+          "without_recorded_gpu_ms": 1.502078
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 57.727011,
+        "sync_api_without_recorded_gpu_ms": 2.793741
+      },
+      {
+        "prefill": {
+          "wall_ms": 239.25292,
+          "recorded_gpu_union_ms": 156.043317,
+          "without_recorded_gpu_ms": 83.209603
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.260568,
+          "recorded_gpu_union_ms": 0.68259,
+          "without_recorded_gpu_ms": 0.577979
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 133.296229,
+        "sync_api_without_recorded_gpu_ms": 77.430331
+      },
+      {
+        "prefill": {
+          "wall_ms": 104.105818,
+          "recorded_gpu_union_ms": 78.837229,
+          "without_recorded_gpu_ms": 25.26859
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.333989,
+          "recorded_gpu_union_ms": 0.653717,
+          "without_recorded_gpu_ms": 0.680272
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 0.160269,
+        "sync_api_without_recorded_gpu_ms": 0.148246
+      }
+    ]
+  },
+  {
+    "capture": "p0-trace8192.gz",
+    "sha256": "4915b44ec4fbba1287e4e9e0a01e95d1724fb17ae8a4cbd99401c4983aa23af9",
+    "clock_check": {
+      "kernel_events": 96019,
+      "matched_by_correlation": 96019,
+      "host_after_kernel_end": 15181
+    },
+    "cross_domain_order_check_passed": false,
+    "prefill_scopes": 7,
+    "median_prefill_ms": 465.686945,
+    "windows": [
+      {
+        "prefill": {
+          "wall_ms": 599.767008
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 4.847237
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 471.706747,
+        "sync_api_without_recorded_gpu_ms": null
+      },
+      {
+        "prefill": {
+          "wall_ms": 467.549232
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 2.104513
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 353.610171,
+        "sync_api_without_recorded_gpu_ms": null
+      },
+      {
+        "prefill": {
+          "wall_ms": 280.992016
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.776253
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 119.322634,
+        "sync_api_without_recorded_gpu_ms": null
+      },
+      {
+        "prefill": {
+          "wall_ms": 537.573254
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.641666
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 428.1892,
+        "sync_api_without_recorded_gpu_ms": null
+      },
+      {
+        "prefill": {
+          "wall_ms": 132.87476
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.392524
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 20.734166,
+        "sync_api_without_recorded_gpu_ms": null
+      },
+      {
+        "prefill": {
+          "wall_ms": 465.686945
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.771411
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 354.84518,
+        "sync_api_without_recorded_gpu_ms": null
+      },
+      {
+        "prefill": {
+          "wall_ms": 129.181932
+        },
+        "preceding_scheduler_get": {
+          "wall_ms": 1.536815
+        },
+        "sync_calls_in_prefill": 13,
+        "sync_api_union_ms": 19.244569,
+        "sync_api_without_recorded_gpu_ms": null
+      }
+    ]
+  }
+]

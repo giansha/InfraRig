@@ -26,6 +26,7 @@ from statistics import median
 
 
 LOADS = {"burst": (10240, 4, 2), "long": (131072, 1, 8)}
+ENGINE_TIMINGS = ("queue_time", "first_token_latency", "prefill_latency", "e2e_latency")
 
 
 def identify(row):
@@ -51,6 +52,8 @@ def request_summary(request):
         "cached_tokens": meta.get("cached_tokens"),
         "completion_tokens": meta.get("completion_tokens"),
         "spec_accept_length": meta.get("spec_accept_length"),
+        "spec_verify_ct": meta.get("spec_verify_ct"),
+        "engine_timings_s": {key: meta[key] for key in ENGINE_TIMINGS if key in meta},
         "output_ids_sha256": digest,
     }
 
@@ -134,8 +137,7 @@ def compare(rows, exclusions=None):
                     for left, right in zip(ra, rb)
                 ),
                 "comparable_output_ids": sum(
-                    left["output_ids_sha256"] is not None
-                    and right["output_ids_sha256"] is not None
+                    left["output_ids_sha256"] is not None and right["output_ids_sha256"] is not None
                     for left, right in zip(ra, rb)
                 ),
             }

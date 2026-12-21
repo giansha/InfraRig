@@ -1,0 +1,450 @@
+{
+  "scope": "Unprofiled SGLang scheduler log slice. Workload groups are reconstructed in serial client order from exact new-token totals after stripping startup health and warmup. No per-request attribution or CUDA timeline inferred.",
+  "shape_fields": [
+    "new_sequences",
+    "new_tokens",
+    "cached_tokens",
+    "consecutive_steps"
+  ],
+  "sources": [
+    {
+      "source_capture": "p0-4096-first-prefill.log",
+      "sha256": "82074f74a421c51c787312862dc677bb34e041c6df9bae295ee5287ef12e24e6",
+      "scheduler_pid": 1075,
+      "health_new_tokens": 92,
+      "warmup_new_tokens": 10240,
+      "trailing_incomplete_steps": 21,
+      "trailing_incomplete_new_tokens": 86016
+    },
+    {
+      "source_capture": "p0-8192-prefill.log",
+      "sha256": "3908451197687ed9d0849466260fb1e4157514f02f74c67a1acf5818da5329f1",
+      "scheduler_pid": 1606,
+      "health_new_tokens": 92,
+      "warmup_new_tokens": 10240,
+      "trailing_incomplete_steps": 0,
+      "trailing_incomplete_new_tokens": 0
+    },
+    {
+      "source_capture": "p0-4096-prefill.log",
+      "sha256": "4dc4bba44427f7569395107f71ec3e259877bd214d11d43ebd9574853304edf8",
+      "scheduler_pid": 2207,
+      "health_new_tokens": 92,
+      "warmup_new_tokens": 10240,
+      "trailing_incomplete_steps": 0,
+      "trailing_incomplete_new_tokens": 0
+    }
+  ],
+  "workloads": [
+    {
+      "budget": 4096,
+      "block": 3,
+      "load": "burst",
+      "rep": 0,
+      "source_pid": 1075,
+      "prefill_steps": 10,
+      "shapes": [
+        [1, 4096, 0, 2],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 4],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 2]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 3,
+      "load": "burst",
+      "rep": 0,
+      "source_pid": 1606,
+      "prefill_steps": 7,
+      "shapes": [
+        [1, 8192, 0, 1],
+        [2, 8192, 0, 1],
+        [1, 4096, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 3,
+      "load": "burst",
+      "rep": 1,
+      "source_pid": 1075,
+      "prefill_steps": 10,
+      "shapes": [
+        [1, 4096, 0, 2],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 4],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 2]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 3,
+      "load": "burst",
+      "rep": 1,
+      "source_pid": 1606,
+      "prefill_steps": 7,
+      "shapes": [
+        [1, 8192, 0, 1],
+        [2, 8192, 0, 1],
+        [1, 4096, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 3,
+      "load": "burst",
+      "rep": 2,
+      "source_pid": 1075,
+      "prefill_steps": 11,
+      "shapes": [
+        [1, 4096, 0, 2],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 4],
+        [1, 2048, 0, 1],
+        [1, 4096, 0, 2],
+        [1, 2048, 0, 1]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 3,
+      "load": "burst",
+      "rep": 2,
+      "source_pid": 1606,
+      "prefill_steps": 7,
+      "shapes": [
+        [1, 8192, 0, 1],
+        [2, 8192, 0, 1],
+        [1, 4096, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 3,
+      "load": "burst",
+      "rep": 3,
+      "source_pid": 1075,
+      "prefill_steps": 10,
+      "shapes": [
+        [1, 4096, 0, 2],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 4],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 2]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 3,
+      "load": "burst",
+      "rep": 3,
+      "source_pid": 1606,
+      "prefill_steps": 7,
+      "shapes": [
+        [1, 8192, 0, 1],
+        [2, 8192, 0, 1],
+        [1, 4096, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 3,
+      "load": "burst",
+      "rep": 4,
+      "source_pid": 1075,
+      "prefill_steps": 10,
+      "shapes": [
+        [1, 4096, 0, 2],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 4],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 2]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 3,
+      "load": "burst",
+      "rep": 4,
+      "source_pid": 1606,
+      "prefill_steps": 7,
+      "shapes": [
+        [1, 8192, 0, 1],
+        [2, 8192, 0, 1],
+        [1, 4096, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 3,
+      "load": "long",
+      "rep": 0,
+      "source_pid": 1075,
+      "prefill_steps": 32,
+      "shapes": [
+        [1, 4096, 0, 32]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 3,
+      "load": "long",
+      "rep": 0,
+      "source_pid": 1606,
+      "prefill_steps": 16,
+      "shapes": [
+        [1, 8192, 0, 16]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 3,
+      "load": "long",
+      "rep": 1,
+      "source_pid": 1075,
+      "prefill_steps": 32,
+      "shapes": [
+        [1, 4096, 0, 32]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 3,
+      "load": "long",
+      "rep": 1,
+      "source_pid": 1606,
+      "prefill_steps": 16,
+      "shapes": [
+        [1, 8192, 0, 16]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 3,
+      "load": "long",
+      "rep": 2,
+      "source_pid": 1075,
+      "prefill_steps": 32,
+      "shapes": [
+        [1, 4096, 0, 32]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 3,
+      "load": "long",
+      "rep": 2,
+      "source_pid": 1606,
+      "prefill_steps": 16,
+      "shapes": [
+        [1, 8192, 0, 16]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 3,
+      "load": "long",
+      "rep": 3,
+      "source_pid": 1075,
+      "prefill_steps": 32,
+      "shapes": [
+        [1, 4096, 0, 32]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 3,
+      "load": "long",
+      "rep": 3,
+      "source_pid": 1606,
+      "prefill_steps": 16,
+      "shapes": [
+        [1, 8192, 0, 16]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 4,
+      "load": "burst",
+      "rep": 0,
+      "source_pid": 2207,
+      "prefill_steps": 10,
+      "shapes": [
+        [1, 4096, 0, 2],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 4],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 2]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 4,
+      "load": "burst",
+      "rep": 0,
+      "source_pid": 1606,
+      "prefill_steps": 7,
+      "shapes": [
+        [1, 8192, 0, 1],
+        [2, 8192, 0, 1],
+        [1, 4096, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 4,
+      "load": "burst",
+      "rep": 1,
+      "source_pid": 2207,
+      "prefill_steps": 10,
+      "shapes": [
+        [1, 4096, 0, 2],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 4],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 2]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 4,
+      "load": "burst",
+      "rep": 1,
+      "source_pid": 1606,
+      "prefill_steps": 6,
+      "shapes": [
+        [1, 8192, 0, 1],
+        [2, 8192, 0, 1],
+        [1, 4096, 0, 1],
+        [1, 8192, 0, 1],
+        [2, 8192, 0, 1],
+        [1, 4096, 0, 1]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 4,
+      "load": "burst",
+      "rep": 2,
+      "source_pid": 2207,
+      "prefill_steps": 11,
+      "shapes": [
+        [1, 4096, 0, 2],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 4],
+        [1, 2048, 0, 1],
+        [1, 4096, 0, 2],
+        [1, 2048, 0, 1]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 4,
+      "load": "burst",
+      "rep": 2,
+      "source_pid": 1606,
+      "prefill_steps": 7,
+      "shapes": [
+        [1, 8192, 0, 1],
+        [2, 8192, 0, 1],
+        [1, 4096, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 4,
+      "load": "burst",
+      "rep": 3,
+      "source_pid": 2207,
+      "prefill_steps": 11,
+      "shapes": [
+        [1, 4096, 0, 2],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 4],
+        [1, 2048, 0, 1],
+        [1, 4096, 0, 2],
+        [1, 2048, 0, 1]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 4,
+      "load": "burst",
+      "rep": 3,
+      "source_pid": 1606,
+      "prefill_steps": 6,
+      "shapes": [
+        [1, 8192, 0, 1],
+        [2, 8192, 0, 1],
+        [1, 4096, 0, 1],
+        [1, 8192, 0, 1],
+        [2, 8192, 0, 1],
+        [1, 4096, 0, 1]
+      ]
+    },
+    {
+      "budget": 4096,
+      "block": 4,
+      "load": "burst",
+      "rep": 4,
+      "source_pid": 2207,
+      "prefill_steps": 11,
+      "shapes": [
+        [1, 4096, 0, 2],
+        [2, 4096, 0, 1],
+        [1, 4096, 0, 4],
+        [1, 2048, 0, 1],
+        [1, 4096, 0, 2],
+        [1, 2048, 0, 1]
+      ]
+    },
+    {
+      "budget": 8192,
+      "block": 4,
+      "load": "burst",
+      "rep": 4,
+      "source_pid": 1606,
+      "prefill_steps": 7,
+      "shapes": [
+        [1, 8192, 0, 1],
+        [2, 8192, 0, 1],
+        [1, 4096, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1],
+        [1, 8192, 0, 1],
+        [1, 2048, 0, 1]
+      ]
+    }
+  ]
+}
