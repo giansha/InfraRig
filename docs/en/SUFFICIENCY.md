@@ -42,6 +42,21 @@ Pipeline slightly increased MAPE but cut both 5090 D shortlists from four to two
 
 A fixed Prefetch M8 choice identified after reveal also had just 3.94% worst regret. Compare against a preregistered fixed policy and a screening baseline with the same retest budget. To reproduce, pool `predicted_ns` and `observed_ns` across implementations under `study()[case]["models"][level][variant]` before taking minima. The script's `choice` compares M within each implementation.
 
+<a id="p0-screening"></a>
+
+### P0 joint scoring
+
+The evaluator scores tile selection within one implementation, implementation selection at a fixed tile size, and joint selection. Pipeline retained multiple candidates in all four joint decisions under the 3% prediction band, so unique recommendation coverage was 0/4. Of 144 candidate pairs, 17 had measured gaps within 3%. Pipeline gave 106 correct directions, 12 incorrect directions, and 9 abstentions across the other 127 pairs. The 3% band is a diagnostic convention pending an independent noise estimate. [Evaluator](../../experiments/grouped/evaluation.py)
+
+| Device and load | Matched K | Pipeline regret after retest | Work-and-wave baseline regret after retest | Expected uniform random K regret after retest |
+|---|---:|---:|---:|---:|
+| 4070 Laptop even | 4 | 0% | 0.75% | 1.39% |
+| 4070 Laptop skew | 4 | 0% | 0.86% | 1.31% |
+| 5090 D even | 2 | 3.94% | 6.31% | 13.19% |
+| 5090 D skew | 2 | 0% | 3.20% | 10.82% |
+
+Retest regret uses the measured fastest option within the shortlist. The work-and-wave baseline breaks predicted ties by candidate ID, which can affect its scores. The evaluator reports K=1–4 for each model and enumerates all random K subsets without replacement. The post hoc Prefetch M8 baseline still needs independent validation alongside the models. The fixed-efficiency baseline covers only the original implementation on the 4070 Laptop. Offline estimate times and sums of observed device graph times are reported separately. A full search also incurs compilation, warmup, and repeated timing.
+
 ## 2. Service decisions under error
 
 The [Qwen4 study](../../experiments/qwen/sensitivity.py) replays the [v3 export](../../experiments/qwen/data/v3_burst.json) with source and config matching the [T5 hashes](../../experiments/qwen/data/pv.json). Four simultaneous 10240-token requests or one 131072-token request each generate 32 tokens. Sweep total token budgets 2048/4096/8192 including decode and admission caps 1/2 for bursts, 2 for long. Keep graph coverage at two sequences and seed 42.
@@ -84,7 +99,28 @@ The [QSA control](../zh/PREFILL_CTA_DIAGNOSIS.md) used 2048-token chunks. Each o
 
 Only five pairs per order, different inputs, incomplete clock records and within-path output variation limit inference. The call dependency changed. Order effects, numerical equivalence and stable gains remain unresolved. Neither cumulative synchronization time nor paired medians estimate $h$. Interleave 4096/8192 on matched traffic, checking actual chunks, mixed batches, cache state and speculative acceptance. Separate blocked submission, device progress and downstream waits.
 
-## 3. Independent evaluation plan
+<a id="p0-serving"></a>
+
+### P0 device comparison for 4096 and 8192
+
+An isolated SGLang service on RTX 5090 D changed `chunked_prefill_size` across matched synthetic inputs. Admission was capped at two. Both settings used FP4 KV, Exact-V FP16 PV, DFLASH, and HiCache with mixed batching and prefill CUDA Graphs disabled. All 88 accepted requests had cold prefixes and generated 32 tokens. Bursts had ten pairs, five in each configuration order. The second group ran 8192 after long requests in the same process, so the process histories differed. Long requests had four pairs in 4096-first order. Earlier runs that overlapped an undrained request were excluded. [Observation slice](../../experiments/qwen/data/p0_serving.jsonl)
+
+| Workload | Valid runs per setting | Median 4096 wall | Median 8192 wall | Paired wall ratio 8192 / 4096 |
+|---|---:|---:|---:|---|
+| 4 × 10K | 10 | 2.388 s | 2.904 s | Median 1.214, range 1.070–1.310 |
+| 128K | 4 | 32.265 s | 42.099 s | Median 1.113, range 0.217–3.720 |
+
+- **Burst.** 4096 won all ten pairs. 8192 was 28.7% and 11.5% slower by the median paired ratio in the two configuration orders. For 4096 / 8192, median per-request TTFT was 1.285 / 1.642 s, median client TPOT proxy was 14.19 / 9.68 ms, and median goodput proxy under the earlier SLO was 1.042 / 0.344 requests/s. Generated token sequences matched in 36 of 40 corresponding requests. The TPOT proxy includes response tail and client overhead.
+- **128K.** Each setting won two pairs and all four generated sequences matched. Server-reported prefill took 54.41 / 63.41 s on the first pair. The other three 8192 prefills took 6.70–6.74 s. Two responses took another 31.65 s and 39.02 s after the first client SSE event. Variability occurs in separate windows. Dependency and device-level causes remain unidentified.
+- **Observed batches.** Scheduler PID, serial client run order, and new-token totals yield 10–11 / 6–7 prefill batches at 4096 / 8192 for the burst, and 32 / 16 for 128K. The slice preserves new sequence and token counts per batch. Measuring submission and device overlap requires request identity and CUDA correlations beyond the batch logs. [Batch slice](../../experiments/qwen/data/p0_serving_batches.json)
+- **Traces and clocks.** One separate instrumented burst per setting recorded 11 / 7 prefill scopes. Matching CUDA runtime and driver events showed zero of 103,229 kernels ending before the associated host call began at 4096. At 8192, 15,181 of 96,019 kernels violated that order, invalidating its cross-domain timing. The nominally one-second GPU polling also had gaps of 50.09 / 58.54 seconds, so clock-normalized comparison remains unavailable. [Trace summary](../../experiments/qwen/data/p0_serving_trace.json) · [Telemetry coverage](../../experiments/qwen/data/p0_serving_telemetry.json)
+- **Simulation comparison.** The simulator uses a total token budget. The 4096/8192 burst runs have 12/6 prefill-containing steps, including 8/2 mixed steps. The real service uses a chunk limit, `max_prefill_tokens=16384`, and no mixed batches. The simulator predicted faster burst completion at 8192, opposite to both measured configuration orders. The observed gap may include scheduling, speculative acceptance, and runtime state. The exposed critical-path host increment per additional step remains unidentified. The 8.15 and 11.07 ms thresholds remain conditional simulation results. [Simulation batch probe](../../experiments/qwen/p0_reference.py)
+
+Run `python -m review.p0_serving_score experiments/qwen/data/p0_serving.jsonl` to replay the paired and per-request scores. The acquisition record documents launch conditions, provenance limits, and target restoration. [Acquisition record](../../review/p0_serving_live_preflight.md)
+
+## 3. Independent candidates reserved, pending preregistration
+
+The P0 audit registers T6, the 36 diagnostic cases, CTA counters, prior service experiments, and this round's 4096/8192 comparisons as exposed. V3 reserves a vectorized-load implementation on the same task. V2 reserves two new expert row distributions at fixed N and K. Serving reserves a mixed-length, three-request workload with cold prefixes. The manifest records candidate identities, permitted evidence, search scope, and prerequisites for preregistration. Confirm novelty against the candidate sources and prior run records before freezing. [Holdout manifest](../../experiments/validation/holdout_manifest.json)
 
 **Reserve holdouts before developing local models.** Study two identifies sensitive calls, shapes, dependencies and error budgets. Study one compares costs for these plans and feeds predictions back into serving replay. Study three evaluates two levels independently. Keep FP32 T6 error ratios out of Qwen4 NVFP4.
 
@@ -111,6 +147,8 @@ Evaluate tasks separately. Choose thresholds, aggregation and compute budgets in
 
 ```powershell
 python -m experiments.grouped.sufficiency
+python -m experiments.grouped.evaluation
 python -m experiments.qwen.sensitivity
+python -m experiments.qwen.p0_reference
 python -m experiments.strata.sensitivity
 ```
