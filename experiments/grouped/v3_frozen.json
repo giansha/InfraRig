@@ -1,0 +1,236 @@
+{
+  "schema": 1,
+  "static": [
+    "NVIDIA GeForce RTX 4070 Laptop GPU|8 9 36 128 1980000 8001000 33554432 38 1280 24 38 1536 12 38 2048 6",
+    "vector 4 39 1280 24",
+    "vector 8 39 1536 12",
+    "vector 16 37 2048 6"
+  ],
+  "compiler": "nvcc 12.4.99 -O3 -std=c++17 -arch=sm_89",
+  "sha256": {
+    "benchmark.cu": "b86cce396df3f64a3eff53039f3f15e8ce91ea4102dc3a09aa03e3371dfff2fd",
+    "v3_vector.cu": "0c924716a9499460906da15eebe29b6a1eeb0a9e06197be801a56a98703b6b6f",
+    "v3_study.py": "463f2156a956d07e6ab09e0032927111def3d69903c1adc3758b2db6d6d13b14",
+    "executable": "6fe3aa2dc1ea7a550980cad4cf4d3dc00602cf9fa2bf433739ebc27054225077"
+  },
+  "loads": {
+    "even": [
+      79,
+      77,
+      73,
+      71
+    ],
+    "skew": [
+      263,
+      19,
+      11,
+      7
+    ]
+  },
+  "scenarios": {
+    "central": [
+      256,
+      2
+    ],
+    "low": [
+      128,
+      4
+    ],
+    "high": [
+      512,
+      1
+    ]
+  },
+  "bounds": {
+    "tie_percent": 3,
+    "relative_mad_percent": 10,
+    "seconds_per_point": 30
+  },
+  "points": {
+    "even": {
+      "central": {
+        "scalar": {
+          "4": {
+            "physical_ns": 6569.472502805836,
+            "estimate_ns": 6569.472502805836
+          },
+          "8": {
+            "physical_ns": 4490.909090909091,
+            "estimate_ns": 4490.909090909091
+          },
+          "16": {
+            "physical_ns": 4555.555555555556,
+            "estimate_ns": 4555.555555555556
+          }
+        },
+        "vector": {
+          "4": {
+            "physical_ns": 6569.472502805836,
+            "estimate_ns": 6569.472502805836
+          },
+          "8": {
+            "physical_ns": 4490.909090909091,
+            "estimate_ns": 4490.909090909091
+          },
+          "16": {
+            "physical_ns": 4555.555555555556,
+            "estimate_ns": 4555.555555555556
+          }
+        }
+      },
+      "low": {
+        "scalar": {
+          "4": {
+            "physical_ns": 6569.472502805836,
+            "estimate_ns": 6569.472502805836
+          },
+          "8": {
+            "physical_ns": 4490.909090909091,
+            "estimate_ns": 4490.909090909091
+          },
+          "16": {
+            "physical_ns": 4555.555555555556,
+            "estimate_ns": 4555.555555555556
+          }
+        },
+        "vector": {
+          "4": {
+            "physical_ns": 6569.472502805836,
+            "estimate_ns": 6569.472502805836
+          },
+          "8": {
+            "physical_ns": 4490.909090909091,
+            "estimate_ns": 4490.909090909091
+          },
+          "16": {
+            "physical_ns": 4555.555555555556,
+            "estimate_ns": 4555.555555555556
+          }
+        }
+      },
+      "high": {
+        "scalar": {
+          "4": {
+            "physical_ns": 6569.472502805836,
+            "estimate_ns": 6569.472502805836
+          },
+          "8": {
+            "physical_ns": 4490.909090909091,
+            "estimate_ns": 4490.909090909091
+          },
+          "16": {
+            "physical_ns": 4555.555555555556,
+            "estimate_ns": 4555.555555555556
+          }
+        },
+        "vector": {
+          "4": {
+            "physical_ns": 6569.472502805836,
+            "estimate_ns": 6569.472502805836
+          },
+          "8": {
+            "physical_ns": 4490.909090909091,
+            "estimate_ns": 4490.909090909091
+          },
+          "16": {
+            "physical_ns": 4555.555555555556,
+            "estimate_ns": 4555.555555555556
+          }
+        }
+      }
+    },
+    "skew": {
+      "central": {
+        "scalar": {
+          "4": {
+            "physical_ns": 6512.008978675645,
+            "estimate_ns": 6512.008978675645
+          },
+          "8": {
+            "physical_ns": 4490.909090909091,
+            "estimate_ns": 4490.909090909091
+          },
+          "16": {
+            "physical_ns": 4555.555555555556,
+            "estimate_ns": 4555.555555555556
+          }
+        },
+        "vector": {
+          "4": {
+            "physical_ns": 6512.008978675645,
+            "estimate_ns": 6512.008978675645
+          },
+          "8": {
+            "physical_ns": 4490.909090909091,
+            "estimate_ns": 4490.909090909091
+          },
+          "16": {
+            "physical_ns": 4555.555555555556,
+            "estimate_ns": 4555.555555555556
+          }
+        }
+      },
+      "low": {
+        "scalar": {
+          "4": {
+            "physical_ns": 6512.008978675645,
+            "estimate_ns": 6512.008978675645
+          },
+          "8": {
+            "physical_ns": 4490.909090909091,
+            "estimate_ns": 4490.909090909091
+          },
+          "16": {
+            "physical_ns": 4555.555555555556,
+            "estimate_ns": 4555.555555555556
+          }
+        },
+        "vector": {
+          "4": {
+            "physical_ns": 6512.008978675645,
+            "estimate_ns": 6512.008978675645
+          },
+          "8": {
+            "physical_ns": 4490.909090909091,
+            "estimate_ns": 4490.909090909091
+          },
+          "16": {
+            "physical_ns": 4555.555555555556,
+            "estimate_ns": 4555.555555555556
+          }
+        }
+      },
+      "high": {
+        "scalar": {
+          "4": {
+            "physical_ns": 6512.008978675645,
+            "estimate_ns": 6512.008978675645
+          },
+          "8": {
+            "physical_ns": 4490.909090909091,
+            "estimate_ns": 4490.909090909091
+          },
+          "16": {
+            "physical_ns": 4555.555555555556,
+            "estimate_ns": 4555.555555555556
+          }
+        },
+        "vector": {
+          "4": {
+            "physical_ns": 6512.008978675645,
+            "estimate_ns": 6512.008978675645
+          },
+          "8": {
+            "physical_ns": 4490.909090909091,
+            "estimate_ns": 4490.909090909091
+          },
+          "16": {
+            "physical_ns": 4555.555555555556,
+            "estimate_ns": 4555.555555555556
+          }
+        }
+      }
+    }
+  },
+  "forecast_compute_ns": 6543000
+}
