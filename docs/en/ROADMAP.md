@@ -19,7 +19,7 @@ InfraRig already ships the deterministic reference kernel, 7-layer composable st
 - **First-Principles Operators, Heterogeneous Hardware & Microbenchmark Calibration**: Provides vendor-neutral hardware abstractions (`DeviceSpec`: `GPU` / `NPU` / `TPU` and heterogeneous `NodeSpec`), extensible quantization rules (`DType` / `QuantPolicy.from_hf_config()`), model derivation (`ModelArch` / `derive_layer_params()` / `EfficiencySpec.roofline()`), and reusable per-layer CSV microbenchmark tooling (`CalibrationStore` / `build_bench_plan` / `run_microbench`).
 - **Standalone Workspaces & Zero-Code Exports**: Engineers and agents assemble mixed-fidelity graphs via `Workspace`, `@subsystem`, `refine`, and `expand` while preserving `metadata.hierarchy`; compiled models replay standalone via `python -m infrarig <model.json>` and export Perfetto Trace JSON, collapsible hierarchical Mermaid/DOT topologies, and standalone SVG swimlanes (L1 visualization baseline).
 
-**Phase 3 remains open.** The v0.1 execution and replay contracts pass controlled counterexamples. v0.2A supports interchangeable matrix plans and v0.2B has case-specific offline diagnostics. The first T6 reveal on a 4070 Laptop had 73.53% mean absolute percentage error across six forecasts. Neither load got a unique recommendation. The subsequent 5090 D comparison used standalone microbenchmarks. Cross-device accuracy, blind serving predictions and recommendations under cluster failures remain unverified.
+**Phase 3 remains open.** The v0.1 execution and replay contracts pass controlled counterexamples. v0.2A supports interchangeable matrix plans and v0.2B has case-specific offline diagnostics. The first T6 reveal on a 4070 Laptop had 73.53% mean absolute percentage error across six forecasts. Neither load got a unique recommendation. The subsequent 5090 D comparison used standalone microbenchmarks. A [prospectively frozen comparison](#evoengine-case) supported the first choice for one fixed serving workload. Cross-device accuracy, broader serving validation, and recommendations under cluster failures remain open.
 
 See [Simulation Principles](INFERENCE_SIMULATION_PRINCIPLES.md), [Workspace Guide](WORKSPACE.md), and [Model Library Spec](MODEL_LIBRARY.md).
 
@@ -43,11 +43,23 @@ See [Simulation Principles](INFERENCE_SIMULATION_PRINCIPLES.md), [Workspace Guid
 | **v0.1** | Assemble single- and multi-node topologies (operator pipelines, MoE EP, PD disaggregation, continuous batching, tiered caching, speculative decoding, open/closed workloads) in standalone Python workspaces using the 7-layer library and `@subsystem`, with optional CSV microbenchmark calibration, zero-code JSON replay, and L1 exports (Perfetto / Mermaid / DOT / SVG) | Phases 2–3 |
 | **v0.2A · Analytical prediction** | Predict cost changes across unseen shapes and optimizations from algorithmic work, implementation paths and hardware resources. Select fidelity by decision sensitivity. Report assumptions, validity and simulation cost. See the [architecture draft](ARCHITECTURE_V02A.md) and [acceptance matrix](ARCHITECTURE_V02A.md#acceptance) | Phase 3 · [First results](T4_T6_RESULTS.md) |
 | **v0.2B · Measured comparison** | Import profiles and traces, correlate objects and events, and locate the earliest divergence by scope. Separate structural, parameter, measurement and runtime state effects. Provide a read-only inspector | Phases 3–4 |
-| **v0.3A · Design space exploration** | Declare variables, constraints and objectives in a workspace. Compare parameters, implementations, algorithms, topologies, devices and workloads. Screen infeasible designs and report Pareto frontiers, sensitivities and reversal conditions | Phase 4 |
+| **v0.3A · Design space exploration** | First, help users [choose which candidate to test](#first-trial). Then extend workspaces to search across combinations of parameters, implementations, algorithms, topologies, devices, and workloads under explicit objectives and constraints. Report Pareto frontiers, sensitivities and reversal conditions | First workflow starts in Phase 3. Full capability belongs to Phase 4 |
 | **v0.3B · Agent research** | Agents assemble models, propose candidates and competing explanations, select local refinements and plan minimal probes. Review structural changes alongside evidence | Phase 4 |
 | **v0.4** | Transfer structures, priors, counterexamples and failure conditions across architectures. Evaluate benefits and negative transfer. Synchronize graphical topology editing with user workspaces | Phase 5 |
 | **v0.5** | Evaluate PD ratios, EP balancing, degraded links, restarts, timeout rerouting and state recovery in heterogeneous clusters. Compare zero-shot and partially calibrated recommendations and probe plans | Phase 6 |
 | **Future** | Self-hosted inference infrastructure bootstrap optimization, cross-generation state handoff, and safe rollback | Phase 7 |
+
+<a id="first-trial"></a>
+
+### Near-term priority · Help users choose which candidate to test first
+
+**Start with the question a user faces when the budget covers only one trial. Which candidate should they try?** Users specify alternatives, workload, service metrics, capacity constraints, and measurement budget in a Python workspace. InfraRig replays the alternatives under matched conditions and explains its first choice and when the ranking would reverse. When the evidence cannot separate candidates, it reports a tie or abstains and identifies the unknown most likely to change the choice. Users can replay the recommendation without an agent or pass it to EvoEngine or another planner as optional input. The receiving tool retains independent acceptance.
+
+First-trial recommendations and **v0.2A analytical accuracy** proceed in parallel and have separate acceptance criteria. Compare first choices against a simple rule or an existing planning method under the same objective, workload, evidence, and measurement budget. Report decision regret, recommendation coverage, and actual verification cost. The analytical track measures latency error, gain estimates, and simulation cost on unseen shapes, implementations, and hardware. Prioritize local refinements that can change a ranking or feasibility decision, and continue to score absolute accuracy independently.
+
+<a id="evoengine-case"></a>
+
+**Archived · EvoEngine/Qwen4 two-bucket comparison.** In the prospectively frozen trial, InfraRig's first choice of pre-capturing the 1536-token bucket beat the net-busy-time baseline choice of on-demand capture for 1024 tokens in all three blocks. The median paired reduction in mean TTFT was **20.88%**, below the frozen **30.67%–35.74%** range. This supports first-trial selection for one fixed workload. Broader recommendations need independent cases with different system structures. This case remains available for replay and for regression checks on ranking and gain error. Its measurement work is closed. [Frozen protocol (Chinese)](../../experiments/evoengine/QWEN_CAMPAIGN_PROTOCOL.md) · [Device results (Chinese)](../../experiments/evoengine/QWEN_CAMPAIGN_RESULTS.md)
 
 <a id="sufficiency"></a>
 
@@ -55,7 +67,7 @@ See [Simulation Principles](INFERENCE_SIMULATION_PRINCIPLES.md), [Workspace Guid
 
 **Study two identifies errors that matter to serving. Study one works in parallel to find the simplest model that separates the alternatives. Feed its predictions back into the same serving graph for independent evaluation in study three.** This remains v0.2A/B work. Score timing, unique recommendations and screening separately.
 
-In the [retrospective joint comparison](SUFFICIENCY.md#joint), Pipeline slightly increased MAPE but retained 12 of 36 options including three of four measured winners. A simple fixed policy also did well. Screening benefits remain unverified. The fixed host term accounted for about 88%–89% of the simulated makespan gap in [two workloads](SUFFICIENCY.md#host). [Device diagnostics](../zh/PREFILL_CTA_DIAGNOSIS.md) confirmed a QSA dependency change. Gains and real chunk thresholds remain unknown. Study three awaits preregistration.
+In the [retrospective joint comparison](SUFFICIENCY.md#joint), Pipeline slightly increased MAPE but retained 12 of 36 options including three of four measured winners. A simple fixed policy also did well. Screening benefits remain unverified. The fixed host term accounted for about 88%–89% of the simulated makespan gap in [two workloads](SUFFICIENCY.md#host). [Device diagnostics](../zh/PREFILL_CTA_DIAGNOSIS.md) confirmed a QSA dependency change. Gains and real chunk thresholds remain unknown. Study three's planned cross-implementation, cross-shape, and serving holdouts still require separate preregistration.
 
 | Priority | Work | Deliverable and decision |
 |---|---|---|
@@ -79,7 +91,7 @@ Keep the DES contract, two public IRs, optional providers and workspace boundari
 |---|---|
 | v0.2A | Freeze inputs, models, forecasts and compute budget. Compare latency error, direction of gains, bottlenecks and simulation time per design with a fixed-efficiency baseline on independently held-out shapes and implementations. Mark unmeasured forecasts as awaiting validation |
 | v0.2B | Reconstruct timing boundaries and review the earliest divergence and competing explanations. Preserve raw anomalies and evaluate corrections on fresh holdouts |
-| v0.3A | Reproduce screening, rankings or ties under matched quality constraints, service objectives and offered traffic. Report reversal conditions, decision regret and search cost |
+| v0.3A · First-trial recommendation | Compare with a declared simple rule or existing planning method under matched quality constraints, service targets, traffic, and measurement budgets. Report what to try first, when to abstain, recommendation coverage, decision regret, and verification cost. Then expand to larger candidate sets and joint search |
 | v0.3B | Compare against a human-authored workspace given the same evidence and budget. Check whether the agent cuts modeling or measurement cost while preserving decision quality |
 
 <a id="t4-t6"></a>
