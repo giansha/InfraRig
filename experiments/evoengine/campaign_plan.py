@@ -34,12 +34,12 @@ def build_plan(
         "hypothesis": (
             f"{candidate} has lower mean TTFT than {reference} under arrival window {window}."
         ),
-        "measurement_boundary": (
+        "measurement_boundary": report.get("measurement_boundary") or (
             "Mean request arrival to first token across the fixed external trace, "
             "including queueing and on-demand capture. Start the arrival clock when common engine "
             "initialization ends, before any policy-specific capture; record ready separately."
         ),
-        "state_protocol": (
+        "state_protocol": report.get("state_protocol") or (
             "Run policies in isolated repeated processes with common weights, hardware and "
             "pre-epoch initialization; send identical distinct cold-prefix inputs at the attached "
             "offsets, including requests arriving before ready. No change in batch size. "
@@ -81,12 +81,14 @@ def main():
     for arg in ("task-slug", "direction-id", "base-commit", "evidence-path"):
         parser.add_argument(f"--{arg}", required=True)
     parser.add_argument("--task-path")
+    parser.add_argument("--forecast-output", type=Path)
     parser.add_argument("--worker-minutes", type=float, required=True)
     parser.add_argument("--verification-minutes", type=float, required=True)
     args = parser.parse_args()
     try:
+        report = json.loads(args.report.read_text(encoding="utf-8-sig"))
         document = build_plan(
-            json.loads(args.report.read_text(encoding="utf-8-sig")),
+            report,
             task_slug=args.task_slug,
             direction_id=args.direction_id,
             base_commit=args.base_commit,
@@ -96,6 +98,19 @@ def main():
         )
     except ValueError as exc:
         parser.error(str(exc))
+    if args.forecast_output:
+        advice = {
+            "schema_version": 1,
+            "provider": "infrarig",
+            "metric_name": document["metric_name"],
+            "reference": report["profile_choice"],
+            "candidate": report["timeline_choice"],
+            "expected_gain_percent": document["expected_gain_percent"],
+            "evidence_mode": report["evidence_mode"],
+        }
+        with args.forecast_output.open("x", encoding="utf-8") as stream:
+            json.dump(advice, stream, indent=2, allow_nan=False)
+            stream.write("\n")
     print(json.dumps(document, indent=2, allow_nan=False))
 
 

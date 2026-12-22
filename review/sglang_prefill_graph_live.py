@@ -38,10 +38,14 @@ def run_scheduler_probe(*args, **kwargs):
     arm = os.environ["INFRARIG_GRAPH_ARM"]
     path = Path(os.environ["INFRARIG_GRAPH_EVENTS"])
     timed = os.environ["INFRARIG_GRAPH_TIMED"] == "1"
+    bucket = int(os.environ.get("INFRARIG_GRAPH_BUCKET", BUCKET))
+    trigger_rid = os.environ.get("INFRARIG_GRAPH_TRIGGER_RID")
+    exact_bucket = os.environ.get("INFRARIG_GRAPH_EXACT_BUCKET") == "1"
     original_capture = setup.capture_prefill_graph
     original_handle = Scheduler.handle_generate_request
     original_forward = ModelRunner._forward_raw
     original_replay = BreakableCudaGraphBackend.replay
+    original_can_run = PrefillCudaGraphRunner.can_run_graph
     seen_measurement = False
     current_rid = None
     replay_segments = 0
@@ -79,9 +83,10 @@ def run_scheduler_probe(*args, **kwargs):
     def handle(self, recv_req, **options):
         nonlocal seen_measurement, current_rid
         current_rid = recv_req.rid
-        if current_rid.startswith("measure-") and not seen_measurement:
+        trigger = current_rid == trigger_rid if trigger_rid else current_rid.startswith("measure-")
+        if trigger and not seen_measurement:
             seen_measurement = True
-            if recv_req.input_ids is None or len(recv_req.input_ids) != BUCKET:
+            if recv_req.input_ids is None or len(recv_req.input_ids) != bucket:
                 raise RuntimeError("first measured request does not match the registered bucket")
             emit(
                 path,
@@ -106,6 +111,11 @@ def run_scheduler_probe(*args, **kwargs):
         replay_segments += len(self._graphs[shape_key]._segments)
         return result
 
+    def can_run(self, batch):
+        return (not exact_bucket or len(batch.input_ids) == bucket) and original_can_run(
+            self, batch
+        )
+
     def forward(self, batch, *args, **kwargs):
         previous = replay_segments
         output = original_forward(self, batch, *args, **kwargs)
@@ -126,10 +136,12 @@ def run_scheduler_probe(*args, **kwargs):
     Scheduler.handle_generate_request = handle
     ModelRunner._forward_raw = forward
     BreakableCudaGraphBackend.replay = replay
+    if exact_bucket:
+        PrefillCudaGraphRunner.can_run_graph = can_run
     return run_scheduler_process(*args, **kwargs)
 
 
-def engine_options(arm):
+def engine_options(arm, bucket=BUCKET):
     return {
         "model_path": str(MODEL),
         "trust_remote_code": True,
@@ -147,7 +159,7 @@ def engine_options(arm):
         "max_mamba_cache_size": 11,
         "cuda_graph_max_bs_decode": 2,
         "cuda_graph_backend_prefill": "disabled" if arm == "eager" else "breakable",
-        "cuda_graph_bs_prefill": [BUCKET],
+        "cuda_graph_bs_prefill": [bucket],
         "chunked_prefill_size": 2048,
         "context_length": 8192,
         "max_total_tokens": 8192,
@@ -166,7 +178,7 @@ def engine_options(arm):
     }
 
 
-def run_request(engine, length, seed, label, *, timed):
+def run_request(engine, length, seed, label, *, timed, first_timestamp=False):
     generator = random.Random(seed)
     ids = [1000 + seed % 900] + [generator.randrange(2000, 16000) for _ in range(length - 1)]
     start = time.perf_counter_ns() if timed else None
@@ -177,7 +189,8 @@ def run_request(engine, length, seed, label, *, timed):
         stream=True,
     )
     first = next(chunks)
-    latency = time.perf_counter_ns() - start if timed else None
+    first_at = time.perf_counter_ns() if timed else None
+    latency = first_at - start if timed else None
     for _ in chunks:
         raise RuntimeError("unexpected second stream item for single-token output")
     meta = first["meta_info"]
@@ -185,7 +198,8 @@ def run_request(engine, length, seed, label, *, timed):
         raise RuntimeError(f"request {label} did not run as a cold {length}-token input")
     if len(first["output_ids"]) != 1:
         raise RuntimeError("expected exactly one generated token")
-    return latency, first["output_ids"][0], ids
+    result = latency, first["output_ids"][0], ids
+    return (*result, first_at) if first_timestamp else result
 
 
 def run_arm(arm, block, count, events, *, timed):
