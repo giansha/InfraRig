@@ -15,6 +15,7 @@
 </p>
 
 <p>
+  <img src="https://img.shields.io/badge/Status-积极开发中-F59E0B?style=flat-square" alt="状态：积极开发中">
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/DES_Kernel-Exact_Rational-0EA5E9?style=flat-square" alt="Exact Rational DES Kernel">
   <img src="https://img.shields.io/badge/Catalog-48_Blocks_%C2%B7_6_Layers-10B981?style=flat-square" alt="Catalog 48 Blocks">
@@ -34,6 +35,9 @@
 </div>
 
 ---
+
+> [!NOTE]
+> **项目状态：此项目仍在积极开发中（Active Development）**，模型库、接口契约与文档会持续演进，可能包含不兼容变更。
 
 **InfraRig** 面向推理基础设施工程师与 AI Agent。用 Python 组合硬件、模型、调度与通信，在给定假设下推演争用、缓存生命周期、流量突增和链路降级，并与实机轨迹对照。
 

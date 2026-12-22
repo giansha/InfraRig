@@ -15,6 +15,7 @@
 </p>
 
 <p>
+  <img src="https://img.shields.io/badge/Status-Active_Development-F59E0B?style=flat-square" alt="Status: Active Development">
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/DES_Kernel-Exact_Rational-0EA5E9?style=flat-square" alt="Exact Rational DES Kernel">
   <img src="https://img.shields.io/badge/Catalog-48_Blocks_%C2%B7_6_Layers-10B981?style=flat-square" alt="Catalog 48 Blocks">
@@ -34,6 +35,9 @@
 </div>
 
 ---
+
+> [!NOTE]
+> **Project Status: This project is still under active development.** The model library, API contracts, and documentation are evolving rapidly and may include breaking changes.
 
 **InfraRig** is a general-purpose discrete-event simulation (DES) and performance tuning workbench built for inference infrastructure engineers and AI agents. Before committing expensive multi-GPU or multi-node clusters to exhaustive benchmarking, compose hardware specs, model architectures, schedulers, and interconnect topologies in standard Python to analyze resource contention, cache lifecycles, traffic bursts, link degradation, and multi-granularity bottlenecks.
 
