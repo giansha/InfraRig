@@ -1,0 +1,1212 @@
+{
+  "scope": "scenario ranking, 40 MoE layers per Decode token, calibrated historical staging",
+  "source_sha256": "6a7023b0ee0e189dff22bf5c1912a8b65f47e37c84d8289a1ca5b4db1968d6e7",
+  "comparison": {
+    "low": {
+      "sequential_baseline": {
+        "schema": 1,
+        "reference": "off",
+        "metric": {
+          "name": "decode_moe_path",
+          "unit": "ms/token",
+          "direction": "lower",
+          "boundary": "40 MoE layers, shared CPU/DMA queues and GPU compute"
+        },
+        "tie_fraction": 0.03,
+        "evidence": "Strata v1 host/DMA/kernel observations and declared miss/use scenarios",
+        "measurement_budget": 1,
+        "first_trial": null,
+        "comparison": {
+          "low_accuracy": {
+            "settings": {
+              "misses": 12,
+              "variation": 4,
+              "useful": 0,
+              "faults": false
+            },
+            "candidates": {
+              "off": {
+                "value": 369.01062307848173,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 390.62477264128256,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 422.3286427040834,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off"
+            ],
+            "unresolved": [],
+            "winner": "off"
+          },
+          "medium_accuracy": {
+            "settings": {
+              "misses": 12,
+              "variation": 4,
+              "useful": 1,
+              "faults": false
+            },
+            "candidates": {
+              "off": {
+                "value": 369.01062307848173,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 361.23858465796155,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 392.9424547207624,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off",
+              "one"
+            ],
+            "unresolved": [],
+            "winner": null
+          },
+          "high_accuracy": {
+            "settings": {
+              "misses": 12,
+              "variation": 4,
+              "useful": 2,
+              "faults": false
+            },
+            "candidates": {
+              "off": {
+                "value": 369.01062307848173,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 361.23858465796155,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 363.55626673744143,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off",
+              "one",
+              "two"
+            ],
+            "unresolved": [],
+            "winner": null
+          },
+          "host_stall": {
+            "settings": {
+              "misses": 12,
+              "variation": 4,
+              "useful": 1,
+              "faults": true
+            },
+            "candidates": {
+              "off": {
+                "value": 493.92446877461435,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 481.88331185283835,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 519.5526011920076,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off",
+              "one"
+            ],
+            "unresolved": [],
+            "winner": null
+          }
+        },
+        "reversal_conditions": [
+          {
+            "scenarios": [
+              "low_accuracy",
+              "medium_accuracy"
+            ],
+            "changed_settings": [
+              "useful"
+            ]
+          },
+          {
+            "scenarios": [
+              "low_accuracy",
+              "high_accuracy"
+            ],
+            "changed_settings": [
+              "useful"
+            ]
+          },
+          {
+            "scenarios": [
+              "low_accuracy",
+              "host_stall"
+            ],
+            "changed_settings": [
+              "faults",
+              "useful"
+            ]
+          }
+        ],
+        "discriminating_settings": [
+          "useful"
+        ]
+      },
+      "event_replay": {
+        "schema": 1,
+        "reference": "off",
+        "metric": {
+          "name": "decode_moe_path",
+          "unit": "ms/token",
+          "direction": "lower",
+          "boundary": "40 MoE layers, shared CPU/DMA queues and GPU compute"
+        },
+        "tie_fraction": 0.03,
+        "evidence": "Strata v1 host/DMA/kernel observations and declared miss/use scenarios",
+        "measurement_budget": 1,
+        "first_trial": null,
+        "comparison": {
+          "low_accuracy": {
+            "settings": {
+              "misses": 12,
+              "variation": 4,
+              "useful": 0,
+              "faults": false
+            },
+            "candidates": {
+              "off": {
+                "value": 369.01062307848173,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 387.7965012767461,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 416.67209997501044,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off"
+            ],
+            "unresolved": [],
+            "winner": "off"
+          },
+          "medium_accuracy": {
+            "settings": {
+              "misses": 12,
+              "variation": 4,
+              "useful": 1,
+              "faults": false
+            },
+            "candidates": {
+              "off": {
+                "value": 369.01062307848173,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 358.41031329342513,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 387.2859119916895,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off",
+              "one"
+            ],
+            "unresolved": [],
+            "winner": null
+          },
+          "high_accuracy": {
+            "settings": {
+              "misses": 12,
+              "variation": 4,
+              "useful": 2,
+              "faults": false
+            },
+            "candidates": {
+              "off": {
+                "value": 369.01062307848173,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 358.41031329342513,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 357.8997240083685,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "one",
+              "two"
+            ],
+            "unresolved": [],
+            "winner": null
+          },
+          "host_stall": {
+            "settings": {
+              "misses": 12,
+              "variation": 4,
+              "useful": 1,
+              "faults": true
+            },
+            "candidates": {
+              "off": {
+                "value": 493.92446877461435,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 479.05504048830187,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 513.8960584629348,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "one"
+            ],
+            "unresolved": [],
+            "winner": "one"
+          }
+        },
+        "reversal_conditions": [
+          {
+            "scenarios": [
+              "low_accuracy",
+              "medium_accuracy"
+            ],
+            "changed_settings": [
+              "useful"
+            ]
+          },
+          {
+            "scenarios": [
+              "low_accuracy",
+              "high_accuracy"
+            ],
+            "changed_settings": [
+              "useful"
+            ]
+          },
+          {
+            "scenarios": [
+              "low_accuracy",
+              "host_stall"
+            ],
+            "changed_settings": [
+              "faults",
+              "useful"
+            ]
+          },
+          {
+            "scenarios": [
+              "medium_accuracy",
+              "host_stall"
+            ],
+            "changed_settings": [
+              "faults"
+            ]
+          },
+          {
+            "scenarios": [
+              "high_accuracy",
+              "host_stall"
+            ],
+            "changed_settings": [
+              "faults",
+              "useful"
+            ]
+          }
+        ],
+        "discriminating_settings": [
+          "faults",
+          "useful"
+        ]
+      }
+    },
+    "high": {
+      "sequential_baseline": {
+        "schema": 1,
+        "reference": "off",
+        "metric": {
+          "name": "decode_moe_path",
+          "unit": "ms/token",
+          "direction": "lower",
+          "boundary": "40 MoE layers, shared CPU/DMA queues and GPU compute"
+        },
+        "tie_fraction": 0.03,
+        "evidence": "Strata v1 host/DMA/kernel observations and declared miss/use scenarios",
+        "measurement_budget": 1,
+        "first_trial": null,
+        "comparison": {
+          "low_accuracy": {
+            "settings": {
+              "misses": 3,
+              "variation": 3,
+              "useful": 0,
+              "faults": false
+            },
+            "candidates": {
+              "off": {
+                "value": 98.50699523201423,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 120.12114479481504,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 151.82501485761586,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off"
+            ],
+            "unresolved": [],
+            "winner": "off"
+          },
+          "medium_accuracy": {
+            "settings": {
+              "misses": 3,
+              "variation": 3,
+              "useful": 1,
+              "faults": false
+            },
+            "candidates": {
+              "off": {
+                "value": 98.50699523201423,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 100.53035280593438,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 132.2342228687352,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off",
+              "one"
+            ],
+            "unresolved": [],
+            "winner": null
+          },
+          "high_accuracy": {
+            "settings": {
+              "misses": 3,
+              "variation": 3,
+              "useful": 2,
+              "faults": false
+            },
+            "candidates": {
+              "off": {
+                "value": 98.50699523201423,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 100.53035280593438,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 112.64343087985453,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off",
+              "one"
+            ],
+            "unresolved": [],
+            "winner": null
+          },
+          "host_stall": {
+            "settings": {
+              "misses": 3,
+              "variation": 3,
+              "useful": 1,
+              "faults": true
+            },
+            "candidates": {
+              "off": {
+                "value": 129.21060856488717,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 130.37636023009293,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 168.04564956926222,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off",
+              "one"
+            ],
+            "unresolved": [],
+            "winner": null
+          }
+        },
+        "reversal_conditions": [
+          {
+            "scenarios": [
+              "low_accuracy",
+              "medium_accuracy"
+            ],
+            "changed_settings": [
+              "useful"
+            ]
+          },
+          {
+            "scenarios": [
+              "low_accuracy",
+              "high_accuracy"
+            ],
+            "changed_settings": [
+              "useful"
+            ]
+          },
+          {
+            "scenarios": [
+              "low_accuracy",
+              "host_stall"
+            ],
+            "changed_settings": [
+              "faults",
+              "useful"
+            ]
+          }
+        ],
+        "discriminating_settings": [
+          "useful"
+        ]
+      },
+      "event_replay": {
+        "schema": 1,
+        "reference": "off",
+        "metric": {
+          "name": "decode_moe_path",
+          "unit": "ms/token",
+          "direction": "lower",
+          "boundary": "40 MoE layers, shared CPU/DMA queues and GPU compute"
+        },
+        "tie_fraction": 0.03,
+        "evidence": "Strata v1 host/DMA/kernel observations and declared miss/use scenarios",
+        "measurement_budget": 1,
+        "first_trial": null,
+        "comparison": {
+          "low_accuracy": {
+            "settings": {
+              "misses": 3,
+              "variation": 3,
+              "useful": 0,
+              "faults": false
+            },
+            "candidates": {
+              "off": {
+                "value": 98.50699523201423,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 117.10668242680516,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 146.05480090364736,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off"
+            ],
+            "unresolved": [],
+            "winner": "off"
+          },
+          "medium_accuracy": {
+            "settings": {
+              "misses": 3,
+              "variation": 3,
+              "useful": 1,
+              "faults": false
+            },
+            "candidates": {
+              "off": {
+                "value": 98.50699523201423,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 97.5158904379245,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 126.46400891476671,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off",
+              "one"
+            ],
+            "unresolved": [],
+            "winner": null
+          },
+          "high_accuracy": {
+            "settings": {
+              "misses": 3,
+              "variation": 3,
+              "useful": 2,
+              "faults": false
+            },
+            "candidates": {
+              "off": {
+                "value": 98.50699523201423,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 97.5158904379245,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 106.87321692588607,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off",
+              "one"
+            ],
+            "unresolved": [],
+            "winner": null
+          },
+          "host_stall": {
+            "settings": {
+              "misses": 3,
+              "variation": 3,
+              "useful": 1,
+              "faults": true
+            },
+            "candidates": {
+              "off": {
+                "value": 129.21060856488717,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "one": {
+                "value": 127.36189786208305,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              },
+              "two": {
+                "value": 162.27543561529373,
+                "constraints": {
+                  "same_routing_contract": true
+                },
+                "status": "feasible"
+              }
+            },
+            "tied": [
+              "off",
+              "one"
+            ],
+            "unresolved": [],
+            "winner": null
+          }
+        },
+        "reversal_conditions": [
+          {
+            "scenarios": [
+              "low_accuracy",
+              "medium_accuracy"
+            ],
+            "changed_settings": [
+              "useful"
+            ]
+          },
+          {
+            "scenarios": [
+              "low_accuracy",
+              "high_accuracy"
+            ],
+            "changed_settings": [
+              "useful"
+            ]
+          },
+          {
+            "scenarios": [
+              "low_accuracy",
+              "host_stall"
+            ],
+            "changed_settings": [
+              "faults",
+              "useful"
+            ]
+          }
+        ],
+        "discriminating_settings": [
+          "useful"
+        ]
+      }
+    }
+  },
+  "target_revision": "f447790e2bd9b6e3cfcea6a7e4171b8641713018",
+  "observer_sha256": "a9a30160007a6e1a72f9462ec6c0ab318e82a6dd7572939fee3792fe599b5849",
+  "timer_sha256": "51ad6df261973fe0c4b397f18bc0ecc9cb8b76949b4a32fe95036ca1a369c0a3",
+  "workload": {
+    "prompt": [
+      3958,
+      8112,
+      8458,
+      4041,
+      6923,
+      8401,
+      7597,
+      9689
+    ],
+    "continuation": [
+      2064,
+      6893,
+      3418,
+      5587,
+      7659,
+      5566,
+      3543,
+      6530,
+      7107,
+      4115,
+      9621,
+      4416,
+      4409,
+      3892,
+      5161,
+      6301,
+      2501,
+      4524,
+      9051,
+      4657,
+      6292,
+      3751,
+      5880,
+      2720,
+      8071,
+      8488,
+      8051,
+      9477,
+      9364,
+      8438,
+      5289,
+      4039
+    ],
+    "prelude": [
+      8787,
+      5500,
+      6624,
+      3970,
+      5289,
+      3083,
+      3968,
+      8811,
+      4318,
+      2894,
+      2102,
+      3754,
+      2639,
+      2264,
+      4261,
+      3999,
+      4155,
+      9103,
+      6894,
+      6237,
+      3641,
+      7154,
+      8878,
+      2473,
+      2486,
+      9692,
+      5178,
+      5840,
+      6808,
+      2584,
+      6838,
+      8275,
+      7034,
+      9438,
+      2510,
+      5953,
+      7123,
+      6790,
+      6147,
+      3237,
+      5990,
+      8211,
+      6988,
+      5876,
+      6649,
+      4269,
+      8109,
+      7640,
+      2086,
+      2978,
+      2516,
+      3471,
+      4798,
+      1963,
+      4998,
+      5548,
+      7540,
+      5329,
+      6158,
+      6573,
+      9660,
+      2163,
+      8659,
+      3262,
+      7625,
+      2134,
+      7652,
+      4396,
+      3922,
+      5947,
+      7816,
+      8303,
+      3246,
+      6561,
+      9086,
+      6117,
+      4662,
+      4404,
+      4003,
+      7300,
+      9509,
+      9185,
+      2130,
+      8994,
+      5687,
+      3270,
+      7155,
+      7604,
+      4576,
+      7299,
+      6694,
+      3072,
+      2689,
+      4628,
+      6799,
+      2374,
+      7382,
+      4437,
+      5341,
+      3139,
+      6615,
+      6047,
+      9157,
+      7586,
+      3473,
+      6107,
+      3384,
+      5654,
+      4288,
+      8970,
+      2142,
+      6490,
+      3919,
+      5847,
+      3194,
+      7817,
+      4310,
+      4079,
+      5420,
+      2367,
+      9177,
+      2326,
+      9530,
+      9240,
+      9001,
+      9053,
+      9233,
+      8578,
+      7726,
+      4119,
+      4578,
+      9416,
+      6174,
+      2032,
+      7503,
+      6475,
+      7255,
+      7481,
+      4380,
+      3505,
+      2296,
+      5217,
+      4341,
+      8795,
+      2605,
+      7229,
+      9131,
+      4070,
+      4142,
+      7808,
+      5639,
+      3650,
+      7651,
+      7365,
+      9313,
+      5859,
+      4291,
+      8634,
+      3399,
+      2649,
+      8351,
+      6204,
+      2793,
+      2357,
+      8911,
+      2805,
+      7600,
+      2292,
+      8775,
+      3007,
+      3492,
+      4495,
+      7622,
+      6396,
+      7281,
+      7788,
+      6940,
+      2912,
+      3465,
+      6235,
+      9155,
+      9417,
+      3964,
+      8265,
+      2319,
+      9324,
+      2097,
+      7054,
+      9328,
+      2404,
+      5079,
+      7318,
+      7970,
+      3249,
+      8138,
+      7689,
+      3120,
+      4724,
+      8320,
+      6553,
+      8235,
+      2005,
+      7237,
+      4697,
+      8824,
+      7074,
+      2597,
+      4328,
+      5871,
+      8990,
+      8607,
+      2786,
+      7460,
+      4675,
+      1999,
+      2009,
+      9170,
+      5656,
+      5183,
+      6547,
+      4163,
+      3333,
+      5910,
+      2816,
+      8360,
+      4615,
+      3698,
+      9523,
+      7214,
+      8365,
+      6065,
+      3132,
+      2293,
+      6171,
+      7538,
+      6387,
+      7988,
+      8522,
+      3390,
+      8403,
+      5968,
+      2024,
+      6872,
+      9413,
+      5601,
+      6176,
+      4415,
+      9238,
+      3241,
+      5487,
+      3306,
+      4443,
+      8023,
+      7590,
+      8883,
+      4486
+    ]
+  },
+  "minimum_resident_delta": 736,
+  "relative_mad_limit_percent": 10,
+  "tie_percent": 3,
+  "max_recommendation_loss_percent": 5,
+  "run_order": [
+    [
+      [
+        "low",
+        0
+      ],
+      [
+        "high",
+        1
+      ],
+      [
+        "low",
+        2
+      ],
+      [
+        "high",
+        0
+      ],
+      [
+        "low",
+        1
+      ],
+      [
+        "high",
+        2
+      ]
+    ],
+    [
+      [
+        "high",
+        2
+      ],
+      [
+        "low",
+        1
+      ],
+      [
+        "high",
+        1
+      ],
+      [
+        "low",
+        0
+      ],
+      [
+        "high",
+        0
+      ],
+      [
+        "low",
+        2
+      ]
+    ],
+    [
+      [
+        "low",
+        2
+      ],
+      [
+        "high",
+        0
+      ],
+      [
+        "low",
+        1
+      ],
+      [
+        "high",
+        2
+      ],
+      [
+        "low",
+        0
+      ],
+      [
+        "high",
+        1
+      ]
+    ]
+  ],
+  "file_sha256": {
+    "review/strata_forced_live.py": "ce2784d34416a43286feeda213b63f0b4a8c63f0d628fc792ca72eccf13521a8",
+    "review/build_strata_residency_probe.ps1": "581cce31685c5deb30e025f99ba32ccecfe1203273ef54870e3a4a1b97352e13",
+    "review/strata_forced_decode.inc": "171e990d7a25fe1b8b7ee016057ed10e1f43cd371f20f093d3ff4ad6664eb36d",
+    "experiments/strata/first_trial.py": "0fa0b15ff73a62dc3febb64ebd1db9b039887f75d7bc64adc63a06dc87a4c58f",
+    "infrarig/analysis/first_trial.py": "9c2a4f4e0f155fc1ec635017e6da72ae6a0847302b26626e436422d4a16bfb22"
+  }
+}

@@ -57,6 +57,8 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 
 首选方案建议与 **v0.2A 解析精度**并行交付，分别验收。首选比较在同一目标、负载、证据和实测预算下，与简单规则或现有规划方法对照，报告选型损失、推荐覆盖率和实际验证成本。解析线在未见形状、实现和硬件上检验延迟误差、收益幅度与仿真开销。优先细化足以改变排序或可行性的局部代价，同时保留对绝对精度的独立评分。
 
+当前执行入口为[工作区最小接口](FIRST_TRIAL.md)、[Strata 专家预取协议](../../experiments/strata/FIRST_TRIAL_PROTOCOL.md)与[Grouped GEMM V3 协议](../../experiments/grouped/V3_PROTOCOL.md)。
+
 <a id="evoengine-case"></a>
 
 **已归档 · EvoEngine／Qwen4 双长度桶。** 冻结后实测中，InfraRig 首选的 1536-token 预捕获三组均胜过按净忙时排序首选的 1024-token 按需捕获，平均 TTFT 的配对改善中位数为 **20.88%**，低于冻结区间 **30.67%～35.74%**。该结果支持这一个固定负载下的试验排序。发布范围更广的建议仍需结构不同的独立案例。本案例保留为可重放的排序和收益误差回归，已结束补测。[冻结协议](../../experiments/evoengine/QWEN_CAMPAIGN_PROTOCOL.md) · [实测结果](../../experiments/evoengine/QWEN_CAMPAIGN_RESULTS.md)

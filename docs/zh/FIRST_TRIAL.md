@@ -18,3 +18,7 @@
 3. 分别评分推荐方向、收益幅度和建模与测量成本。双方同选时记录建议是否达标，将相对优势留给能区分两种方法的对照。
 
 首轮使用 [Strata 预取协议](../../experiments/strata/FIRST_TRIAL_PROTOCOL.md)。解析精度并行使用 [V3 跨实现协议](../../experiments/grouped/V3_PROTOCOL.md)。[路线图](ROADMAP.md#first-trial)
+
+## 工作区入口
+
+从 `infrarig.analysis.first_trial` 导入 `first_trial` 与 `TrialEstimate`。为每个候选传入从情景计算结果的工作区函数。函数返回主指标和约束字典。约束用 `True`、`False` 或 `None` 表示，最后一种代表待验证。调用者保存构图和参数文件，将其身份、计时口径与证据来源放入报告。可以直接用 `json.dumps` 导出结果。
