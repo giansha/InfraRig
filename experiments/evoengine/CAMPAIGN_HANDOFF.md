@@ -25,14 +25,16 @@
 ## 与 EvoEngine 的接口
 
 1. InfraRig 输出固定轨迹、预算、代价情景、两种排序和双方可复核的仿真摘要。无唯一分歧时停止生成对照计划。
-2. 将 JSON 放进 EvoEngine 工作区并用 `evidence_paths` 引用。导出器生成 `purpose=diagnostic` 的计划，写明比较的是 **InfraRig 首选对同预算 Profile 首选**，记录平均 TTFT 的测量边界、状态要求、收益范围与证伪条件。worker 和 verification 分钟数由 EvoEngine 提供。
-3. 用原生 `record-experiment-plan` 在活动方向中前置固化。若有同口径 TASK，用 `--task-path` 输出 v2 绑定。实验计划不改变 Worker 的实现边界、独立验收和发布权限。这版上游对 SGLang 计时还没有自动配对读取器，独立结果可作为外部证据进行人工核对。 [规划接口](https://github.com/infinigence/EvoInf-EvoEngine/blob/5ab02e98c8e6e06452df409c43460bf6a6223231/orchestrate/campaign/experiment_planning.py) · [配对读取器](https://github.com/infinigence/EvoInf-EvoEngine/blob/5ab02e98c8e6e06452df409c43460bf6a6223231/orchestrate/campaign/experiment_protocol.py)
+2. 将 JSON 放进 EvoEngine 工作区并用 `evidence_paths` 引用。导出器生成 `purpose=diagnostic` 的计划，写明比较的是 **InfraRig 首选对同预算 Profile 首选**，记录平均 TTFT 的测量边界、状态要求、收益范围与证伪条件。worker 和 verification 分钟数由 EvoEngine 提供。可用 `--forecast-output` 导出结构化的候选与预测区间。
+3. 在本地 EvoEngine 分支 `codex/infrarig-planning-advice` 中，用 `record-experiment-plan --forecast-path <repo-relative-path>` 将结构化建议和原始证据一起固化。Manager 的 `experiment-feedback` 显示建议、来源与存证状态。若有同口径 TASK，用 `--task-path` 输出 v2 绑定。没有外部预测时沿用现有计划入口，独立验收仍按 EvoEngine 原有逻辑执行。这版上游对 SGLang 计时还没有自动配对读取器，实测结果保留为外部诊断。 [上游规划接口](https://github.com/infinigence/EvoInf-EvoEngine/blob/5ab02e98c8e6e06452df409c43460bf6a6223231/orchestrate/campaign/experiment_planning.py) · [上游配对读取器](https://github.com/infinigence/EvoInf-EvoEngine/blob/5ab02e98c8e6e06452df409c43460bf6a6223231/orchestrate/campaign/experiment_protocol.py)
 
-## 下一次独立评估的最小设计
+## 独立评估的最小设计
 
-继续使用现有 Qwen4／SGLang 权重。先在现有引擎核实第二桶确实能捕获和 replay，并测得两条独立单桶执行路径的 Eager、热 replay、两种 capture 和显存余量。该测量只用来为两种规划方法提供共同输入。冻结两者的候选选择、同一外部到达轨迹、硬约束和评估指标，再揭晓混合窗口的目标数据。第二桶的端到端时长仍是留出项。
+继续使用现有 Qwen4／SGLang 权重。先在现有引擎核实第二桶确实能捕获和 replay。冻结两者的候选选择、同一外部到达轨迹、硬约束和评估指标，再揭晓混合窗口的目标数据。此次保持先前离线情景中的成本假设，避免通过目标功能日志调整预测。 [三臂冻结协议](QWEN_CAMPAIGN_PROTOCOL.md)
 
 只跑 Eager 和两个优先候选，匹配公共引擎初始化、显存和预热顺序。在独立进程里交错执行候选，以相同的冷前缀输入核对路径与输出。使用独立定时客户端按冻结到达偏移发请求，若客户端必须等 Ready 才能提交，也从预定到达时刻计入等待。记录到首 token 的平均值、P95、进程到 Ready 和 GPU 峰值显存。若引擎必须采用不同组批行为，按相同组批约束重新冻结模型再比较。给两边相同的候选验证预算，以共同 Eager 作为质量和显存量测基线，报告单次候选选择的实测 TTFT 损失及包含独立验收的 GPU 分钟数。单次成功只能建立该负载下的增量价值。
+
+实机轮次已完成。InfraRig 首选通过冻结的排序、输出与测量预算条件，三组收益均低于预测区间。 [实机结果](QWEN_CAMPAIGN_RESULTS.md)
 
 ## 离线重跑
 

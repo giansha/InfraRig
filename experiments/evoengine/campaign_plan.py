@@ -34,12 +34,14 @@ def build_plan(
         "hypothesis": (
             f"{candidate} has lower mean TTFT than {reference} under arrival window {window}."
         ),
-        "measurement_boundary": report.get("measurement_boundary") or (
+        "measurement_boundary": report.get("measurement_boundary")
+        or (
             "Mean request arrival to first token across the fixed external trace, "
             "including queueing and on-demand capture. Start the arrival clock when common engine "
             "initialization ends, before any policy-specific capture; record ready separately."
         ),
-        "state_protocol": report.get("state_protocol") or (
+        "state_protocol": report.get("state_protocol")
+        or (
             "Run policies in isolated repeated processes with common weights, hardware and "
             "pre-epoch initialization; send identical distinct cold-prefix inputs at the attached "
             "offsets, including requests arriving before ready. No change in batch size. "
