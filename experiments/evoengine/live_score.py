@@ -138,11 +138,12 @@ def score(registered, rows):
             "wins_at_8": sum(curve[7] > 0 for curve in curves),
         }
     lo, hi = registered["strict_busy_crossover_hypothesis"]
+    required = registered.get("min_agree_blocks", 4)
     supports = all(
         row["median_sustained_crossover"] is not None
         and lo <= row["median_sustained_crossover"] <= hi
-        and row["wins_at_5"] <= 2
-        and row["wins_at_8"] >= 4
+        and row["wins_at_5"] <= len(orders) - required
+        and row["wins_at_8"] >= required
         for row in (metrics["pre_capture"], metrics["on_demand"])
     )
     return {"metrics": metrics, "supports_frozen_range": supports}
