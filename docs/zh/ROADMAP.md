@@ -59,6 +59,8 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 
 当前执行入口为[工作区最小接口](FIRST_TRIAL.md)、[Strata 专家预取协议](../../experiments/strata/FIRST_TRIAL_PROTOCOL.md)与[Grouped GEMM V3 协议](../../experiments/grouped/V3_PROTOCOL.md)。
 
+首轮 Strata 实测已揭晓。两种模型均弃权，两个状态都没有唯一实测赢家。Grouped GEMM 的向量化 V3 也已揭晓，两负载均触发波动上限，时延误差未较简单基线改善。[Strata 结果](../../experiments/strata/FIRST_TRIAL_RESULTS.md) · [V3 结果](../../experiments/grouped/V3_RESULTS.md)
+
 <a id="evoengine-case"></a>
 
 **已归档 · EvoEngine／Qwen4 双长度桶。** 冻结后实测中，InfraRig 首选的 1536-token 预捕获三组均胜过按净忙时排序首选的 1024-token 按需捕获，平均 TTFT 的配对改善中位数为 **20.88%**，低于冻结区间 **30.67%～35.74%**。该结果支持这一个固定负载下的试验排序。发布范围更广的建议仍需结构不同的独立案例。本案例保留为可重放的排序和收益误差回归，已结束补测。[冻结协议](../../experiments/evoengine/QWEN_CAMPAIGN_PROTOCOL.md) · [实测结果](../../experiments/evoengine/QWEN_CAMPAIGN_RESULTS.md)
@@ -69,7 +71,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 
 **研究二先找出服务决策对哪些误差敏感，研究一并行寻找能区分这些候选的最简模型，再把算子预测接回同一服务图，由研究三独立检验。** 仍属 v0.2A/B。分别衡量耗时预测、唯一推荐和缩小实测搜索范围的价值。
 
-[首轮消融与联合选型](SUFFICIENCY.md#joint)已在已知数据上复算。Pipeline 的 MAPE 略升，联合筛选却把 36 项缩至 12 项，保留 3/4 组实测最优。简单固定策略也表现良好，筛选优势待验证。[系统扫描](SUFFICIENCY.md#host)显示两组仿真中固定主机项贡献了约 88%–89% 的完工时间差。[实机诊断](PREFILL_CTA_DIAGNOSIS.md)确认 QSA 调用依赖变化，收益和真实分块边界仍未知。研究三原定的跨实现、跨形状和服务级留出候选仍待分别冻结。
+[首轮消融与联合选型](SUFFICIENCY.md#joint)已在已知数据上复算。Pipeline 的 MAPE 略升，联合筛选却把 36 项缩至 12 项，保留 3/4 组实测最优。简单固定策略也表现良好，筛选优势待验证。[系统扫描](SUFFICIENCY.md#host)显示两组仿真中固定主机项贡献了约 88%–89% 的完工时间差。[实机诊断](PREFILL_CTA_DIAGNOSIS.md)确认 QSA 调用依赖变化，收益和真实分块边界仍未知。研究三的 V3 向量化已揭晓，V2 跨形状与先前登记的 SGLang 混合负载仍待分别冻结。
 
 | 优先级 | 工作 | 交付与裁决 |
 |---|---|---|
