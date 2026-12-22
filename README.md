@@ -21,6 +21,7 @@
   <img src="https://img.shields.io/badge/Catalog-48_Blocks_%C2%B7_6_Layers-10B981?style=flat-square" alt="Catalog 48 Blocks">
   <img src="https://img.shields.io/badge/Backends-Heap_%7C_SimPy-6366F1?style=flat-square" alt="Heap and SimPy Backends">
   <img src="https://img.shields.io/badge/Exports-Perfetto_%7C_Mermaid_%7C_SVG-F59E0B?style=flat-square" alt="Trace and Topology Exports">
+  <img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square" alt="Apache-2.0 License">
 </p>
 
 <p>
@@ -230,3 +231,7 @@ uv run --offline --no-project --with pytest python -m pytest -q
 uv run --offline --no-project --with ruff ruff check infrarig experiments examples review tests
 uv run --offline --no-project --with ruff ruff format --check infrarig experiments examples tests
 ```
+
+## 📄 开源协议
+
+本项目采用 [Apache License 2.0](LICENSE) 许可协议。
