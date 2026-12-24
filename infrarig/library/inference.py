@@ -391,6 +391,10 @@ def inference_cards():
             "1..k+1 tokens per decode step (empty uses uniform weights when k>=1)."
         ),
         "seed": "int>=0 (default 0): deterministic RNG seed for speculative acceptance length.",
+        "allow_mixed_batch": (
+            "bool (default True): allow mixing prefill and decode tokens in the same step; "
+            "False enforces phase-pure prefill or decode batches (vLLM/SGLang non-hybrid mode)."
+        ),
     }
     batcher_needs = (
         "max_num_batched_tokens",
@@ -969,6 +973,7 @@ def inference_cards():
                 "decode_first",
                 "fcfs",
                 "chunked_prefill",
+                "non_hybrid_batching",
                 "preemption_recompute",
                 "speculative_decoding",
             ),
@@ -985,6 +990,7 @@ def inference_cards():
                 "decode_first",
                 "fcfs",
                 "chunked_prefill",
+                "non_hybrid_batching",
                 "preemption_recompute",
                 "composable_sources",
                 "completion_feedback",
@@ -1003,6 +1009,7 @@ def inference_cards():
                 "decode_first",
                 "fcfs",
                 "chunked_prefill",
+                "non_hybrid_batching",
                 "preemption_recompute",
                 "composable_sources",
                 "completion_feedback",
@@ -1033,6 +1040,7 @@ def inference_cards():
                 "decode_first",
                 "fcfs",
                 "chunked_prefill",
+                "non_hybrid_batching",
                 "preemption_recompute",
                 "composable_sources",
                 "completion_feedback",

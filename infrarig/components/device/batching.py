@@ -254,6 +254,7 @@ def _plan_entries(
     policy: str,
     allow_new: bool,
     spec_draft_tokens: int,
+    allow_mixed_batch: bool = True,
 ) -> tuple[tuple[_Entry, ...], tuple[str, ...]]:
     budget = max_tokens
     entries: list[_Entry] = []
@@ -297,13 +298,20 @@ def _plan_entries(
                 _add_running_prefill(req)
 
     def schedule_running_fcfs():
+        phase: str | None = None
         for req in running:
             if budget < 1:
                 break
-            if req.computed < req.target_prompt:
+            kind = "prefill" if req.computed < req.target_prompt else "decode"
+            if not allow_mixed_batch and phase is not None and kind != phase:
+                continue
+            before = len(entries)
+            if kind == "prefill":
                 _add_running_prefill(req)
             else:
                 _add_decode(req)
+            if len(entries) > before and phase is None:
+                phase = kind
 
     def schedule_waiting():
         nonlocal budget
@@ -327,17 +335,32 @@ def _plan_entries(
             if not chunked_prefill and take >= max_tokens:
                 break
 
-    if policy == "decode_first":
+    if allow_mixed_batch:
+        if policy == "decode_first":
+            schedule_decodes()
+            schedule_running_prefills()
+            schedule_waiting()
+        elif policy == "prefill_first":
+            schedule_running_prefills()
+            schedule_waiting()
+            schedule_decodes()
+        else:  # "fcfs"
+            schedule_running_fcfs()
+            schedule_waiting()
+    elif policy == "decode_first":
         schedule_decodes()
-        schedule_running_prefills()
-        schedule_waiting()
+        if not entries:
+            schedule_running_prefills()
+            schedule_waiting()
     elif policy == "prefill_first":
         schedule_running_prefills()
         schedule_waiting()
-        schedule_decodes()
+        if not entries:
+            schedule_decodes()
     else:  # "fcfs"
         schedule_running_fcfs()
-        schedule_waiting()
+        if not entries or entries[0].kind == "prefill":
+            schedule_waiting()
 
     return tuple(entries), tuple(admit_ids)
 
@@ -421,6 +444,11 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
            - ``'decode_first'``: running decodes -> running prefills -> waiting prefills (vLLM V1).
            - ``'prefill_first'``: running prefills -> waiting prefills -> running decodes.
            - ``'fcfs'``: running sequences in arrival order (prefill or decode) -> waiting prefills.
+           When ``allow_mixed_batch=False`` (vLLM/SGLang non-hybrid mode), every emitted batch is
+           phase-pure (either all ``prefill`` or all ``decode``): ``'prefill_first'`` skips decodes
+           when any prefill entry is planned; ``'decode_first'`` skips prefills when any decode entry
+           is planned; ``'fcfs'`` locks the step phase to the first schedulable sequence in running
+           (or waiting) order and admits only matching-phase sequences.
         2. **Paged KV Allocation & Eviction/Preemption**:
            Private tokens per request ``max(0, end_kv - cached_prefix_tokens)`` map to page delta
            ``ceil(private_tokens / page_size) - held_pages``. Atomic acquisition retries without
@@ -464,7 +492,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
         "policy",
         "preemption",
     }
-    optional = {"spec_draft_tokens", "spec_accept_weights", "seed"}
+    optional = {"spec_draft_tokens", "spec_accept_weights", "seed", "allow_mixed_batch"}
     if use_cache:
         optional = optional | {"cache_prefix_write"}
     if use_draft:
@@ -473,11 +501,13 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
     p = ctx.params
     if not required.issubset(p.keys()) or not set(p.keys()).issubset(required | optional):
         raise ValueError("invalid batcher parameter keys")
+    allow_mixed_batch = p.get("allow_mixed_batch", True)
     if (
         not _pos_int(p["max_num_batched_tokens"])
         or not _pos_int(p["max_num_seqs"])
         or not _pos_int(p["page_size"])
         or type(p["chunked_prefill"]) is not bool
+        or type(allow_mixed_batch) is not bool
         or p["policy"] not in ("decode_first", "prefill_first", "fcfs")
         or p["preemption"] != "recompute"
     ):
@@ -572,6 +602,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
             policy=policy,
             allow_new=allow_new,
             spec_draft_tokens=spec_draft_tokens,
+            allow_mixed_batch=allow_mixed_batch,
         )
         if not entries:
             return state, ()

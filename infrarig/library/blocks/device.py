@@ -15,11 +15,13 @@ def continuous_batcher(
     spec_draft_tokens=0,
     spec_accept_weights=(),
     seed=0,
+    allow_mixed_batch=True,
 ):
     """Build a ``continuous_batcher@1`` unified token-budget scheduler over kernel ``kv_pool``.
 
-    Supports ``'decode_first' | 'prefill_first' | 'fcfs'``, chunked prefill, ``recompute`` preemption,
-    and single-pass speculative acceptance weights. Full scheduling equations and omissions live in
+    Supports ``'decode_first' | 'prefill_first' | 'fcfs'``, chunked prefill, optional non-hybrid
+    phase-pure batching (``allow_mixed_batch=False``), ``recompute`` preemption, and single-pass
+    speculative acceptance weights. Full scheduling equations and omissions live in
     ``infrarig.components.device.batching._build_batcher`` and ``MODEL_LIBRARY.md``.
     """
     return Block(
@@ -34,6 +36,7 @@ def continuous_batcher(
             spec_draft_tokens=spec_draft_tokens,
             spec_accept_weights=list(spec_accept_weights),
             seed=seed,
+            allow_mixed_batch=allow_mixed_batch,
         ),
         {"kv_pool": kv_pool},
     )
@@ -51,10 +54,11 @@ def serving_batcher(
     spec_draft_tokens=0,
     spec_accept_weights=(),
     seed=0,
+    allow_mixed_batch=True,
 ):
     """Build a ``serving_batcher@1`` with fan-in arrivals and fan-out ``request_done@1`` receipts.
 
-    Full scheduling, preemption, and speculative equations live in
+    Full scheduling (including ``allow_mixed_batch``), preemption, and speculative equations live in
     ``infrarig.components.device.batching._build_batcher``.
     """
     return Block(
@@ -69,6 +73,7 @@ def serving_batcher(
             spec_draft_tokens=spec_draft_tokens,
             spec_accept_weights=list(spec_accept_weights),
             seed=seed,
+            allow_mixed_batch=allow_mixed_batch,
         ),
         {"kv_pool": kv_pool},
     )
@@ -87,6 +92,7 @@ def cached_serving_batcher(
     spec_draft_tokens=0,
     spec_accept_weights=(),
     seed=0,
+    allow_mixed_batch=True,
 ):
     """Build a ``cached_serving_batcher@1`` connecting ``serving_batcher`` to ``prefix_cache@1``/``tiered_cache@1``.
 
@@ -107,6 +113,7 @@ def cached_serving_batcher(
             spec_draft_tokens=spec_draft_tokens,
             spec_accept_weights=list(spec_accept_weights),
             seed=seed,
+            allow_mixed_batch=allow_mixed_batch,
         ),
         {"kv_pool": kv_pool},
     )
@@ -126,11 +133,13 @@ def spec_serving_batcher(
     spec_draft_steps=1,
     spec_accept_weights=(),
     seed=0,
+    allow_mixed_batch=True,
 ):
     """Build a two-stage ``spec_serving_batcher@1`` issuing ``draft_dispatch`` passes before verify.
 
     Supports single-pass block drafts (``spec_draft_steps=1``, e.g. DFLASH/MTP-1) or ``k``-step
-    autoregressive drafts (EAGLE). See ``infrarig.components.device.batching._build_batcher``.
+    autoregressive drafts (EAGLE), and optional non-hybrid batching (``allow_mixed_batch=False``).
+    See ``infrarig.components.device.batching._build_batcher``.
     """
     return Block(
         "spec_serving_batcher@1",
@@ -146,6 +155,7 @@ def spec_serving_batcher(
             spec_draft_steps=spec_draft_steps,
             spec_accept_weights=list(spec_accept_weights),
             seed=seed,
+            allow_mixed_batch=allow_mixed_batch,
         ),
         {"kv_pool": kv_pool},
     )

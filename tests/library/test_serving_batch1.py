@@ -22,6 +22,7 @@ def _serving_workspace(
     max_num_seqs=8,
     chunked_prefill=True,
     policy="decode_first",
+    allow_mixed_batch=True,
     use_curve=False,
     launch_overhead_ns=0,
     compute_rate=100,
@@ -39,6 +40,7 @@ def _serving_workspace(
             page_size=page_size,
             chunked_prefill=chunked_prefill,
             policy=policy,
+            allow_mixed_batch=allow_mixed_batch,
         ),
         scope="gpu0",
     )
@@ -330,3 +332,142 @@ def test_validation_rejects_impossible_kv_and_bad_curve_tables():
     # Invalid request payload rejected at compile time.
     with pytest.raises(ValueError):
         _serving_workspace(requests=[(0, ["bad:id", 4, 1, "", 10, 0])]).compile()
+
+
+def _capture_dispatches(model, scheduler_name="scheduler"):
+    from dataclasses import replace
+
+    from infrarig import Emit
+    from infrarig.library import components
+
+    kinds = components()
+    kind = model.document["components"][scheduler_name]["type"]
+    original = kinds[kind]
+    dispatches = []
+
+    def attach(binding):
+        react = original.factory(binding)
+
+        def step(state, event, view):
+            updated, effects = react(state, event, view)
+            dispatches.extend(
+                e.payload for e in effects if isinstance(e, Emit) and e.port == "dispatch"
+            )
+            return updated, effects
+
+        return step
+
+    kinds[kind] = replace(original, factory=attach)
+    result = model.build(kinds).run()
+    assert result.reason == "Completed"
+    return dispatches
+
+
+def test_non_hybrid_batching_prefill_first_decode_first_and_fcfs():
+    has_simpy = True
+    try:
+        import simpy  # noqa: F401
+    except ImportError:
+        has_simpy = False
+    for policy in ("prefill_first", "decode_first", "fcfs"):
+        model = _serving_workspace(
+            requests=[
+                (0, ["r0", 8, 2, "", 10, 0]),
+                (0, ["r1", 8, 2, "", 10, 0]),
+            ],
+            kv_pages=64,
+            page_size=4,
+            max_num_batched_tokens=6,
+            max_num_seqs=2,
+            chunked_prefill=True,
+            policy=policy,
+            allow_mixed_batch=False,
+        ).compile()
+        dispatches = _capture_dispatches(model)
+        assert dispatches, f"expected dispatches for {policy}"
+        for _, p, d, _, _, _ in dispatches:
+            assert not (p > 0 and d > 0), f"mixed batch leaked under {policy}: p={p}, d={d}"
+        if has_simpy:
+            assert replay(model, scheduler=HeapScheduler) == replay(model, scheduler=SimPyScheduler)
+
+
+def test_non_hybrid_fcfs_skips_incompatible_running_and_completes():
+    # r0 finishes prefill (6 tok) in step 1 while r1 still needs prefill (2 tok left).
+    # Under non-hybrid fcfs with r0 ahead in running, step 2 picks r0 decode and must
+    # exclude r1 prefill, then step 3 picks r1 prefill and completes cleanly.
+    model = _serving_workspace(
+        requests=[
+            (0, ["r0", 6, 3, "", 10, 0]),
+            (0, ["r1", 8, 2, "", 10, 0]),
+        ],
+        kv_pages=64,
+        page_size=4,
+        max_num_batched_tokens=6,
+        max_num_seqs=2,
+        chunked_prefill=True,
+        policy="fcfs",
+        allow_mixed_batch=False,
+    ).compile()
+    dispatches = _capture_dispatches(model)
+    assert all(not (p > 0 and d > 0) for _, p, d, _, _, _ in dispatches)
+    out = replay(model, scheduler=HeapScheduler)
+    assert set(out["actor_reports"]["scheduler"]["requests"]) == {"r0", "r1"}
+
+
+def test_non_hybrid_rejects_non_bool_allow_mixed_batch():
+    with pytest.raises(ValueError):
+        _serving_workspace(
+            requests=[(0, ["r0", 8, 2, "", 10, 0])],
+            allow_mixed_batch=0,
+        ).run()
+    with pytest.raises(ValueError):
+        _serving_workspace(
+            requests=[(0, ["r0", 8, 2, "", 10, 0])],
+            allow_mixed_batch="false",
+        ).run()
+
+
+def test_non_hybrid_kv_preemption_drains_cleanly():
+    model = _serving_workspace(
+        requests=[
+            (0, ["r0", 8, 3, "", 10, 0]),
+            (0, ["r1", 8, 3, "", 10, 0]),
+            (0, ["r2", 8, 3, "", 10, 0]),
+        ],
+        kv_pages=4,
+        page_size=4,
+        max_num_batched_tokens=16,
+        max_num_seqs=3,
+        chunked_prefill=True,
+        policy="prefill_first",
+        allow_mixed_batch=False,
+    ).compile()
+    dispatches = _capture_dispatches(model)
+    assert all(not (p > 0 and d > 0) for _, p, d, _, _, _ in dispatches)
+    rep = replay(model, scheduler=HeapScheduler)["actor_reports"]["scheduler"]
+    assert rep["preemptions"] >= 1
+    assert set(rep["requests"]) == {"r0", "r1", "r2"}
+
+
+def test_batcher_json_without_allow_mixed_batch_stays_backward_compatible():
+    model = _serving_workspace(
+        requests=[
+            (0, ["r0", 10, 3, "", 10, 0]),
+            (0, ["r1", 10, 3, "", 10, 0]),
+        ],
+        kv_pages=64,
+        page_size=4,
+        max_num_batched_tokens=8,
+        max_num_seqs=2,
+        chunked_prefill=True,
+        policy="fcfs",
+        allow_mixed_batch=True,
+    ).compile()
+    doc = model.document
+    doc["components"]["scheduler"]["params"].pop("allow_mixed_batch", None)
+    legacy = Model(doc)
+    legacy_out = replay(legacy, scheduler=HeapScheduler)
+    current_out = replay(model, scheduler=HeapScheduler)
+    legacy_out.pop("sha256", None)
+    current_out.pop("sha256", None)
+    assert legacy_out == current_out

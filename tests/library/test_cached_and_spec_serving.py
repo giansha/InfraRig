@@ -354,3 +354,88 @@ def test_cached_and_spec_serving_heap_simpy_equivalence():
     w.send(0, clients["arrive"], ["agent0", 2, 64, 16, 12, 30, "s0", 32, 0])
     model = w.compile()
     assert replay(model, scheduler=HeapScheduler) == replay(model, scheduler=SimPyScheduler)
+
+
+def test_spec_serving_batcher_non_hybrid_zero_mixed_steps():
+    from dataclasses import replace
+
+    from infrarig import Emit
+    from infrarig.library import components
+    from infrarig.library.blocks import spec_serving_batcher
+
+    w = Workspace(stages=["compute"])
+    dev = w.add("gpu0", device(GPU(compute=100, memory=100)))
+    kv = w.pool("kv", "page", 64)
+    src = w.add("src", request_source())
+    cache = w.add("cache", prefix_cache(kv), scope="gpu0")
+    sched = w.add(
+        "sched",
+        spec_serving_batcher(
+            kv,
+            max_num_batched_tokens=8,
+            max_num_seqs=2,
+            page_size=4,
+            chunked_prefill=True,
+            policy="prefill_first",
+            allow_mixed_batch=False,
+            spec_draft_tokens=3,
+            spec_draft_steps=1,
+            spec_accept_weights=[50, 30, 20, 0],
+            seed=42,
+        ),
+        scope="gpu0",
+    )
+    target = w.add(
+        "target",
+        curve_op(
+            dev.compute(),
+            ref_compute_rate=100,
+            prefill_points=[[1, 10]],
+            decode_points=[[1, 2], [8, 8]],
+            stage="compute",
+        ),
+        scope="gpu0",
+    )
+    draft = w.add(
+        "draft",
+        curve_op(
+            dev.compute(),
+            ref_compute_rate=100,
+            decode_points=[[1, 1], [8, 4]],
+            stage="compute",
+        ),
+        scope="gpu0",
+    )
+    w.connect(src["send"], sched["arrive"])
+    w.connect(sched["completed"], src["done"])
+    w.connect(sched["cache_req"], cache["request"])
+    w.connect(cache["result"], sched["cache_res"])
+    w.connect(sched["dispatch"], target["work"])
+    w.connect(target["done"], sched["step_done"])
+    w.connect(sched["draft_dispatch"], draft["work"])
+    w.connect(draft["done"], sched["draft_done"])
+    w.send(0, src["arrive"], ["r0", 20, 4, "k0", 10, 0])
+    w.send(0, src["arrive"], ["r1", 20, 4, "k1", 10, 0])
+    model = w.compile()
+
+    kinds = components()
+    orig = kinds["spec_serving_batcher@1"]
+    dispatches = []
+
+    def attach(binding):
+        react = orig.factory(binding)
+
+        def step(state, event, view):
+            updated, effects = react(state, event, view)
+            dispatches.extend(
+                e.payload for e in effects if isinstance(e, Emit) and e.port == "dispatch"
+            )
+            return updated, effects
+
+        return step
+
+    kinds["spec_serving_batcher@1"] = replace(orig, factory=attach)
+    result = model.build(kinds).run()
+    assert result.reason == "Completed"
+    assert dispatches
+    assert all(not (p > 0 and d > 0) for _, p, d, _, _, _ in dispatches)
