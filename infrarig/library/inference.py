@@ -117,6 +117,34 @@ def inference_cards():
         {},
         {"link": _BANDWIDTH},
     )
+    qos_ctrl = ComponentType(
+        comm.qos_controller,
+        {
+            "control": Port(
+                "qos_signal@1",
+                "signal",
+                external=True,
+                validate=comm.validate_qos_signal,
+            )
+        },
+        {},
+        {"link": _BANDWIDTH},
+        finish=comm.qos_controller_report,
+    )
+    fault_prof = ComponentType(
+        comm.fault_profile,
+        {
+            "arm": Port(
+                "fault_arm@1",
+                "signal",
+                external=True,
+                validate=comm.validate_fault_arm,
+            )
+        },
+        {},
+        {"link": _BANDWIDTH},
+        finish=comm.fault_profile_report,
+    )
     source = ComponentType(
         execution.source,
         {"arrive": replace(_WORK, external=True), "result": _WORK},
@@ -339,6 +367,13 @@ def inference_cards():
         {"work": _COMM},
         {"done": _COMM},
         {"link": _BANDWIDTH, "compute": _COMPUTE},
+        ("transfer",),
+    )
+    hier_coll = ComponentType(
+        comm.hier_collective,
+        {"work": _COMM},
+        {"done": _COMM},
+        {"intra_link": _BANDWIDTH, "inter_link": _BANDWIDTH},
         ("transfer",),
     )
     rdma_compute = ComponentType(
@@ -1360,9 +1395,106 @@ def inference_cards():
             },
             layer="comm",
         ),
+        "hier_collective@1": Card(
+            hier_coll,
+            "collective",
+            (
+                "hierarchical_2d",
+                "chunk_pipelining",
+                "all_reduce",
+                "reduce_scatter",
+                "all_gather",
+                "all_to_all",
+                "bw_curve",
+                "link_contention",
+            ),
+            (
+                "ASTRA-sim v2.0 2D hierarchical collective (intra-node + inter-node) with "
+                "chunk-level pipelining, deadlock-free separate phase lanes, and piecewise "
+                "bandwidth efficiency curves."
+            ),
+            (
+                "collective",
+                "intra_ranks",
+                "inter_ranks",
+                "chunks",
+                "alpha_intra_ns",
+                "alpha_inter_ns",
+                "bw_curve_intra",
+                "bw_curve_inter",
+                "stage",
+            ),
+            param_specs={
+                "collective": "'all_reduce' (default) | 'reduce_scatter' | 'all_gather' | 'all_to_all'.",
+                "intra_ranks": "int>=1 (default 8): ranks per intra-node domain on intra_link.",
+                "inter_ranks": "int>=1 (default 2): inter-node domains on inter_link.",
+                "chunks": "int>=1 (default 1): pipelined chunks overlapped across intra_link and inter_link.",
+                "alpha_intra_ns": "int>=0 (default 0) ns: per-chunk startup latency on intra_link.",
+                "alpha_inter_ns": "int>=0 (default 0) ns: per-chunk startup latency on inter_link.",
+                "bw_curve_intra": (
+                    "list[[bytes>=0, eff_pct in 1..100]] (default []): piecewise efficiency curve on intra_link."
+                ),
+                "bw_curve_inter": (
+                    "list[[bytes>=0, eff_pct in 1..100]] (default []): piecewise efficiency curve on inter_link."
+                ),
+                "stage": "nonempty str (default 'hier_collective'): span stage label.",
+            },
+            layer="comm",
+        ),
         # 7. Network & cluster control layer
         "rate_control@1": Card(
             control, "control", ("capacity_change",), "One controlled link.", layer="cluster"
+        ),
+        "qos_controller@1": Card(
+            qos_ctrl,
+            "control",
+            ("colocation_qos", "delayed_telemetry", "hysteresis_suppression", "capacity_change"),
+            (
+                "Koordinator/C-Koordinator closed-loop BE suppression controller reading delayed "
+                "telemetry Snapshots and throttling/restoring a bound flow resource via SetCapacity."
+            ),
+            (
+                "source_id",
+                "metric_key",
+                "interval_ns",
+                "horizon_ns",
+                "nominal_capacity",
+                "min_capacity",
+                "high_watermark",
+                "low_watermark",
+                "suppress_bps",
+                "restore_bps",
+                "stage",
+            ),
+            param_specs={
+                "source_id": "nonempty str: telemetry Snapshot source_id declared in actor sources.",
+                "metric_key": "nonempty str: telemetry key polled via view.read(source_id, metric_key).",
+                "interval_ns": "int>=1 ns: periodic closed-loop polling interval.",
+                "horizon_ns": "int>=1 ns: simulation horizon at which periodic polling terminates.",
+                "nominal_capacity": "int>=1: nominal unthrottled BE flow capacity.",
+                "min_capacity": "int>=0 (default 0, <= nominal_capacity): minimum BE flow floor.",
+                "high_watermark": "int>=1: LS interference metric above which BE is suppressed.",
+                "low_watermark": "int>=0 (<= high_watermark): LS metric below which BE recovers.",
+                "suppress_bps": "int in 1..9999 (default 5000): multiplicative throttle ratio (bps).",
+                "restore_bps": "int in 1..10000 (default 2500): additive recovery step (% of nominal in bps).",
+                "stage": "nonempty str (default 'qos_ctrl'): span stage label.",
+            },
+            layer="cluster",
+        ),
+        "fault_profile@1": Card(
+            fault_prof,
+            "control",
+            ("fault_injection", "link_degradation", "outage_recovery", "capacity_change"),
+            (
+                "SimGrid time-series resource degradation/outage/recovery injector applying "
+                "scheduled SetCapacity transitions to a bound flow resource."
+            ),
+            ("schedule", "stage"),
+            param_specs={
+                "schedule": "list[[at_ns>=0, capacity>=0]]: strictly increasing timestamps and target capacities.",
+                "stage": "nonempty str (default 'fault_profile'): span stage label.",
+            },
+            layer="cluster",
         ),
         # Cross-cutting workload sources & drivers
         "operator_source@1": Card(

@@ -231,6 +231,30 @@ class Workspace:
             dict(at_ns=at_ns, to=self._use(destination, Endpoint), payload=deepcopy(payload))
         )
 
+    def observe(
+        self,
+        source_id,
+        key,
+        value,
+        *,
+        sampled_at,
+        delivered_at,
+        version=1,
+        source_epoch=1,
+    ):
+        """Attach a delayed telemetry Snapshot to the compiled Schema v1 model."""
+        self._doc.setdefault("snapshots", []).append(
+            dict(
+                source_id=source_id,
+                source_epoch=source_epoch,
+                key=key,
+                version=version,
+                sampled_at=sampled_at,
+                delivered_at=delivered_at,
+                value=deepcopy(value),
+            )
+        )
+
     def compile(self) -> Model:
         model = Model(self._doc)
         model.build(self._types)

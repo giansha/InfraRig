@@ -1,12 +1,13 @@
 """Layered block templates: operators, execution, device, comm, cluster, workloads."""
 
 from . import cluster, comm, device, execution, operators, workloads
-from .cluster import rate_control
+from .cluster import fault_profile, qos_controller, rate_control
 from .comm import (
     all_reduce,
     all_reduce_compute,
     barrier,
     batch_transfer_op,
+    hier_collective,
     kv_transfer,
     loopback,
     p2p_link,
@@ -68,9 +69,11 @@ __all__ = [
     "execution",
     "expert_stage",
     "expert_work",
+    "fault_profile",
     "gemm_op",
     "gqa_attention_op",
     "grouped_moe_op",
+    "hier_collective",
     "host_thread",
     "kv_transfer",
     "launch_overhead_op",
@@ -81,6 +84,7 @@ __all__ = [
     "operators",
     "p2p_link",
     "prefix_cache",
+    "qos_controller",
     "rate_control",
     "rdma_compute_path",
     "rdma_path",

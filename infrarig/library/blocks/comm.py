@@ -182,3 +182,40 @@ def batch_transfer_op(
         ),
         {"link": link},
     )
+
+
+def hier_collective(
+    intra_link,
+    inter_link,
+    *,
+    collective="all_reduce",
+    intra_ranks=8,
+    inter_ranks=2,
+    chunks=1,
+    alpha_intra_ns=0,
+    alpha_inter_ns=0,
+    bw_curve_intra=(),
+    bw_curve_inter=(),
+    stage="hier_collective",
+):
+    """Build a 2D ``hier_collective@1`` over ``intra_link`` and ``inter_link`` [B/ns] with chunk pipelining.
+
+    Implements ASTRA-sim v2.0 2D collective decomposition (``all_reduce`` RS->AR->AG,
+    ``reduce_scatter``, ``all_gather``, ``all_to_all``) with deadlock-free separate phase lanes
+    and piecewise link efficiency curves. See ``infrarig.components.comm.hier_collective.hier_collective``.
+    """
+    return Block(
+        "hier_collective@1",
+        dict(
+            collective=collective,
+            intra_ranks=intra_ranks,
+            inter_ranks=inter_ranks,
+            chunks=chunks,
+            alpha_intra_ns=alpha_intra_ns,
+            alpha_inter_ns=alpha_inter_ns,
+            bw_curve_intra=[list(pair) for pair in bw_curve_intra],
+            bw_curve_inter=[list(pair) for pair in bw_curve_inter],
+            stage=stage,
+        ),
+        {"intra_link": intra_link, "inter_link": inter_link},
+    )
