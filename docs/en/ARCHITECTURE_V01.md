@@ -53,7 +53,7 @@ Models built via `Workspace.compile()` or manual assembly save as zero-code JSON
 | JSON Field | Description |
 |---|---|
 | `version`, `metadata` | Current format version is `1`. `metadata` records scenario name, evidence tier, assumptions, and `analysis` / `hierarchy` export trees |
-| `resources` | Keyed by unique physical resource ID. `pool` specifies non-negative integer `capacity`; `flow` rates accept non-negative ints or exact rational strings (e.g., `"3/2"` B/ns). Shared egress ports are declared once |
+| `resources` | Keyed by unique physical resource ID. `pool` specifies non-negative integer `capacity`; `flow` rates accept non-negative ints or exact rational strings (e.g., `"3/2"` B/ns) plus optional `sharing` (`"shared"` default / `"fatpipe"` non-contending ceiling / `"nonlinear"` concurrency degradation) and `concurrency_curve` (`[[k>=1, eff], ...]`). Shared egress ports are declared once |
 | `components` | Keyed by component instance name; each declares versioned `type`, observation `scope`, optional `cost_scope`, `params`, resource role mapping `bind`, plus optional `sources` (telemetry read permissions) and `controls` (rate control permissions) |
 | `costs` | Lists required work categories per `cost_scope` (e.g., prepare, transfer, compute); each item must be claimed by exactly one component, preventing double counting or gaps statically |
 | `links` | `[output_end, input_end]` or `[output_end, input_end, delay_ns]` formatted as `component.port`; fanout and fanin must be enabled in port contracts |

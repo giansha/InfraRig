@@ -53,7 +53,7 @@ flowchart LR
 | JSON 字段 | 说明 |
 |---|---|
 | `version`、`metadata` | 当前格式版本为 `1`。`metadata` 记录场景名称、证据层级、假设条件及 `analysis` / `hierarchy` 导出结构 |
-| `resources` | 键为物理资源唯一身份。`pool` 声明非负整数 `capacity`；`flow` 速率支持非负整数或精确有理数字符串（如 `"3/2"` B/ns）。同一出口被多个组件绑定时仅声明一次 |
+| `resources` | 键为物理资源唯一身份。`pool` 声明非负整数 `capacity`；`flow` 速率支持非负整数或精确有理数字符串（如 `"3/2"` B/ns），并支持可选 `sharing`（`"shared"` 默认 / `"fatpipe"` 非竞争上限 / `"nonlinear"` 并发折损）与 `concurrency_curve`（严格递增 `[[k>=1, eff], ...]`）。同一出口被多个组件绑定时仅声明一次 |
 | `components` | 键为组件实例名，每项声明版本化的 `type`、观测范围 `scope`、计费范围 `cost_scope`（可选）、参数 `params`、资源角色映射 `bind`，以及可选的 `sources`（遥测读权限）与 `controls`（动态调容权限） |
 | `costs` | 按 `cost_scope` 列出须覆盖的工作类型（如准备、传输、计算），每项须由且仅由一个组件声明负责，静态阻止重复计费与遗漏 |
 | `links` | `[output_end, input_end]` 或 `[output_end, input_end, delay_ns]`，端点格式为 `组件名.端口名`。扇出与汇入由端口声明开启 |
@@ -278,6 +278,8 @@ Record(event_id, logical_tag, subject_refs, cause_ids, correlation_ids,
 | C7 旧快照晚到 | 版本 1 在 1 采样、6 送达，版本 2 在 2 采样、4 送达，初态未知 | 3 时仍未知，4 的交付阶段能读到版本 2，6 后仍为版本 2。来源换代后旧代的高版本也不能覆盖新代 |
 | C8 异步区间 | API 区间为 $[0,4)$，设备执行为 $[2,5)$，源端 5 可复用，目的端 7 可读。消费者在 6 查询并另行登记等待 | 两段重叠 2，允许内部提交点未知。6 的查询返回未就绪且不自动重试，只有登记的等待在 7 获得一次通知 |
 | C9 观测透明 | 同一模型与种子下，关闭和开启详细轨迹分别重跑 C1–C8，再比较不同后端 | 每组对外结果与虚拟终止时刻相同。开关轨迹不得改变任何同刻胜者、有效回执顺序、资源代次或决策 |
+| C10 非线性并发折损 | 20 B/ns `nonlinear` 链路（$\eta(1)=1, \eta(2)=4/5$），A(100 B) 于 0、B(100 B) 于 2 进入（见 [test_rate_policies.py](../../tests/core/test_rate_policies.py)） | $[0,2)$ A 独占 20 B/ns 余 60 B；$[2,9.5)$ 总有效带宽降为 16 B/ns 各得 8 B/ns，A 于 9.5 完成；$[9.5,11.5)$ B 恢复 20 B/ns 于 11.5 完成 |
+| C11 非竞争背板（Fatpipe） | 50 B/ns `fatpipe` 交换背板与 80 B/ns 共享 NIC，A、B 经过两者，C、D 仅经过背板 | A、B 各受共享 NIC 限制得 40 B/ns 于 2.5 完成；C、D 不瓜分背板均得 50 B/ns 于 2 完成 |
 
 **C6 分裂变体。** X、Y 各 10 MB/ms。0 时 A 在 X 上处理 100 MB，B 在 Y 上处理 120 MB。2 时加入 20 MB 的 C，每推进 1 MB 都同时消费 X、Y 各 1 MB。等权求解得到三个活动各 5 MB/ms。6 时 C 完成，A、B 各余 60、80 MB，分别恢复到 10 MB/ms，在 12、14 完成。B 原定 12 的旧通知与 A 的有效完成同刻，必须只丢弃前者。局部与全局重算结果相同。
 

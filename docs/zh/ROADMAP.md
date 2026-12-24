@@ -14,8 +14,8 @@ InfraRig 让工程师在采购硬件、实现优化或部署服务前，用硬�
 
 InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户工作区编译流水线：
 
-- **确定性内核与双后端验证**：基于 [v0.1 核心契约](ARCHITECTURE_V01.md) 实现 `HeapScheduler` 与 `SimPyScheduler` 双后端等价调度、精确有理数速率求解（含 `Flow.max_rate` 单流封顶）、容量租约仲裁与延迟视图，通过 [C1–C9 最小反例](../../tests/integration/test_minimal_counterexamples.py) 验证。
-- **7 层标准化模型目录**：[infrarig/library](../../infrarig/library) 提供 **49** 个版本化标准积木与 **7** 个构图/硬件模板（覆盖 `operator`、`execution`、`device`、`comm`、`cluster`、`workload` 六大结构层级与 `node` 模板），全部支持 `python -m infrarig.library` 机器可读查询与 `--layer` 检索。
+- **确定性内核与双后端验证**：基于 [v0.1 核心契约](ARCHITECTURE_V01.md) 实现 `HeapScheduler` 与 `SimPyScheduler` 双后端等价调度、精确有理数速率求解（含 `Flow.max_rate` 单流封顶及 SimGrid 风格的 `ResourcePolicy`：`shared` / `fatpipe` / `nonlinear` 动态并发折损）、容量租约仲裁与延迟视图，通过 [C1–C9 最小反例](../../tests/integration/test_minimal_counterexamples.py) 与 [C10–C11 共享策略反例](../../tests/core/test_rate_policies.py) 验证。
+- **7 层标准化模型目录**：[infrarig/library](../../infrarig/library) 提供 **52** 个版本化标准积木（含 `command_ring_buffer@1`、`hier_collective@1`、`qos_controller@1`、`fault_profile@1`）与 **7** 个构图/硬件模板（覆盖 `operator`、`execution`、`device`、`comm`、`cluster`、`workload` 六大结构层级与 `node` 模板），另提供 `v0.2A` 子核屏障解析提供者（[subcore.py](../../infrarig/library/subcore.py)），全部支持 `python -m infrarig.library` 机器可读查询与 `--layer` 检索。
 - **第一性原理算子、异构硬件与微基准标定**：支持去厂商化的异构硬件抽象（`DeviceSpec`：`GPU` / `NPU` / `TPU` 及混部 `NodeSpec`）、可扩展量化策略（`DType` / `QuantPolicy.from_hf_config()`）、架构推导（`ModelArch` / `derive_layer_params()` / `EfficiencySpec.roofline()`）以及可复用的单层算子微基准标定存储与生成工具（`CalibrationStore` / `build_bench_plan` / `run_microbench`）。
 - **独立工作区与零代码导出**：工程师和 Agent 可在独立 Python 文件中使用 `Workspace`、`@subsystem` 与 `refine` / `expand` 混配粗细粒度拓扑并保留 `metadata.hierarchy`；编译产物可通过 `python -m infrarig <model.json>` 脱离原代码重放，并导出 Perfetto Trace JSON、可折叠分层 Mermaid / DOT 拓扑图与纯 SVG 泳道图（L1 可视化基础）。
 
@@ -71,7 +71,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 
 **研究二先找出服务决策对哪些误差敏感，研究一并行寻找能区分这些候选的最简模型，再把算子预测接回同一服务图，由研究三独立检验。** 仍属 v0.2A/B。分别衡量耗时预测、唯一推荐和缩小实测搜索范围的价值。
 
-[首轮消融与联合选型](SUFFICIENCY.md#joint)已在已知数据上复算。Pipeline 的 MAPE 略升，联合筛选却把 36 项缩至 12 项，保留 3/4 组实测最优。简单固定策略也表现良好，筛选优势待验证。[系统扫描](SUFFICIENCY.md#host)显示两组仿真中固定主机项贡献了约 88%–89% 的完工时间差。[实机诊断](PREFILL_CTA_DIAGNOSIS.md)确认 QSA 调用依赖变化，收益和真实分块边界仍未知。研究三的 V3 向量化已揭晓，V2 跨形状与先前登记的 SGLang 混合负载仍待分别冻结。
+[首轮消融与联合选型](SUFFICIENCY.md#joint)已在已知数据上复算。Pipeline 的 MAPE 略升，联合筛选却把 36 项缩至 12 项，保留 3/4 组实测最优。简单固定策略也表现良好，筛选优势待验证。[系统扫描](SUFFICIENCY.md#host)显示两组仿真中固定主机项贡献了约 88%–89% 的完工时间差。[实机诊断](PREFILL_CTA_DIAGNOSIS.md)确认 QSA 调用依赖变化，收益和真实分块边界仍未知。研究三的 V3 向量化已揭晓，**V2 未见行分布（`V2-new-shapes`）已基于 `v0.2A` `subcore_analytical` DES 重放完成冻结**（见 [V2_SHAPES_PROTOCOL.md](../../experiments/grouped/V2_SHAPES_PROTOCOL.md) 与 `v2_shapes_frozen.json`，待独立揭晓），SGLang 混合负载仍待冻结。
 
 | 优先级 | 工作 | 交付与裁决 |
 |---|---|---|
