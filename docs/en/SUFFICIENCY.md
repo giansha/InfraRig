@@ -57,6 +57,25 @@ The evaluator scores tile selection within one implementation, implementation se
 
 Retest regret uses the measured fastest option within the shortlist. The work-and-wave baseline breaks predicted ties by candidate ID, which can affect its scores. The evaluator reports K=1–4 for each model and enumerates all random K subsets without replacement. The post hoc Prefetch M8 baseline still needs independent validation alongside the models. The fixed-efficiency baseline covers only the original implementation on the 4070 Laptop. Offline estimate times and sums of observed device graph times are reported separately. A full search also incurs compilation, warmup, and repeated timing.
 
+<a id="subcore-model"></a>
+
+### Direction B · Sub-core CTA barrier hiding & static SASS scoreboard model
+
+Extracting structural invariants from GPGPU-Sim (`shader.cc` sub-core `i % 4` warp distribution and `barrier_set_t` CTA-scoped barriers, `scoreboard.cc` `checkCollision`, and `abstract_hardware_model.cc` unified `ldst_unit` wavefront counting) and Accel-Sim ([SIMULATOR_SURVEY.md](../zh/SIMULATOR_SURVEY.md)), [subcore_model.py](../../experiments/grouped/subcore_model.py) evaluates all 36 T6 points and 12 V3 points with **zero runtime fitting** (keeping frozen `36 SM / 1.98 GHz`, `170 SM / 2.40 GHz`, `32 B/SM/cycle` L2, `256`-cycle load latency, and static occupancy `24/12/6` from `v3_frozen.json`, at `~4.2 μs/point`):
+
+| Metric | Prior baseline (`pipeline` / V3 `physical`) | `subcore` (zero-fit) | Delta |
+|---|---:|---:|---|
+| T6 36-pt overall MAPE | 40.04% | **20.87%** | −19.17 pp |
+| T6 RTX 4070 18-pt MAPE | 61.89% | **30.50%** | −31.39 pp |
+| T6 RTX 5090 D 18-pt MAPE | 18.20% | **11.24%** | −6.96 pp (<20% target) |
+| T6 joint direction (127 non-tie pairs) | 106 ok / 12 wrong / 9 abstain (89.83%) | **116 ok / 2 wrong / 9 abstain (98.31%)** | 6× fewer wrong pairs |
+| T6 joint 3% screening (retained / worst loss) | 12/36 (66.7%) / 6.31% | **6/36 (83.3%) / 3.94%** | 5090 D top-2 catches `prefetch:4` (0% loss) |
+| V3 4070 vector 6-pt MAPE | 65.43% | **29.00%** | −36.43 pp |
+| V3 `vector < scalar` direction | 0/6 (central tied) | **6/6 (100%)** | All pairs matched |
+
+- **Cross-GPU and cross-variant inversions explained.** Without fitting, `subcore` simultaneously produces `5090 D original` `M=16 < M=8 < M=4`, `5090 D prefetch` **`M=4 < M=16`** (multi-CTA sub-core hiding of `__syncthreads()` vs 0–1 CTA/SM at M=16), and `4070` `M=16 < M=8 < M=4`; `parse_sass_loop()` directly extracts `ldg_batches`, `lds_wf`, and overlap from static SASS loops.
+- **Remaining residuals retained honestly.** This remains retrospective diagnosis on disclosed observations (not a substitute for Study 3 independent holdouts): nominal 4070 clock/L2 specs still underpredict absolute latency by ~30.5%, and on 5090 D even prefetch `M=8 (3.65 μs)` remains slightly ahead of `M=4 (3.84 μs)` (measured `4.06 vs 4.22 μs`, 3.94% gap; top-2 retains `M=4` with 0% loss).
+
 ## 2. Service decisions under error
 
 The [Qwen4 study](../../experiments/qwen/sensitivity.py) replays the [v3 export](../../experiments/qwen/data/v3_burst.json) with source and config matching the [T5 hashes](../../experiments/qwen/data/pv.json). Four simultaneous 10240-token requests or one 131072-token request each generate 32 tokens. Sweep total token budgets 2048/4096/8192 including decode and admission caps 1/2 for bursts, 2 for long. Keep graph coverage at two sequences and seed 42.
@@ -122,7 +141,7 @@ Run `python -m review.p0_serving_score experiments/qwen/data/p0_serving.jsonl` t
 
 ### Non-hybrid batching alignment and command-queue backpressure ablation
 
-To fix the mixed-batch contract mismatch and replace the monolithic `15 ms` serial host term, all four batchers now expose optional `allow_mixed_batch` (default `True` for backward compatibility; `False` enforces phase-pure prefill or decode steps). [host_backpressure.py](../../experiments/qwen/host_backpressure.py) replays the same `v3_burst.json` using a work-conserving 10-segment Host–GPU pipeline and a bounded `CommandRingBuffer` (`CapacityResource` plus toggleable explicit sync barrier, zero MFU/MBU fitting):
+To fix the mixed-batch contract mismatch and replace the monolithic `15 ms` serial host term, all four batchers now expose optional `allow_mixed_batch` (default `True` for backward compatibility; `False` enforces phase-pure prefill or decode steps), and the bounded Host–GPU submission ring buffer is promoted into the standard execution catalog as `command_ring_buffer@1` ([command_queue.py](../../infrarig/components/execution/command_queue.py)). [host_backpressure.py](../../experiments/qwen/host_backpressure.py) directly instantiates `command_ring_buffer@1` with a work-conserving GPU segment adapter to replay `v3_burst.json` (zero MFU/MBU fitting):
 
 | Variant (4 × 10K burst, `cap=2`) | 4096 wall ms (steps) | 8192 wall ms (steps) | 8192 / 4096 | Exposed host ms | Sync wait ms | Ring backpressure ms |
 |---|---:|---:|---:|---:|---:|---:|
@@ -167,6 +186,7 @@ Evaluate tasks separately. Choose thresholds, aggregation and compute budgets in
 ```powershell
 python -m experiments.grouped.sufficiency
 python -m experiments.grouped.evaluation
+python -m experiments.grouped.subcore_model
 python -m experiments.qwen.sensitivity
 python -m experiments.qwen.p0_reference
 python -m experiments.qwen.host_backpressure

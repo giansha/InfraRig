@@ -15,7 +15,7 @@ InfraRig 让工程师在采购硬件、实现优化或部署服务前，用硬�
 InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户工作区编译流水线：
 
 - **确定性内核与双后端验证**：基于 [v0.1 核心契约](ARCHITECTURE_V01.md) 实现 `HeapScheduler` 与 `SimPyScheduler` 双后端等价调度、精确有理数速率求解（含 `Flow.max_rate` 单流封顶）、容量租约仲裁与延迟视图，通过 [C1–C9 最小反例](../../tests/integration/test_minimal_counterexamples.py) 验证。
-- **7 层标准化模型目录**：[infrarig/library](../../infrarig/library) 提供 **48** 个版本化标准积木与 **7** 个构图/硬件模板（覆盖 `operator`、`execution`、`device`、`comm`、`cluster`、`workload` 六大结构层级与 `node` 模板），全部支持 `python -m infrarig.library` 机器可读查询与 `--layer` 检索。
+- **7 层标准化模型目录**：[infrarig/library](../../infrarig/library) 提供 **49** 个版本化标准积木与 **7** 个构图/硬件模板（覆盖 `operator`、`execution`、`device`、`comm`、`cluster`、`workload` 六大结构层级与 `node` 模板），全部支持 `python -m infrarig.library` 机器可读查询与 `--layer` 检索。
 - **第一性原理算子、异构硬件与微基准标定**：支持去厂商化的异构硬件抽象（`DeviceSpec`：`GPU` / `NPU` / `TPU` 及混部 `NodeSpec`）、可扩展量化策略（`DType` / `QuantPolicy.from_hf_config()`）、架构推导（`ModelArch` / `derive_layer_params()` / `EfficiencySpec.roofline()`）以及可复用的单层算子微基准标定存储与生成工具（`CalibrationStore` / `build_bench_plan` / `run_microbench`）。
 - **独立工作区与零代码导出**：工程师和 Agent 可在独立 Python 文件中使用 `Workspace`、`@subsystem` 与 `refine` / `expand` 混配粗细粒度拓扑并保留 `metadata.hierarchy`；编译产物可通过 `python -m infrarig <model.json>` 脱离原代码重放，并导出 Perfetto Trace JSON、可折叠分层 Mermaid / DOT 拓扑图与纯 SVG 泳道图（L1 可视化基础）。
 
@@ -76,9 +76,9 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 | 优先级 | 工作 | 交付与裁决 |
 |---|---|---|
 | P0 · 研究一 | 联合筛选已实现可重跑评分。保留固定实现选 M、固定 M 选实现两种对照 | 在已知数据上报告等复测预算下的候选数、命中、损失与成本。预注册后验证筛选价值。[联合评分](SUFFICIENCY.md#p0-screening) |
-| P0 · 研究二 | 已完成 SGLang 4096/8192 突发 10 对和长请求 4 对实测；已补齐运行库 `allow_mixed_batch=False` 非混合组批契约，并完成 `host_backpressure.py` 拆分主机与 `CommandRingBuffer` 消融 | 突发批次已对齐 `10–11/6–7`（0 混合步），QSA 等待转移已复现，消除 `15 ms` 伪偏好后 `8192/4096` 收敛至并列带（`0.992–0.996`）；剩余 `+532.8 ms` 缺口隔离至 `8192` 单步非线性代价。[实机对照](SUFFICIENCY.md#p0-serving) · [背压消融](SUFFICIENCY.md#host-backpressure) |
+| P0 · 研究二 | 已完成 SGLang 4096/8192 突发 10 对和长请求 4 对实测；已将 `allow_mixed_batch=False` 与标准执行积木 `command_ring_buffer@1` 正式入库，并由 `host_backpressure.py` 复用完成消融 | 突发批次已对齐 `10–11/6–7`（0 混合步），QSA 等待转移已复现，消除 `15 ms` 伪偏好后 `8192/4096` 收敛至并列带（`0.992–0.996`）；剩余 `+532.8 ms` 缺口隔离至 `8192` 单步非线性代价。[实机对照](SUFFICIENCY.md#p0-serving) · [背压消融](SUFFICIENCY.md#host-backpressure) |
 | P0 · 研究三 | 已审计历史覆盖，登记 V3、V2 和服务级候选 | 历史排除范围与证据资格已记录。揭晓前核对候选来源并另行冻结协议和预测。[候选清单](../../experiments/validation/holdout_manifest.json) |
-| P1 · 研究一 | 用两张卡上的已知案例，逐项比较 SM 覆盖、独立 CTA 与 Warp 就绪工作、指令与数据服务上限 | 检验 M=4/8/16 排序与实现收益，记录最简可用模型及失效条件。实测发射率只作诊断 |
+| P1 · 研究一 | 已完成 GPGPU-Sim Sub-core 跨 CTA 屏障隐藏、统一 LSU Wavefront 与静态 SASS Scoreboard 模型原型（`subcore_model.py`，零拟合） | T6 36 点 MAPE 由 `40.04%` 降至 `20.87%`（5090 D `11.24%`），联合方向准确率 `98.31%`（判反 `12→2`），5090 D 预取反转 `M=4 < M=16` 且 top-2 损失 `0%`；V3 向量化 MAPE 由 `65.43%` 降至 `29.00%`（`6/6` 方向命中）。[Sub-core 对照](SUFFICIENCY.md#subcore-model) |
 | P1 · 两线衔接 | 取服务中敏感的实际执行计划和调用分布，替换局部算子与 QSA 元数据依赖，重放整图 | 分离共同误差、候选差异与等待转移。扩展混合组批、投机接受、缓存恢复情景，用 Strata 预取作异构对照 |
 | P2 · 对照与揭晓 | 工作量、精度及计时范围匹配时加入 TileSight 对照。优先 V3 未见实现，再做 V2 未见形状，服务级独立评分 | 按[留出与建议目标](SUFFICIENCY.md#targets)预注册后揭晓。两张已用卡不计入后续 V4 未见硬件 |
 | 后续 | V4 整机或框架迁移，再验证 Agent 选择细化位置与补测的能力 | 与人工工作区在相同证据和预算下比较决策质量与总成本 |

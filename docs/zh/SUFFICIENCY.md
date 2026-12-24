@@ -57,6 +57,25 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 
 这里的复测后损失取保留集合内实测最优。工作量与 Wave 基线同分时按候选 ID 排序，排序可能影响表中结果，程序也输出各模型的 K=1–4 曲线。随机基线精确枚举不放回的 K 项集合。固定 Prefetch M8 源于已知数据的事后诊断，仍需在冻结协议中与解析模型一起检验。固定效率只覆盖 4070 Laptop 的原实现。程序分列离线公式求解时间和保留项的设备图执行耗时加总，完整实机搜索成本还包括编译、预热和重复计时。
 
+<a id="subcore-model"></a>
+
+### 方向 B · Sub-core 跨 CTA 屏障隐藏与静态 SASS Scoreboard 对照
+
+基于 [SIMULATOR_SURVEY.md](SIMULATOR_SURVEY.md) 中从 GPGPU-Sim（`shader.cc` Sub-core `i % 4` 轮转与 `barrier_set_t` CTA 屏障域隔离、`scoreboard.cc`、`abstract_hardware_model.cc` 统一 `ldst_unit` Wavefront 计数）与 Accel-Sim 抽离的结构不变量，[subcore_model.py](../../experiments/grouped/subcore_model.py) 在**零运行期拟合**（沿用冻结的 `36 SM / 1.98 GHz`、`170 SM / 2.40 GHz`、`32 B/SM/cycle` L2、`256` 周期访存延迟与 `v3_frozen.json` 静态驻留上限 `24/12/6`）下复算 T6 全部 36 点与 V3 全部 12 点（单点 CPU 求解约 `4.2 μs`）：
+
+| 评测维度 | 原基线（`pipeline` / V3 `physical`） | `subcore` 模型（零拟合） | 变化 |
+|---|---:|---:|---|
+| T6 36 点总 MAPE | 40.04% | **20.87%** | −19.17 pp |
+| T6 RTX 4070 18 点 MAPE | 61.89% | **30.50%** | −31.39 pp |
+| T6 RTX 5090 D 18 点 MAPE | 18.20% | **11.24%** | −6.96 pp（已低于 20% 门槛） |
+| T6 联合方向判定（127 非并列对） | 106 对 / 12 错 / 9 弃权（89.83%） | **116 对 / 2 错 / 9 弃权（98.31%）** | 错判减少 6× |
+| T6 联合 3% 筛选（缩减率 / 最大损失） | 12/36（66.7%）/ 6.31% | **6/36（83.3%）/ 3.94%** | 5090 D top-2 命中 `prefetch:4`（损失 `0%`） |
+| V3 4070 向量实现 6 点 MAPE | 65.43% | **29.00%** | −36.43 pp |
+| V3 `vector < scalar` 方向命中 | 0/6（中央值并列） | **6/6（100%）** | 全部判对 |
+
+- **跨卡与跨实现反转机制成立。** `subcore` 首次在零拟合条件下同时给出 `5090 D original` `M=16 < M=8 < M=4`、`5090 D prefetch` **`M=4 < M=16`**（多 CTA 跨 Sub-core 隐藏 `__syncthreads()`，而 M=16 仅 0–1 CTA/SM 丧失隐藏）、以及 `4070` `M=16 < M=8 < M=4`；并通过 `parse_sass_loop()` 支持直接从静态 SASS 循环体提取 `ldg_batches`、`lds_wf` 与跨块重叠度。
+- **诚实保留的剩余缺口。** 该对照仍属已揭晓数据上的回溯诊断（不替代研究三独立留出盲测）：4070 名义时钟/L2 带宽口径下绝对耗时仍偏低约 30.5%，且 5090 D 均衡预取中 `M=8 (3.65 μs)` 仍微弱领先 `M=4 (3.84 μs)`（实测 `4.06 vs 4.22 μs`，差 3.94%；`M=4` 在 top-2 内保留并实现 0% 损失）。
+
 ## 研究二 · 哪种偏差会改变服务选择？
 
 [Qwen4 扫描](../../experiments/qwen/sensitivity.py)读取[模型快照](../../experiments/qwen/data/v3_burst.json)，由与 [T5 来源摘要](../../experiments/qwen/data/pv.json)一致的 model_v3.py 和 qwen4_config.json 导出。四个请求同时到达，ID 为 r0 至 r3，前缀键 k0 至 k3，各输入 10240、输出 32。长请求只保留 r0，输入 131072。总 token 预算为 2048/4096/8192，包含 Decode。突发组准入上限 1/2，长请求固定上限 2。保留图覆盖上限 2 与随机种子 42。
@@ -122,7 +141,7 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 
 ### 非混合组批对齐与主机命令队列背压消融
 
-为消除混合组批契约偏差与单一 `15 ms` 串行主机假设，运行库已为四个 batcher 补充可选参数 `allow_mixed_batch`（默认 `True` 保持旧快照兼容；`False` 强制纯 Prefill / 纯 Decode 批），并在 [host_backpressure.py](../../experiments/qwen/host_backpressure.py) 中用严格守恒的 10 段 Host–GPU 流水前向与有限深度 `CommandRingBuffer`（复用 `CapacityResource` 与显式同步栅栏）重放同一 `v3_burst.json`（零 MFU/MBU 拟合）：
+为消除混合组批契约偏差与单一 `15 ms` 串行主机假设，运行库已为四个 batcher 补充可选参数 `allow_mixed_batch`（默认 `True` 保持旧快照兼容；`False` 强制纯 Prefill / 纯 Decode 批），并将有限深度 Host–GPU 命令队列正式沉淀为标准执行积木 `command_ring_buffer@1`（[command_queue.py](../../infrarig/components/execution/command_queue.py)）。[host_backpressure.py](../../experiments/qwen/host_backpressure.py) 直接复用 `command_ring_buffer@1` 与守恒 GPU 段适配器重放同一 `v3_burst.json`（零 MFU/MBU 拟合）：
 
 | 变体（4 × 10K 突发，`cap=2`） | 4096 完工 ms（步数） | 8192 完工 ms（步数） | 8192 / 4096 | 暴露主机 ms | 同步等待 ms | 队列背压 ms |
 |---|---:|---:|---:|---:|---:|---:|
@@ -167,6 +186,7 @@ P0 登记了历史暴露范围，包括原 T6、36 点诊断、CTA 计数、既�
 ```powershell
 python -m experiments.grouped.sufficiency
 python -m experiments.grouped.evaluation
+python -m experiments.grouped.subcore_model
 python -m experiments.qwen.sensitivity
 python -m experiments.qwen.p0_reference
 python -m experiments.qwen.host_backpressure
