@@ -75,7 +75,9 @@ def test_qsa_wait_shifting_conservation_and_queue_depth_bounds():
         allow_mixed_batch=False,
         policy="prefill_first",
         host_mode="ring",
-        config=hb.HostBackpressureConfig(segments_per_prefill=10, queue_depth=2, sync_blocking=True),
+        config=hb.HostBackpressureConfig(
+            segments_per_prefill=10, queue_depth=2, sync_blocking=True
+        ),
     )
     sync_off = hb.run_scenario(
         "burst",
@@ -129,7 +131,13 @@ def test_heap_and_simpy_backend_equivalence():
     pytest.importorskip("simpy")
     cfg = hb.HostBackpressureConfig(segments_per_prefill=10, queue_depth=2, sync_blocking=False)
     heap = hb.run_scenario(
-        "burst", 4096, 2, allow_mixed_batch=False, policy="prefill_first", config=cfg, backend="heap"
+        "burst",
+        4096,
+        2,
+        allow_mixed_batch=False,
+        policy="prefill_first",
+        config=cfg,
+        backend="heap",
     )
     simpy = hb.run_scenario(
         "burst",

@@ -57,10 +57,10 @@ Simplifications & Omissions:
 from __future__ import annotations
 
 import copy
+import json
 from dataclasses import asdict, dataclass, replace
 from fractions import Fraction
 from itertools import groupby
-import json
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -379,9 +379,7 @@ def _make_pipelined_forward_type(gpu_oracle):
                 if sched_ns > 0:
                     aid = f"{actor}:{batch_id}:sched"
                     cur = replace(cur, active=replace(step, host_active=aid))
-                    effects.append(
-                        Start(aid, Fixed(sched_ns), correlation_ids=(batch_id,))
-                    )
+                    effects.append(Start(aid, Fixed(sched_ns), correlation_ids=(batch_id,)))
                 else:
                     cur = _maybe_advance_host(cur, now, effects)
                 return cur, tuple(effects)
@@ -407,9 +405,7 @@ def _make_pipelined_forward_type(gpu_oracle):
                         seg_leases=(*step.seg_leases, (seg_idx, ref, lease)),
                     ),
                 )
-                return cur, (
-                    Start(aid, Fixed(step.seg_host_ns), correlation_ids=(step.batch_id,)),
-                )
+                return cur, (Start(aid, Fixed(step.seg_host_ns), correlation_ids=(step.batch_id,)),)
 
             if isinstance(event, Finished) and event.outcome == "COMPLETED":
                 step = cur.active
@@ -511,7 +507,9 @@ def _make_pipelined_forward_type(gpu_oracle):
         factory,
         inputs={"work": Port("batch@1", _BATCH_UNIT, validate=device_batching.validate_batch)},
         outputs={
-            "done": Port("step_done@1", _STEP_DONE_UNIT, validate=device_batching.validate_step_done)
+            "done": Port(
+                "step_done@1", _STEP_DONE_UNIT, validate=device_batching.validate_step_done
+            )
         },
         requires={"cmd_ring": ("pool", "slot")},
         costs=("submit", "compute", "transfer"),
