@@ -1,0 +1,350 @@
+{
+  "sha256": "6c6b03af6df1f722172a84f6652a4b39ae6625c9ee79cc14b8fe2ca633c191c1",
+  "data": {
+    "schema": 1,
+    "candidate_id": "V2-new-shapes",
+    "status": "frozen_awaiting_reveal",
+    "evidence": "V2 target-zero-calibration (unseen shapes, known implementation & device)",
+    "device": "NVIDIA GeForce RTX 4070 Laptop GPU|8 9 36 128 1980000 8001000 33554432 38 1280 24 38 1536 12 38 2048 6",
+    "loads": {
+      "v2_graded": [
+        113,
+        89,
+        59,
+        39
+      ],
+      "v2_extreme": [
+        281,
+        9,
+        7,
+        3
+      ]
+    },
+    "mappings": [
+      4,
+      8,
+      16
+    ],
+    "scenarios": {
+      "central": [
+        "1.98",
+        32,
+        256,
+        1000
+      ],
+      "fast": [
+        "2.4",
+        64,
+        128,
+        500
+      ],
+      "slow": [
+        "1.2",
+        16,
+        512,
+        3000
+      ]
+    },
+    "bounds": {
+      "tie_percent": 3,
+      "relative_mad_percent": 10,
+      "seconds_per_point": 30,
+      "target_mape_percent": 20,
+      "target_direction_accuracy_percent": 80
+    },
+    "sources": {
+      "benchmark.cu": "b86cce396df3f64a3eff53039f3f15e8ce91ea4102dc3a09aa03e3371dfff2fd",
+      "V2_SHAPES_PROTOCOL.md": "4cfcc3b0db170ad86c6493ef4b30d409783da14c29fb7f9991ee6507832671aa",
+      "v2_shapes_study.py": "30b12dc0bdf6a5f817a54977c303ca96a5bd72783bd806fd47f35f68d5c2ea21",
+      "infrarig/library/subcore.py": "7734b8aab0a719c3aea174bb24bfad814d0faec58b266fc3fb0e17e2a48815b2"
+    },
+    "choices": {
+      "v2_graded": {
+        "per_scenario_winner": {
+          "central": "16",
+          "fast": null,
+          "slow": "16"
+        },
+        "consensus_choice": null
+      },
+      "v2_extreme": {
+        "per_scenario_winner": {
+          "central": "16",
+          "fast": null,
+          "slow": "16"
+        },
+        "consensus_choice": null
+      }
+    },
+    "forecasts": {
+      "v2_graded": {
+        "central": {
+          "4": {
+            "model_sha256": "c034302a8e9609ed6a8ed2ee350cf0a6c74ee8e00aabc66f02e335f8860f1c92",
+            "subcore_des_ns": 18131.31313131313,
+            "physical_central_clock_ns": 6569.472502805836,
+            "pipeline_central_clock_ns": 12119.191919191919,
+            "groups": 616,
+            "ctas_per_sm": 18,
+            "res_ctas": 18,
+            "c_sub": 9,
+            "lsu_wf_per_cta": 68,
+            "peak_residents": 616,
+            "executed_flops": 20185088,
+            "useful_flops": 19660800
+          },
+          "8": {
+            "model_sha256": "1df28fba6f7b3a682f40a8edbc7384f61c0bf180cf1e93ce7e0a6100f2aae07b",
+            "subcore_des_ns": 13088.888888888889,
+            "physical_central_clock_ns": 4490.909090909091,
+            "pipeline_central_clock_ns": 7981.818181818182,
+            "groups": 320,
+            "ctas_per_sm": 9,
+            "res_ctas": 9,
+            "c_sub": 9,
+            "lsu_wf_per_cta": 120,
+            "peak_residents": 320,
+            "executed_flops": 20971520,
+            "useful_flops": 19660800
+          },
+          "16": {
+            "model_sha256": "840baec1022f62a7b411e49d12df72f24854e3b9d87cee58db8e783c8d3d69f0",
+            "subcore_des_ns": 11472.727272727272,
+            "physical_central_clock_ns": 4555.555555555556,
+            "pipeline_central_clock_ns": 5913.131313131314,
+            "groups": 168,
+            "ctas_per_sm": 5,
+            "res_ctas": 5,
+            "c_sub": 5,
+            "lsu_wf_per_cta": 224,
+            "peak_residents": 168,
+            "executed_flops": 22020096,
+            "useful_flops": 19660800
+          }
+        },
+        "fast": {
+          "4": {
+            "model_sha256": "f2b3e309171a42f42d172478ec61cad4a4752115e737a5c687a55c530c7c1f67",
+            "subcore_des_ns": 10366.666666666666,
+            "physical_central_clock_ns": 6569.472502805836,
+            "pipeline_central_clock_ns": 6947.474747474747,
+            "groups": 616,
+            "ctas_per_sm": 18,
+            "res_ctas": 18,
+            "c_sub": 9,
+            "lsu_wf_per_cta": 68,
+            "peak_residents": 616,
+            "executed_flops": 20185088,
+            "useful_flops": 19660800
+          },
+          "8": {
+            "model_sha256": "6d8c2425ccb6c1fe37373cc068c2a6a53c90709d7d7066d49585834d98c004fa",
+            "subcore_des_ns": 7913.333333333333,
+            "physical_central_clock_ns": 4490.909090909091,
+            "pipeline_central_clock_ns": 4878.787878787879,
+            "groups": 320,
+            "ctas_per_sm": 9,
+            "res_ctas": 9,
+            "c_sub": 9,
+            "lsu_wf_per_cta": 120,
+            "peak_residents": 320,
+            "executed_flops": 20971520,
+            "useful_flops": 19660800
+          },
+          "16": {
+            "model_sha256": "82b7f99fb904b62ef7ff54856ee3be1453850a28f65dede510fc21df32ae4e21",
+            "subcore_des_ns": 7966.666666666667,
+            "physical_central_clock_ns": 4555.555555555556,
+            "pipeline_central_clock_ns": 4555.555555555556,
+            "groups": 168,
+            "ctas_per_sm": 5,
+            "res_ctas": 5,
+            "c_sub": 5,
+            "lsu_wf_per_cta": 224,
+            "peak_residents": 168,
+            "executed_flops": 22020096,
+            "useful_flops": 19660800
+          }
+        },
+        "slow": {
+          "4": {
+            "model_sha256": "d5661515c0de117037b39e4eeba744c0034b5f177bb38d53820c9099fb655291",
+            "subcore_des_ns": 48333.333333333336,
+            "physical_central_clock_ns": 6569.472502805836,
+            "pipeline_central_clock_ns": 22462.62626262626,
+            "groups": 616,
+            "ctas_per_sm": 18,
+            "res_ctas": 18,
+            "c_sub": 9,
+            "lsu_wf_per_cta": 68,
+            "peak_residents": 616,
+            "executed_flops": 20185088,
+            "useful_flops": 19660800
+          },
+          "8": {
+            "model_sha256": "4c9ba45f571b049e198400df86cd64a4407a4d998b9d901ece9169e104771a41",
+            "subcore_des_ns": 33186.666666666664,
+            "physical_central_clock_ns": 4490.909090909091,
+            "pipeline_central_clock_ns": 14187.878787878788,
+            "groups": 320,
+            "ctas_per_sm": 9,
+            "res_ctas": 9,
+            "c_sub": 9,
+            "lsu_wf_per_cta": 120,
+            "peak_residents": 320,
+            "executed_flops": 20971520,
+            "useful_flops": 19660800
+          },
+          "16": {
+            "model_sha256": "90882c149536aaf5e15b0bb8ad47e68b3559df59e7a3e76d12fc2bc3142bce27",
+            "subcore_des_ns": 27106.666666666668,
+            "physical_central_clock_ns": 4555.555555555556,
+            "pipeline_central_clock_ns": 10050.505050505051,
+            "groups": 168,
+            "ctas_per_sm": 5,
+            "res_ctas": 5,
+            "c_sub": 5,
+            "lsu_wf_per_cta": 224,
+            "peak_residents": 168,
+            "executed_flops": 22020096,
+            "useful_flops": 19660800
+          }
+        }
+      },
+      "v2_extreme": {
+        "central": {
+          "4": {
+            "model_sha256": "4affa007abcdd3291882033b75c2eab2fe00b008601d95fb905d4da52a860550",
+            "subcore_des_ns": 18131.31313131313,
+            "physical_central_clock_ns": 6569.472502805836,
+            "pipeline_central_clock_ns": 12119.191919191919,
+            "groups": 616,
+            "ctas_per_sm": 18,
+            "res_ctas": 18,
+            "c_sub": 9,
+            "lsu_wf_per_cta": 68,
+            "peak_residents": 616,
+            "executed_flops": 20185088,
+            "useful_flops": 19660800
+          },
+          "8": {
+            "model_sha256": "2a003e65e6a8c2b88a723a6bca2b038a0dc02bf1847c62720bfa05ba0b1f8579",
+            "subcore_des_ns": 13088.888888888889,
+            "physical_central_clock_ns": 4490.909090909091,
+            "pipeline_central_clock_ns": 7981.818181818182,
+            "groups": 320,
+            "ctas_per_sm": 9,
+            "res_ctas": 9,
+            "c_sub": 9,
+            "lsu_wf_per_cta": 120,
+            "peak_residents": 320,
+            "executed_flops": 20971520,
+            "useful_flops": 19660800
+          },
+          "16": {
+            "model_sha256": "1cbc0a543d3525e09f6aabc8e275cfda9fff5dcfc1c18a66144a1a8e1d9bdd0f",
+            "subcore_des_ns": 11472.727272727272,
+            "physical_central_clock_ns": 4555.555555555556,
+            "pipeline_central_clock_ns": 5913.131313131314,
+            "groups": 168,
+            "ctas_per_sm": 5,
+            "res_ctas": 5,
+            "c_sub": 5,
+            "lsu_wf_per_cta": 224,
+            "peak_residents": 168,
+            "executed_flops": 22020096,
+            "useful_flops": 19660800
+          }
+        },
+        "fast": {
+          "4": {
+            "model_sha256": "caab5ae077e55499616cac5d6f901441a43320deba484e5cbd49366b6e86e1de",
+            "subcore_des_ns": 10366.666666666666,
+            "physical_central_clock_ns": 6569.472502805836,
+            "pipeline_central_clock_ns": 6947.474747474747,
+            "groups": 616,
+            "ctas_per_sm": 18,
+            "res_ctas": 18,
+            "c_sub": 9,
+            "lsu_wf_per_cta": 68,
+            "peak_residents": 616,
+            "executed_flops": 20185088,
+            "useful_flops": 19660800
+          },
+          "8": {
+            "model_sha256": "11ed79579f304cf604c51b6a7f63b80ca4a9cf29f748f386a5eab6f307847f7a",
+            "subcore_des_ns": 7913.333333333333,
+            "physical_central_clock_ns": 4490.909090909091,
+            "pipeline_central_clock_ns": 4878.787878787879,
+            "groups": 320,
+            "ctas_per_sm": 9,
+            "res_ctas": 9,
+            "c_sub": 9,
+            "lsu_wf_per_cta": 120,
+            "peak_residents": 320,
+            "executed_flops": 20971520,
+            "useful_flops": 19660800
+          },
+          "16": {
+            "model_sha256": "9b06877229ef2441fc8d0a9e627e2442e1327a9e4c43d20aa9a0bf6845829c4e",
+            "subcore_des_ns": 7966.666666666667,
+            "physical_central_clock_ns": 4555.555555555556,
+            "pipeline_central_clock_ns": 4555.555555555556,
+            "groups": 168,
+            "ctas_per_sm": 5,
+            "res_ctas": 5,
+            "c_sub": 5,
+            "lsu_wf_per_cta": 224,
+            "peak_residents": 168,
+            "executed_flops": 22020096,
+            "useful_flops": 19660800
+          }
+        },
+        "slow": {
+          "4": {
+            "model_sha256": "f6c3af1c2527a9db5e1a0b8402131ebf26172616839fd75e5f03b6021be41e8c",
+            "subcore_des_ns": 48333.333333333336,
+            "physical_central_clock_ns": 6569.472502805836,
+            "pipeline_central_clock_ns": 22462.62626262626,
+            "groups": 616,
+            "ctas_per_sm": 18,
+            "res_ctas": 18,
+            "c_sub": 9,
+            "lsu_wf_per_cta": 68,
+            "peak_residents": 616,
+            "executed_flops": 20185088,
+            "useful_flops": 19660800
+          },
+          "8": {
+            "model_sha256": "59449f3d98d7cd4b273d0462744c595f4838de009bb745133fa39556f84e7527",
+            "subcore_des_ns": 33186.666666666664,
+            "physical_central_clock_ns": 4490.909090909091,
+            "pipeline_central_clock_ns": 14187.878787878788,
+            "groups": 320,
+            "ctas_per_sm": 9,
+            "res_ctas": 9,
+            "c_sub": 9,
+            "lsu_wf_per_cta": 120,
+            "peak_residents": 320,
+            "executed_flops": 20971520,
+            "useful_flops": 19660800
+          },
+          "16": {
+            "model_sha256": "34a8baade50fc506b0c3fb72616ba52659e006a122d070b3385283a75f6245b8",
+            "subcore_des_ns": 27106.666666666668,
+            "physical_central_clock_ns": 4555.555555555556,
+            "pipeline_central_clock_ns": 10050.505050505051,
+            "groups": 168,
+            "ctas_per_sm": 5,
+            "res_ctas": 5,
+            "c_sub": 5,
+            "lsu_wf_per_cta": 224,
+            "peak_residents": 168,
+            "executed_flops": 22020096,
+            "useful_flops": 19660800
+          }
+        }
+      }
+    }
+  }
+}

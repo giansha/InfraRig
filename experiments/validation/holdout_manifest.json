@@ -169,7 +169,7 @@
         "implementation": "new aligned float4 cooperative global loads with explicit scalar tail handling, single shared buffer, same FP32 accumulation order and CTA mapping as benchmark.cu"
       },
       "evidence_mode": "static source and target compilation only; no candidate timing/counters",
-      "status": "design identity only; source not authored or verified; historical absence not proven",
+      "status": "revealed_unstable_mad_abstained (see experiments/grouped/V3_RESULTS.md)",
       "claim": "V3 implementation transfer on previously exposed shapes and hardware only"
     },
     {
@@ -201,8 +201,8 @@
         ],
         "implementation": "frozen T6 original benchmark.cu at 7269664"
       },
-      "evidence_mode": "known baseline source and static shape/work only; no timing/counters for these shapes",
-      "status": "reserved, historical absence not proven",
+      "evidence_mode": "known baseline source, static compilation occupancy, and v0.2A subcore_analytical DES replay only; no timing/counters for these shapes",
+      "status": "frozen_awaiting_reveal (see experiments/grouped/V2_SHAPES_PROTOCOL.md and experiments/grouped/v2_shapes_frozen.json)",
       "claim": "V2 row-distribution and padding transfer at fixed N, K and total rows on known implementation and hardware"
     },
     {
