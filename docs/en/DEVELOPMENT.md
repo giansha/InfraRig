@@ -12,7 +12,7 @@ InfraRig uses a flat Python package layout where root `infrarig/` is the sole in
 
 | Path | Responsibility | Constraints |
 |---|---|---|
-| [infrarig/core](../../infrarig/core) | Virtual clock, event loop, capacity leases, visibility, exact rational flow solver (`Flow.max_rate` capping, etc.), schedulers | Depends only on Python stdlib, sibling core modules, and optional SimPy; kernel knows nothing of experiments, serving frameworks, or data files |
+| [infrarig/core](../../infrarig/core) | Virtual clock, event loop, capacity leases, visibility, exact rational flow solver (`Flow.max_rate` capping, `ResourcePolicy` `shared`/`fatpipe`/`nonlinear` policies), schedulers | Depends only on Python stdlib, sibling core modules, and optional SimPy; kernel knows nothing of experiments, serving frameworks, or data files |
 | [infrarig/components](../../infrarig/components) | Layered callbacks & state machines by structural scale: `operators/`, `execution/`, `device/`, `comm/`, `workloads/` | Mutates shared state solely via Effects; vendor-neutral resource roles (`compute` / `memory`); never imports `infrarig.library`; implementations must include four-section English mathematical docstrings |
 | [infrarig/assembly](../../infrarig/assembly) | Type/binding contracts, static validation, Model JSON instantiation, and local subgraph `expand` | `contracts.py` defines schemas, `validation.py` builds the validated plan, `model.py` instantiates snapshots; validation precedes component factory execution |
 | [infrarig/analysis](../../infrarig/analysis) | Read-only interval merging, scope statistics, and standard observation exports (Perfetto Trace JSON, hierarchical Mermaid/DOT topology, standalone SVG lanes) | Never reads external framework artifacts, never alters scheduling, never imports `infrarig.library` |
@@ -27,7 +27,7 @@ InfraRig uses a flat Python package layout where root `infrarig/` is the sole in
 Personal simulation workspaces can live in a standalone Python file outside this repository (see [Workspace Guide](WORKSPACE.md)). To add a reproducible study with observations and scoring to this repo:
 
 1. Create an isolated package under `experiments/<system>/`. Keep `extract.py` strictly read-only for schema checks, unit normalization, and sanitization—preserving source paths, summaries, configs, and timing boundaries into `data/observations.json`.
-2. Query `python -m infrarig.library` and `--templates` first. Assemble topology via `Workspace` and `@subsystem` in `graph.py`; keep experimental runtime behaviors in `model.py` passed via `Workspace(extra=...)` so system-specific parameters, policies, and cache quirks stay out of the core library.
+2. Query `python -m infrarig.library` and `--templates` first, and check [Contributing · Reference Established Simulators](CONTRIBUTING.md#reference-established-simulators) and the [Simulator Source Survey](../zh/SIMULATOR_SURVEY.md) for proven structural invariants before inventing ad-hoc heuristics. Assemble topology via `Workspace` and `@subsystem` in `graph.py`; keep experimental runtime behaviors in `model.py` passed via `Workspace(extra=...)` so system-specific parameters, policies, and cache quirks stay out of the core library.
 3. Explicitly split calibration, diagnostic, and holdout sets in `study.py`, evaluating predictions and errors separately. Predictions must remain invariant to holdout labels, checking both total latency and timeline breakdowns.
 4. Promote shared primitives into `infrarig` only after proving generality across two systems or independent counterexamples. Any core semantic extension requires both an invariant violation and a minimal counterexample.
 
@@ -42,7 +42,7 @@ Supported public imports are `import infrarig as g`, `infrarig.assembly`, `infra
 | Base component machines & caches | `from infrarig.components import SlotCache, StreamQueue, admission, staging, compute` |
 | Workspace & layered blocks | `from infrarig.library import Workspace, subsystem, GPU, NPU, TPU, NodeSpec, DType, QuantPolicy, ModelArch, derive_layer_params` and `infrarig.library.blocks` |
 | Operator calibration planner & store | `from infrarig.library import CalibrationStore, BenchPlan, build_bench_plan, run_microbench` |
-| Offline real-system studies | `experiments.strata`, `experiments.qwen` (`python -m experiments`) |
+| Offline real-system studies | `experiments.strata`, `experiments.qwen`, `experiments.grouped`, `experiments.colocation` (`python -m experiments`) |
 
 ## Verification
 

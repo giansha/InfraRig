@@ -12,7 +12,7 @@
 
 | 路径 | 职责 | 约束 |
 |---|---|---|
-| [infrarig/core](../../infrarig/core) | 虚拟时间、事件环、容量租约、可见性、有理数求解器（`Flow.max_rate` 封顶等）、调度器 | 仅依赖标准库、同层模块及按需加载的 SimPy；内核不了解实验、推理框架和数据文件 |
+| [infrarig/core](../../infrarig/core) | 虚拟时间、事件环、容量租约、可见性、有理数求解器（`Flow.max_rate` 封顶、`ResourcePolicy` 的 `shared`/`fatpipe`/`nonlinear` 并发策略）、调度器 | 仅依赖标准库、同层模块及按需加载的 SimPy；内核不了解实验、推理框架和数据文件 |
 | [infrarig/components](../../infrarig/components) | 按结构尺度分层的可复用回调与状态机：`operators/`（算子级）、`execution/`（线程与执行流级）、`device/`（卡级调度与缓存）、`comm/`（通信与集合通信级）、`workloads/`（可配置流量源） | 通过 Effect 请求共享状态变化；资源角色去厂商化（`compute` / `memory`）；禁止反向导入 `infrarig.library`；模型实现须附带完整英文四要素数学 docstring |
 | [infrarig/assembly](../../infrarig/assembly) | 类型与绑定契约、静态校验、从 JSON 构造运行实例与局部子图展开（`expand`） | `contracts.py` 定义数据契约，`validation.py` 产生装配计划，`model.py` 负责模型快照和实例化；校验通过后才调用组件工厂 |
 | [infrarig/analysis](../../infrarig/analysis) | 只读区间归并、作用域统计与标准观测导出（Perfetto Trace JSON、分层 Mermaid / DOT 拓扑与纯 SVG 泳道） | 不读取目标框架原始文件，不改变调度，禁止反向导入 `infrarig.library` |
@@ -27,7 +27,7 @@
 个人工作区可在仓库外单个 Python 文件维护，参考[工作区指南](WORKSPACE.md)。若要将带观测与评分的研究纳入本仓库，按如下分工组织：
 
 1. 在 `experiments/<system>/` 下添加独立包。`extract.py` 只做只读采集、字段校验、单位换算和去敏，保留原始路径、摘要、配置和计时口径，输出 `data/observations.json`。
-2. 先用 `python -m infrarig.library` 与 `--templates` 查组件和资源模板。在 `graph.py` 中用 `Workspace` 与 `@subsystem` 组装系统；需要新运行时行为时在 `model.py` 实现并通过 `Workspace(extra=...)` 显式传入，单个系统的参数、策略或缓存语义留在实验目录内。
+2. 先用 `python -m infrarig.library` 与 `--templates` 查组件和资源模板，并对照[贡献指南 · 标杆仿真器参照](CONTRIBUTING.md#优先参考业界标杆仿真器实现)与[外部仿真器源码调研](SIMULATOR_SURVEY.md)确认是否已有成熟机制可抽离复用。在 `graph.py` 中用 `Workspace` 与 `@subsystem` 组装系统；需要新运行时行为时在 `model.py` 实现并通过 `Workspace(extra=...)` 显式传入，单个系统的参数、策略或缓存语义留在实验目录内。
 3. 在 `study.py` 明确划分校准、诊断与留出集合，分别计算预测与误差。变更留出目标值时，模型预测必须保持不变，同时核对总耗时与关键轨迹分解。
 4. 在两个系统或独立反例中核实共性后再提取为运行库组件。若需扩展内核语义，须同时给出当前原语无法维持的不变量与最小反例。
 
@@ -42,7 +42,7 @@
 | 底层状态机与缓存原语 | `from infrarig.components import SlotCache, StreamQueue, admission, staging, compute` |
 | 工作区构图与分层积木 | `from infrarig.library import Workspace, subsystem, GPU, NPU, TPU, NodeSpec, DType, QuantPolicy, ModelArch, derive_layer_params` 及 `infrarig.library.blocks` |
 | 算子微基准标定规划与读取 | `from infrarig.library import CalibrationStore, BenchPlan, build_bench_plan, run_microbench` |
-| 离线真实系统研究 | `experiments.strata`、`experiments.qwen`（CLI 入口 `python -m experiments`） |
+| 离线真实系统研究 | `experiments.strata`、`experiments.qwen`、`experiments.grouped`、`experiments.colocation`（CLI 入口 `python -m experiments`） |
 
 ## 验证
 

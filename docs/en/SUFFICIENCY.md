@@ -181,6 +181,23 @@ Before reveal, commit candidate and source digests, permitted evidence, controls
 
 Evaluate tasks separately. Choose thresholds, aggregation and compute budgets in advance based on noise, risk and sample size. These values remain provisional. The 3% band applies to these diagnostics only.
 
+<a id="direction-c-live"></a>
+
+### Direction C · Live SGLang colocation, nonlinear contention, QoS control loop, and fault profile validation (RTX 5090 D)
+
+On `campus-target` (RTX 5090 D 32 GB, WSL2 `Ubuntu-Qwen4`), reusing the unmodified `/opt/qwen4/run_qwen4.sh` service (SGLang `Qwen4-35B-A3B-NVFP4` + DFLASH + HiCache, port `10061`, resident VRAM `29645 / 32607 MiB`), four randomized interleaved hardware experiments were archived under `experiments/colocation/data/` and replayed offline as Schema v1 DES models via [direction_c_live.py](../../experiments/colocation/direction_c_live.py):
+
+- **C1 · `ResourcePolicy` (`shared` / `fatpipe` / `nonlinear`)**:
+  - *Consumer single Copy Engine PCIe duplex check (C1a)*: 64 MiB concurrent `H2D + D2H` measured `45.28 GB/s` (`2.964 ms`); `sharing='shared'` predicts `44.75 GB/s` (**`1.16%`** error), whereas datacenter-style `sharing='fatpipe'` overpredicts by **`+68.54%`** (`76.31 GB/s`), confirming that single- vs dual-CE hardware policies must be modeled explicitly.
+  - *Live SGLang LS × separate BE process colocation (C1b / C1c)*: Across `0/25/50/75/100%` BE duty cycles, LS DFLASH inter-token latency rose from `8.55 ms` to `11.99 / 13.66 / 15.18 / 15.13 ms` (partial-duty nonlinear cross-context degradation of `3.3%–3.6%`, cutting MAPE from `2.79%` under linear `SHARED` to `0.49%` under `NONLINEAR`); with 3 resident BE processes pushing against the 32 GB VRAM ceiling under WDDM/WSL2 thrashing (`k=1..4`), LS ITL degraded to `8.51 / 56.56 / 76.17 / 140.61 ms`, where linear `SHARED` suffers **`70.71%`** MAPE while `ResourcePolicy(sharing='nonlinear')` represents the curve cleanly inside the exact rational solver (`0.07%` post-hoc fit MAPE, characterization rather than blind holdout).
+- **C3a · `qos_controller@1` four-arm randomized interleaved closed loop (3 blocks × 16 s burst-idle cycles)**: With thresholds fixed prospectively from solo baseline `8.55 ms` (`high_watermark = 10.50 ms`, `low_watermark = 9.50 ms`, `suppress_bps = 5000`, `restore_bps = 2500`):
+  - `solo_ls`: TTFT `92.4 ms`, ITL `8.59 ms` (p95 `9.16 ms`), severe violations (`>13 ms`) `0.0%`;
+  - `coloc_uncontrolled`: TTFT `143.6 ms`, ITL `15.43 ms` (p95 `16.58 ms`), severe violations `100.0%`, BE work `13423 u`;
+  - `coloc_qos_fast` (`50 ms` lag): TTFT restored to **`95.1 ms`** (`-48.5 ms`), severe violations cut to **`23.7%`** (`-76.3 pp`) while preserving **`69.6%`** BE throughput (`9341 u`); replaying live telemetry snapshots through `qos_controller@1` matched tick-by-tick capacity trajectories **`100.0%`** across all 3/3 blocks;
+  - `coloc_qos_lagged` (`1500 ms` lag): delayed-feedback overshoot reproduced in 3/3 blocks, degrading p95 to **`16.17 ms`** (`+1.27 ms`) and pushing severe violations back up to **`36.7%`** (`+13.0 pp`), with DES replay mean capacity error `≤ 2.7 pp` (`100%` exact on 4/6 runs).
+- **C3b · `fault_profile@1` timed degradation/outage/recovery (1024 MiB PCIe H2D, `10 → 5 → 0 → 10 GB/s`)**: Healthy measured `107.16 ms` (predicted `107.37 ms`, `0.20%` error); faulted measured `182.16 ms` (predicted `182.37 ms`, `0.12%` error); both measured and predicted net penalty equal **`+75.00 ms`**.
+- **C2 · `hier_collective@1` single-GPU two-tier pipeline proxy (64 MiB HBM+PCIe, zero-fit)**: Using only isolated single-phase calibrations (HBM `236.72 GB/s`, PCIe `23.16 GB/s`), `chunks=1/2/4/8` predicted `3.522 / 3.246 / 3.119 / 3.079 ms` vs measured `3.597 / 3.164 / 3.107 / 3.125 ms`, achieving **`1.63%`** MAPE (`0.41%` at `chunks=4`). **Unverified boundary**: single-GPU RTX 5090 D proxy only; real multi-GPU NVLink + multi-node InfiniBand 2D collectives remain unverified.
+
 ## Offline replay
 
 ```powershell
@@ -190,5 +207,6 @@ python -m experiments.grouped.subcore_model
 python -m experiments.qwen.sensitivity
 python -m experiments.qwen.p0_reference
 python -m experiments.qwen.host_backpressure
+python -m experiments.colocation.direction_c_live
 python -m experiments.strata.sensitivity
 ```

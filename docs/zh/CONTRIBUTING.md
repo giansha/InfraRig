@@ -21,6 +21,22 @@
 3. 替换前后使用相同输入，检查子图边界上的输出、资源占用与释放。展开的子项接管相应成本，避免与父模型重复计费；保留粗模型，以便量化增加细节带来的收益与开销。
 4. 缺少行为时，先通过 `Workspace(extra=...)` 或在对应实验中完成最小扩展与验证，按[新增系统约定](DEVELOPMENT.md#新增一个系统)在两个系统或独立反例中确认共性后再沉淀进运行库。实验数据、目标机器常量和框架专属分支留在实验目录。
 
+<a id="优先参考业界标杆仿真器实现"></a>
+## 优先参考业界标杆仿真器实现
+
+遇到现有标准积木无法覆盖的新建模难题或系统级偏差时，**禁止闭门造车式硬凑经验常数**。先对照下表与[外部仿真器源码调研](SIMULATOR_SURVEY.md)检索业界标杆仿真器的上游实现，从中抽离**轻量、可独立证伪的结构不变量**（并在对应实现 docstring 的 `Reference(s)` 中注明上游出处与简化边界）：
+
+| 建模域 | 优先参考的标杆实现与核心源码机制 | InfraRig 已吸收示例 | 严禁照搬的边界 |
+|---|---|---|---|
+| **单卡算子与微架构（v0.2A）** | **GPGPU-Sim / Accel-Sim**：`shader.cc`（Sub-core 轮转 `i % P` 与 `barrier_set_t` CTA 屏障域隔离）、`scoreboard.cc`（寄存器碰撞与静态 MLP）、`abstract_hardware_model.cc`（`ldst_unit` Wavefront 保底计数与 32 B Sector 合并）、`gpu-cache.cc`（`mshr_table` 在途上限） | `infrarig/library/subcore.py`（`subcore_analytical`、`parse_sass_loop`） | 逐周期指令执行、依赖目标机先跑的 NVBit 动态 `.tracez` 回放 |
+| **主机提交、异步背压与同步（Execution 层）** | **gem5**：`src/dev/hsa/hsa_packet_processor.cc`（有限深度 `AQLRingBuffer` 与 `BLOCKED_BBIT` 显式同步栅栏）、`src/gpu-compute/dispatcher.cc`（派发前失效与槽位背压）、`src/mem/cache/mshr_queue.cc`（`demandReserve` 需求/预取槽位隔离） | `command_ring_buffer@1`（`infrarig/components/execution/command_queue.py`） | 全系统 OS / 闭源驱动周期级仿真、逐包 DMA 细节 |
+| **推理引擎调度与主机开销（Device 层）** | **Vidur**：`vllm_replica_scheduler.py` vs `sarathi_replica_scheduler.py`（Non-Hybrid / Hybrid 组批契约、水位线与 LIFO 重算抢占）、`sklearn_execution_time_predictor.py`（5 项拆分 CPU 开销、NCCL 偏斜与分块 Prefill 二次等效聚合） | 四个 batcher 的 `allow_mixed_batch`、物理先验 × 残差校准原则 | 纯黑盒随机森林替代物理先验（无法外推未见实现与未见硬件） |
+| **资源共享、非线性拥塞与故障（Core / Cluster 层）** | **SimGrid**：`src/kernel/lmm/maxmin.cpp`（`SHARED` / `FATPIPE` / `NONLINEAR` 动态并发折损回调）、SMPI / LV08 分段时延与带宽折损因子 + 反向 ACK 交叉流量、时间序列资源 `Profile` | `ResourcePolicy`（`infrarig/core/rates.py`）、`fault_profile@1` | 破坏精确有理数确定性求解或引入隐式浮点舍入漂移 |
+| **多维集合通信与混合轨迹（Comm 层 / v0.2B）** | **ASTRA-sim v2.0**：`Sys.cc`（多维 RS→AR→AG 分解 + Chunk 流水 + 防死锁半队列切分 + Themis 跨维调度）、`Workload.cc`（Chakra ET 混合 Trace 重放/解析同图共存）、`MemBus` LogGP | `hier_collective@1`（`infrarig/components/comm/hier_collective.py`） | 用静态同步训练 DAG 取代动态请求到达、连续组批与缓存生命周期 |
+| **云原生混部治理与在线迁移（Cluster / v0.5）** | **Koordinator / C-Koordinator / ColocationSim / KWOK / Llumnix**：多级 QoS 延迟遥测闭环压制与驱逐（含采样滞后过冲）、CPI/LLC/MBW 干扰乘子折叠进 `NONLINEAR`、真实控制面契约保真、两阶段 KV 在线迁移（Pre-copy + Stop-and-copy） | `qos_controller@1`（`infrarig/components/comm/cluster_control.py`） | 忽略遥测滞后的理想瞬时控制假设 |
+
+落地流程固定为：**源码机制核查 → 在 `experiments/` 零拟合验证因果机制与消融 → 核验跨系统共性与反例（含 Heap/SimPy 双后端等价）→ 沉淀进运行库并同步更新 [SIMULATOR_SURVEY.md](SIMULATOR_SURVEY.md)**。
+
 ## 区分实测、假设和预测
 
 - 采集、执行模型、校准与评分分别维护。记录来源摘要、硬件与软件版本、负载与故障条件、单位、窗口及事件关联方法。原始大文件留在来源端，仅提交可独立重放的去敏切片。
