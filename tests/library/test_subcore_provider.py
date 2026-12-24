@@ -1,6 +1,7 @@
 """Tests for v0.2A subcore_analytical provider, materialize boundary, and DES replay parity."""
 
 from fractions import Fraction
+import importlib.util
 
 import pytest
 
@@ -99,7 +100,7 @@ def test_subcore_analytical_json_roundtrip_and_simpy_equivalence(tmp_path):
     assert loaded.sha256 == model.sha256
 
     heap_res = replay_with_artifacts(loaded)
-    if SimPyScheduler is not None:
+    if importlib.util.find_spec("simpy") is not None:
         simpy_res = replay_with_artifacts(loaded, scheduler=SimPyScheduler)
         assert heap_res["result"].now == simpy_res["result"].now
         assert heap_res["report"]["actor_reports"] == simpy_res["report"]["actor_reports"]

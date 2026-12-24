@@ -1,6 +1,7 @@
 """Tests for colocation qos_controller@1 and SimGrid-style fault_profile@1."""
 
 from fractions import Fraction
+import importlib.util
 
 import pytest
 
@@ -69,7 +70,7 @@ def test_qos_controller_delayed_telemetry_suppress_and_restore(tmp_path):
     # Wait: 2000+500+250 = 2750 by t=40; remaining 250 B at 50 B/ns finishes at t = 45 ns!
     assert res["report"]["actor_reports"]["drv"]["completed_ns"]["be_job"] == Fraction(45)
 
-    if SimPyScheduler is not None:
+    if importlib.util.find_spec("simpy") is not None:
         simpy_res = replay_with_artifacts(reloaded, scheduler=SimPyScheduler)
         assert simpy_res["result"].now == res["result"].now
         assert simpy_res["report"]["actor_reports"] == res["report"]["actor_reports"]
@@ -101,7 +102,7 @@ def test_fault_profile_degradation_outage_and_recovery():
     res = replay_with_artifacts(model)
     assert res["report"]["actor_reports"]["drv"]["completed_ns"]["job"] == Fraction(35)
     assert res["report"]["actor_reports"]["fault"]["final_capacity"] == 100
-    if SimPyScheduler is not None:
+    if importlib.util.find_spec("simpy") is not None:
         assert replay_with_artifacts(model, scheduler=SimPyScheduler)["result"].now == Fraction(35)
 
 

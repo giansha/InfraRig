@@ -1,6 +1,7 @@
 """Unit and integration tests for 2D hier_collective@1 (ASTRA-sim chunk pipelining)."""
 
 from fractions import Fraction
+import importlib.util
 
 import pytest
 
@@ -97,7 +98,7 @@ def test_2d_all_reduce_chunk_pipelining_speeds_up_over_single_chunk():
     # Lower bound on intra_link alone is 12 ns (6+6); inter_link alone is 8 ns;
     # pipelined 4 chunks overlaps inter behind intra so t4 < t1 and t4 >= 12 ns.
     assert Fraction(12) <= t4 < t1
-    if SimPyScheduler is not None:
+    if importlib.util.find_spec("simpy") is not None:
         r4_simpy = replay_with_artifacts(model4, scheduler=SimPyScheduler)
         assert r4_simpy["result"].now == r4["result"].now
 

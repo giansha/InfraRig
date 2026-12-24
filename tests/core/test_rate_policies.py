@@ -1,6 +1,7 @@
 """Minimal counterexamples C10 (SimGrid NONLINEAR) and C11 (SimGrid FATPIPE) for RateSolver."""
 
 from fractions import Fraction
+import importlib.util
 
 import pytest
 
@@ -23,7 +24,7 @@ from infrarig.library.runner import replay_with_artifacts
 
 def _schedulers():
     out = [HeapScheduler]
-    if SimPyScheduler is not None:
+    if importlib.util.find_spec("simpy") is not None:
         out.append(SimPyScheduler)
     return out
 
