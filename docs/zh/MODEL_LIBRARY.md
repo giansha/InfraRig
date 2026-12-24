@@ -218,7 +218,7 @@ V0–V4 描述证据覆盖范围，须同时注明预测模式。对固定负载
 | `open_workload@1` | `phases` | `mode="phases"` 下的非递减时段表 `[[start_ns>=0, interval_ns>=1, count>=1], ...]` |
 | `closed_loop_source@1` | 外部 `session@1` | `[session_id, turns>=1, base_prompt>=1, new_prompt_per_turn>=0, max_new_tokens>=1, think_time_ns>=0, prefix_key, kv_bytes_per_token>=1, slo_ns>=0]` |
 | `curve_op@1` | `ref_compute_rate` / `*_points` | 经验查表代理：`[[x>=0, ns>=0], ...]`（`x` 严格递增、`ns` 非递减）；单步 `solo_ns = base_ns + interp(prefill) + interp(decode) + interp(total_kv)`。空表或 `x=0` 贡献 `0`；`0 < x <= x0` 从原点线性缩放（若 `x0==0` 返回 `y0`）；`x > x_last` 按末段斜率外推 |
-| `continuous_batcher@1` / `serving_batcher@1` / `cached_serving_batcher@1` | `policy` / `spec_draft_tokens` / `spec_accept_weights` | `policy` 支持 `'decode_first' \| 'prefill_first' \| 'fcfs'`；启用 `spec_draft_tokens=k>=1` 时每步向算子提交最多 `k+1` 个验证 token，并按 `spec_accept_weights`（长度 `k+1` 对应接受 `1..k+1` 个 token，空表为均匀）与 `seed` 确定性采样实际产出步长 |
+| `continuous_batcher@1` / `serving_batcher@1` / `cached_serving_batcher@1` / `spec_serving_batcher@1` | `policy` / `allow_mixed_batch` / `spec_draft_tokens` / `spec_accept_weights` | `policy` 支持 `'decode_first' \| 'prefill_first' \| 'fcfs'`；可选 `allow_mixed_batch`（默认 `True`）设为 `False` 时强制输出纯 Prefill 或纯 Decode 批（对齐 vLLM/SGLang 禁用混合组批契约）；启用 `spec_draft_tokens=k>=1` 时每步向算子提交最多 `k+1` 个验证 token，并按 `spec_accept_weights`（长度 `k+1` 对应接受 `1..k+1` 个 token，空表为均匀）与 `seed` 确定性采样实际产出步长 |
 
 ### 多卡 MoE 与混合粒度组合示意图
 

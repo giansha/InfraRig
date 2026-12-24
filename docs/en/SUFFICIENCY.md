@@ -70,7 +70,7 @@ Perturb effective GPU Flow work by ±5/10/20/50% with fixed external arrivals. A
 | Long | 15 ms | 5.33% | 7.62% | 40.30% | 40.31% |
 | Long | 0 ms | 0.62% | 0.89% | 4.68% | 4.68% |
 
-Without the extra host term, both budgets already tie within 3%. Crossings measure strict order only. Verify exposed host time and device overlap first. A separate control targets five accepted tokens subject to available verification positions and remaining output. Mixed batching and one Mamba slot per request remain assumptions.
+Without the extra host term, both budgets already tie within 3%. Crossings measure strict order only. Verify exposed host time and device overlap first. A separate control targets five accepted tokens subject to available verification positions and remaining output. `sensitivity.py` keeps the legacy mixed-batch snapshot; non-hybrid batching (`allow_mixed_batch=False`) and host backpressure ablations are reported in [Non-hybrid batching and host backpressure](#host-backpressure). One Mamba slot per request remains an assumption.
 
 At 2048/2 burst clients finish at 2412.19 ms and the simulation drains at 2413.36 ms. Illustrative goodput counts requests meeting TTFT of 2 s for bursts or 8 s for long and TPOT of 20 ms, divided by seconds until the last client finishes. With all operators 20% slower, 8192/2 finishes the burst fastest but passes only two requests versus three for 4096/2.
 
@@ -118,6 +118,25 @@ An isolated SGLang service on RTX 5090 D changed `chunked_prefill_size` across m
 
 Run `python -m review.p0_serving_score experiments/qwen/data/p0_serving.jsonl` to replay the paired and per-request scores. The acquisition record documents launch conditions, provenance limits, and target restoration. [Acquisition record](../../review/p0_serving_live_preflight.md)
 
+<a id="host-backpressure"></a>
+
+### Non-hybrid batching alignment and command-queue backpressure ablation
+
+To fix the mixed-batch contract mismatch and replace the monolithic `15 ms` serial host term, all four batchers now expose optional `allow_mixed_batch` (default `True` for backward compatibility; `False` enforces phase-pure prefill or decode steps). [host_backpressure.py](../../experiments/qwen/host_backpressure.py) replays the same `v3_burst.json` using a work-conserving 10-segment Host–GPU pipeline and a bounded `CommandRingBuffer` (`CapacityResource` plus toggleable explicit sync barrier, zero MFU/MBU fitting):
+
+| Variant (4 × 10K burst, `cap=2`) | 4096 wall ms (steps) | 8192 wall ms (steps) | 8192 / 4096 | Exposed host ms | Sync wait ms | Ring backpressure ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Legacy hybrid + 15 ms | 2134.37 (12p/8m) | 2033.50 (6p/2m) | 0.9527 | — | — | — |
+| Non-hybrid + 15 ms | 2135.46 (11p/0m) | 2068.08 (7p/0m) | 0.9684 | — | — | — |
+| Non-hybrid + `cmd_ring` (`D=4`, sync on) | 2049.06 (11p/0m) | 2033.08 (7p/0m) | 0.9922 | 91.96 / 78.52 | 1396.3 / 1394.0 | 0.0 / 0.0 |
+| Non-hybrid + `cmd_ring` (`D=4`, sync off) | 2033.03 (11p/0m) | 2022.85 (7p/0m) | 0.9950 | 75.93 / 68.28 | 0.0 / 0.0 | 916.6 / 920.3 |
+| Non-hybrid + `cmd_ring` (`spec≈1.2`, sync on) | 2381.46 (10p/0m) | 2366.00 (6p/0m) | 0.9935 | 161.16 / 147.72 | 1386.6 / 1384.8 | 0.0 / 0.0 |
+| Live median (`p0_serving.jsonl`) | 2383.9 (10–11p/0m) | 2898.8 (6–7p/0m) | 1.216 | — | — | — |
+
+- **Batch contract alignment.** `allow_mixed_batch=False, policy="prefill_first"` aligns the burst to `10–11 / 6–7` pure prefill steps (`0` mixed steps), matching [p0_serving_batches.json](../../experiments/qwen/data/p0_serving_batches.json) and `p0_serving_trace.json`; `128K` stays at `32 / 16` pure prefill steps.
+- **QSA wait-shifting.** Disabling per-segment explicit sync at `4096` drops `sync_wait` from `1396.3 ms` to `0`, shifts waiting into `ring_backpressure` (`916.6 ms` at `D=4`, `1396.3 ms` at `D=1`, `296.0 ms` at `D=8`), and reduces wall time by only `16.03 ms` (matching the eliminated exposed host bubble)—reproducing the live trace pattern where stream sync disappears while waits move to downstream Launch/Memcpy APIs.
+- **False bias removed; residual isolated.** The static `15 ms` assumption artificially favored `8192` by `67–101 ms`. Replacing it brings `8192 / 4096` into the 3% tie band (`0.992–0.996`). With observed acceptance length `≈1.2`, `4096` lands at `2381.46 ms` (live `2383.9 ms`), leaving a **`+532.8 ms`** residual on `8192` (live per-step prefill `466–600 ms` is ~2.8× of `4096`'s `165 ms`, rather than 2.0×). That gap is cleanly isolated to per-step `8192` GPU/runtime nonlinear cost without post-hoc fitting.
+
 ## 3. Independent candidates reserved, pending preregistration
 
 The P0 audit registers T6, the 36 diagnostic cases, CTA counters, prior service experiments, and this round's 4096/8192 comparisons as exposed. V3 reserves a vectorized-load implementation on the same task. V2 reserves two new expert row distributions at fixed N and K. Serving reserves a mixed-length, three-request workload with cold prefixes. The manifest records candidate identities, permitted evidence, search scope, and prerequisites for preregistration. Confirm novelty against the candidate sources and prior run records before freezing. [Holdout manifest](../../experiments/validation/holdout_manifest.json)
@@ -150,5 +169,6 @@ python -m experiments.grouped.sufficiency
 python -m experiments.grouped.evaluation
 python -m experiments.qwen.sensitivity
 python -m experiments.qwen.p0_reference
+python -m experiments.qwen.host_backpressure
 python -m experiments.strata.sensitivity
 ```

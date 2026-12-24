@@ -70,7 +70,7 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 | 128K | 15 ms | 5.33% | 7.62% | 40.30% | 40.31% |
 | 128K | 0 ms | 0.62% | 0.89% | 4.68% | 4.68% |
 
-移除 15 ms 后，两种负载的 4096/2 与 8192/2 已落在 3% 并列带内。表中反转仅指严格耗时次序。优先核验实际增量主机开销及其与设备执行的重叠。另设接受长度目标 5 的对照，验证预算与剩余长度仍可能截短。当前未模拟禁止混合组批，Mamba 仍按每请求一槽建模。
+移除 15 ms 后，两种负载的 4096/2 与 8192/2 已落在 3% 并列带内。表中反转仅指严格耗时次序。优先核验实际增量主机开销及其与设备执行的重叠。另设接受长度目标 5 的对照，验证预算与剩余长度仍可能截短。`sensitivity.py` 的基线快照仍采用混合组批；禁止混合组批（`allow_mixed_batch=False`）与主机背压消融见下文[非混合组批与主机背压原型](#host-backpressure)，Mamba 仍按每请求一槽建模。
 
 突发基线 2048/2 最后一个客户端在 2412.19 ms 完成，仿真排空为 2413.36 ms。Goodput 按同时满足 TTFT 与 TPOT 的请求数除以客户端完工秒数计算。示例门槛分别为突发 2 s 或长请求 8 s，以及每 Token 20 ms。全部 GPU 算子共同慢 20% 时，突发组 8192/2 仍最先排完客户端，但只有 2 个请求达标，4096/2 有 3 个达标。该门槛仅用于展示目标差异。
 
@@ -118,6 +118,25 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 
 用 `python -m review.p0_serving_score experiments/qwen/data/p0_serving.jsonl` 重跑配对和逐请求评分。采集记录保留了服务启动条件、源码身份的核查边界和目标机恢复方式。[采集记录](../../review/p0_serving_live_preflight.md)
 
+<a id="host-backpressure"></a>
+
+### 非混合组批对齐与主机命令队列背压消融
+
+为消除混合组批契约偏差与单一 `15 ms` 串行主机假设，运行库已为四个 batcher 补充可选参数 `allow_mixed_batch`（默认 `True` 保持旧快照兼容；`False` 强制纯 Prefill / 纯 Decode 批），并在 [host_backpressure.py](../../experiments/qwen/host_backpressure.py) 中用严格守恒的 10 段 Host–GPU 流水前向与有限深度 `CommandRingBuffer`（复用 `CapacityResource` 与显式同步栅栏）重放同一 `v3_burst.json`（零 MFU/MBU 拟合）：
+
+| 变体（4 × 10K 突发，`cap=2`） | 4096 完工 ms（步数） | 8192 完工 ms（步数） | 8192 / 4096 | 暴露主机 ms | 同步等待 ms | 队列背压 ms |
+|---|---:|---:|---:|---:|---:|---:|
+| 旧混合组批 + 15 ms | 2134.37（12p/8m） | 2033.50（6p/2m） | 0.9527 | — | — | — |
+| 非混合组批 + 15 ms | 2135.46（11p/0m） | 2068.08（7p/0m） | 0.9684 | — | — | — |
+| 非混合 + `cmd_ring`（`D=4`，开启同步） | 2049.06（11p/0m） | 2033.08（7p/0m） | 0.9922 | 91.96 / 78.52 | 1396.3 / 1394.0 | 0.0 / 0.0 |
+| 非混合 + `cmd_ring`（`D=4`，关闭同步） | 2033.03（11p/0m） | 2022.85（7p/0m） | 0.9950 | 75.93 / 68.28 | 0.0 / 0.0 | 916.6 / 920.3 |
+| 非混合 + `cmd_ring`（`spec≈1.2`，开启同步） | 2381.46（10p/0m） | 2366.00（6p/0m） | 0.9935 | 161.16 / 147.72 | 1386.6 / 1384.8 | 0.0 / 0.0 |
+| 实机中位数（`p0_serving.jsonl`） | 2383.9（10–11p/0m） | 2898.8（6–7p/0m） | 1.216 | — | — | — |
+
+- **批次结构对齐。** `allow_mixed_batch=False, policy="prefill_first"` 将突发负载修正为 `10–11 / 6–7` 个纯 Prefill 步（`0` 混合步），与 [p0_serving_batches.json](../../experiments/qwen/data/p0_serving_batches.json) 及 `p0_serving_trace.json` 一致；128K 长请求保持 `32 / 16` 个纯 Prefill 步。
+- **QSA 等待转移复现。** 在 `4096` 突发下关闭每段显式同步后，`sync_wait` 从 `1396.3 ms` 降为 `0`，但 `ring_backpressure` 从 `0` 升至 `916.6 ms`（`D=1` 时高达 `1396.3 ms`、`D=8` 时降至 `296.0 ms`），端到端真实缩短仅 `16.03 ms`（恰好等于消失的暴露主机空泡），与实机轨迹中“流同步消失、等待转移到下游 Launch/Memcpy”的现象一致。
+- **消除伪偏好并隔离真实缺口。** 静态 `15 ms` 人为制造了 `8192` 快 `67–101 ms` 的伪结论；替换为拆分主机开销与 `CommandRingBuffer` 后，`8192 / 4096` 收敛至 `0.992–0.996`（3% 并列带内）。代入实测接受长度 `≈1.2` 后，`4096` 仿真为 `2381.46 ms`（实测 `2383.9 ms`），而 `8192` 仍差 **`+532.8 ms`**（实测单步 Prefill `466–600 ms` 约为 `4096` `165 ms` 的 2.8×，而非 2.0×）。这一缺口被干净隔离到 `8192` 单步 GPU/运行时非线性执行代价上，未做任何事后参数拟合。
+
 ## 研究三 · 独立候选已隔离，尚未冻结
 
 P0 登记了历史暴露范围，包括原 T6、36 点诊断、CTA 计数、既往服务实验与本轮 4096/8192 组合。V3 预留相同任务下的向量化加载实现，V2 预留固定 N/K 下的两组新专家负载分布，服务级预留三个不同长度请求的冷前缀混合负载。记录了候选身份、允许证据、历史检索边界和冻结条件。新颖性仍需在冻结前核对实际候选来源与既往运行记录。[候选清单](../../experiments/validation/holdout_manifest.json)
@@ -150,5 +169,6 @@ python -m experiments.grouped.sufficiency
 python -m experiments.grouped.evaluation
 python -m experiments.qwen.sensitivity
 python -m experiments.qwen.p0_reference
+python -m experiments.qwen.host_backpressure
 python -m experiments.strata.sensitivity
 ```
