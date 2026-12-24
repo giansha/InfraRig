@@ -181,6 +181,23 @@ P0 登记了历史暴露范围，包括原 T6、36 点诊断、CTA 计数、既�
 
 各任务分别验收。应按测量噪声、风险与样本量预定适用门槛、统计口径和计算预算。上述数字尚未冻结，当前 3% 并列带只用于诊断。
 
+<a id="direction-c-live"></a>
+
+### 方向 C · 活体 SGLang 混部、非线性争用、QoS 闭环与故障剖面实机校验（RTX 5090 D）
+
+在 `campus-target`（RTX 5090 D 32 GB，WSL2 `Ubuntu-Qwen4`）上复用未修改的既有 `/opt/qwen4/run_qwen4.sh`（SGLang `Qwen4-35B-A3B-NVFP4` + DFLASH + HiCache，端口 `10061`，常驻显存 `29645 / 32607 MiB`），完成四组随机交错实机测量，原始数据归档至 `experiments/colocation/data/`，离线 Schema v1 DES 校验入口为 [direction_c_live.py](../../experiments/colocation/direction_c_live.py)：
+
+- **C1 · `ResourcePolicy`（`shared` / `fatpipe` / `nonlinear`）**：
+  - *消费卡 PCIe 单 Copy Engine 检验（C1a）*：64 MiB 双向 `H2D + D2H` 并发实测 `45.28 GB/s`（`2.964 ms`），`sharing='shared'` 预测 `44.75 GB/s`（误差 **`1.16%`**），而理想数据中心 `sharing='fatpipe'` 高估 **`+68.54%`**（`76.31 GB/s`），证实硬件策略需显式区分单/双拷贝引擎。
+  - *活体 SGLang LS × 独立 BE 进程混部（C1b / C1c）*：单 BE 进程在 `0/25/50/75/100%` 配额下，LS DFLASH 步间 ITL 由 `8.55 ms` 升至 `11.99 / 13.66 / 15.18 / 15.13 ms`（部分占空比存在 `3.3%–3.6%` 跨上下文非线性折损，`NONLINEAR` 将 MAPE 由 `2.79%` 降至 `0.49%`）；3 个常驻 BE 进程逼近 32 GB 显存边界触发多上下文 WDDM/WSL2 抖动时（`k=1..4`），LS ITL 恶化至 `8.51 / 56.56 / 76.17 / 140.61 ms`，线性 `SHARED` 误差高达 **`70.71%`**，`ResourcePolicy(sharing='nonlinear')` 可在精确有理数速率内核内表达该退化曲线（拟合还原 MAPE `0.07%`，属事后表征而非留出盲测）。
+- **C3a · `qos_controller@1` 四臂随机交错闭环（3 区组 × 16 s 突发-空闲周期）**：以独占基线 `8.55 ms` 事前设定 `high_watermark = 10.50 ms`、`low_watermark = 9.50 ms`、`suppress_bps = 5000`、`restore_bps = 2500`：
+  - `solo_ls`：TTFT `92.4 ms`、ITL `8.59 ms`（p95 `9.16 ms`）、严重违约（`>13 ms`）`0.0%`；
+  - `coloc_uncontrolled`：TTFT `143.6 ms`、ITL `15.43 ms`（p95 `16.58 ms`）、严重违约 `100.0%`、BE 完工 `13423 u`；
+  - `coloc_qos_fast`（`50 ms` 延迟）：TTFT 恢复至 **`95.1 ms`**（`-48.5 ms`），严重违约压降至 **`23.7%`**（`-76.3 pp`），保留 **`69.6%`** BE 吞吐（`9341 u`）；将实测遥测快照导入 `qos_controller@1` 重放，3/3 区组逐 tick 容量轨迹 **`100.0%`** 精确一致；
+  - `coloc_qos_lagged`（`1500 ms` 延迟）：3/3 区组一致出现延迟反馈过冲，p95 恶化至 **`16.17 ms`**（`+1.27 ms`），严重违约反弹至 **`36.7%`**（`+13.0 pp`），DES 重放平均容量误差 `≤ 2.7 pp`（4/6 轮达 `100%` 精确匹配）。
+- **C3b · `fault_profile@1` 定时降级/断流/恢复（1024 MiB PCIe H2D，`10 → 5 → 0 → 10 GB/s`）**：健康态实测 `107.16 ms`（预测 `107.37 ms`，误差 `0.20%`），故障态实测 `182.16 ms`（预测 `182.37 ms`，误差 `0.12%`），净惩罚实测与预测均为 **`+75.00 ms`**。
+- **C2 · `hier_collective@1` 单卡双层流水代理（64 MiB HBM+PCIe，零拟合）**：仅用单相独占标定（HBM `236.72 GB/s`、PCIe `23.16 GB/s`）预测 `chunks=1/2/4/8` 为 `3.522 / 3.246 / 3.119 / 3.079 ms`，实测 `3.597 / 3.164 / 3.107 / 3.125 ms`，MAPE **`1.63%`**（`chunks=4` 误差 `0.41%`）。**未验证边界**：本机为单卡 RTX 5090 D，真实多卡 NVLink + 多机 InfiniBand 2D 集合通信仍标注为待验证项。
+
 ## 离线重跑
 
 ```powershell
@@ -190,5 +207,6 @@ python -m experiments.grouped.subcore_model
 python -m experiments.qwen.sensitivity
 python -m experiments.qwen.p0_reference
 python -m experiments.qwen.host_backpressure
+python -m experiments.colocation.direction_c_live
 python -m experiments.strata.sensitivity
 ```
