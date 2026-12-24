@@ -146,6 +146,14 @@ def inference_cards():
         {"host": ("flow", "cycle/ns")},
         ("ingress",),
     )
+    cmd_ring = ComponentType(
+        execution.command_ring_buffer,
+        {"work": _BATCH, "segment_done": _STEP_DONE},
+        {"issue": _BATCH, "done": _STEP_DONE},
+        {"cmd_ring": ("pool", "slot")},
+        ("submit",),
+        finish=execution.command_ring_report,
+    )
     batcher = ComponentType(
         device.continuous_batcher,
         {"arrive": _REQUEST, "step_done": _STEP_DONE},
@@ -961,6 +969,91 @@ def inference_cards():
                     "int>=0 (default 0): additional host overhead on pure-decode steps (ns)."
                 ),
                 "stage": "nonempty str (default 'launch'): span stage label.",
+            },
+            layer="execution",
+        ),
+        "command_ring_buffer@1": Card(
+            cmd_ring,
+            "stream",
+            (
+                "command_ring_backpressure",
+                "decomposed_host_overhead",
+                "explicit_sync_barrier",
+                "wait_shifting",
+                "batch_pipeline",
+            ),
+            (
+                "Bounded host-to-device submission ring buffer over a kernel slot pool (cmd_ring) "
+                "combining Vidur-style decomposed host CPU overheads (schedule, prep, eager/graph "
+                "launch, postprocess) with gem5-style ring backpressure and toggleable inter-segment "
+                "sync barriers (BLOCKED_BBIT) over any downstream batch@1 -> step_done@1 device chain."
+            ),
+            (
+                "segments_per_prefill",
+                "segments_per_decode",
+                "sync_blocking",
+                "sched_fixed_ns",
+                "sched_per_seq_ns",
+                "prep_fixed_ns",
+                "prep_per_seq_ns",
+                "post_fixed_ns",
+                "post_per_seq_ns",
+                "kernels_per_step",
+                "eager_per_kernel_ns",
+                "graph_replay_ns",
+                "graph_max_tokens",
+                "graph_max_seqs",
+                "graph_prefill",
+                "stage",
+            ),
+            param_specs={
+                "segments_per_prefill": (
+                    "int>=1 (default 1): Host-GPU command segments per step with prefill>0."
+                ),
+                "segments_per_decode": (
+                    "int>=1 (default 1): Host-GPU command segments per pure-decode step."
+                ),
+                "sync_blocking": (
+                    "bool (default False): when True and K>1, block Host between segments until "
+                    "the preceding device segment completes (BLOCKED_BBIT sync barrier)."
+                ),
+                "sched_fixed_ns": (
+                    "int>=0 (default 0): fixed pre-step host scheduling latency (ns)."
+                ),
+                "sched_per_seq_ns": (
+                    "int>=0 (default 0): per-active-sequence host scheduling latency (ns)."
+                ),
+                "prep_fixed_ns": (
+                    "int>=0 (default 0): fixed host input-preparation latency per step (ns)."
+                ),
+                "prep_per_seq_ns": (
+                    "int>=0 (default 0): per-active-sequence host input-preparation latency (ns)."
+                ),
+                "post_fixed_ns": (
+                    "int>=0 (default 0): fixed post-step sampler/output host latency (ns)."
+                ),
+                "post_per_seq_ns": (
+                    "int>=0 (default 0): per-active-sequence post-step host latency (ns)."
+                ),
+                "kernels_per_step": (
+                    "int>=1 (default 1): total device kernels launched per step in eager mode."
+                ),
+                "eager_per_kernel_ns": (
+                    "int>=0 (default 5000): host-to-device launch latency per kernel (ns)."
+                ),
+                "graph_replay_ns": (
+                    "int>=0 (default 2000): device graph single-replay launch latency (ns)."
+                ),
+                "graph_max_tokens": (
+                    "int>=0 (default 0): max step tokens captured by device graph (0 = no cap)."
+                ),
+                "graph_max_seqs": (
+                    "int>=0 (default 0): max active_seqs captured by device graph (0 = no cap)."
+                ),
+                "graph_prefill": (
+                    "bool (default False): whether steps with prefill>0 can use device graphs."
+                ),
+                "stage": "nonempty str (default 'cmd_ring'): span stage label.",
             },
             layer="execution",
         ),

@@ -23,7 +23,7 @@ from .device import (
     state_pool_gate,
     tiered_cache,
 )
-from .execution import host_thread, launch_overhead_op, request_ingress
+from .execution import command_ring_buffer, host_thread, launch_overhead_op, request_ingress
 from .operators import (
     attention_op,
     batch_join,
@@ -60,6 +60,7 @@ __all__ = [
     "cluster",
     "comm",
     "comm_driver",
+    "command_ring_buffer",
     "continuous_batcher",
     "curve_op",
     "device",

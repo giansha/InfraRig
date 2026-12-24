@@ -58,7 +58,7 @@ from __future__ import annotations
 
 import copy
 import json
-from dataclasses import asdict, dataclass, replace
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import groupby
 from pathlib import Path
@@ -68,7 +68,6 @@ from typing import Any
 from infrarig import Model
 from infrarig.assembly.contracts import ComponentType, Port
 from infrarig.components.device import batching as device_batching
-from infrarig.core.capacity import Acquire, Allocate, Granted, Release, Retire
 from infrarig.core.events import Emit, Finished, Fixed, Message, Start
 from infrarig.core.schedulers import HeapScheduler, SimPyScheduler
 from infrarig.library import components
@@ -217,291 +216,31 @@ def make_gpu_step_oracle(doc: dict[str, Any]):
     return evaluate
 
 
-@dataclass(frozen=True)
-class _ActiveStep:
-    batch_id: str
-    step_start: Fraction
-    step_gpu_ns: Fraction
-    k: int
-    sync_this_step: bool
-    seg_host_ns: Fraction
-    seg_gpu_ns: Fraction
-    post_ns: int
-    next_seg: int = 0
-    gpu_done_count: int = 0
-    host_active: str | None = None
-    gpu_active: str | None = None
-    gpu_queue: tuple[int, ...] = ()
-    pending_attempt: tuple[str, int] | None = None
-    acquire_req_at: Fraction | None = None
-    sync_wait_start: Fraction | None = None
-    seg_leases: tuple[tuple[int, Any, int], ...] = ()
-    post_started: bool = False
-
-
-@dataclass(frozen=True)
-class _ForwardState:
-    active: _ActiveStep | None = None
-    attempt_seq: int = 0
-    prefill_steps: int = 0
-    decode_steps: int = 0
-    mixed_steps: int = 0
-    new_prefill_tokens: int = 0
-    total_gpu_ns: Fraction = Fraction(0)
-    total_step_wall_ns: Fraction = Fraction(0)
-    exposed_host_ns: Fraction = Fraction(0)
-    sync_wait_ns: Fraction = Fraction(0)
-    ring_backpressure_ns: Fraction = Fraction(0)
-    prefill_shapes: tuple[tuple[int, int, int], ...] = ()
-
-
-def _make_pipelined_forward_type(gpu_oracle):
-    """Create a local ComponentType encapsulating Host/GPU streams and CommandRingBuffer."""
+def _make_gpu_segment_type(gpu_oracle):
+    """Create a work-conserving downstream ``batch@1 -> step_done@1`` GPU segment adapter."""
 
     def factory(ctx):
-        cfg = HostBackpressureConfig(**ctx.params)
-        cmd_ring = ctx.resources["cmd_ring"]
+        seg_prefill = ctx.params["segments_per_prefill"]
+        seg_decode = ctx.params["segments_per_decode"]
         actor = ctx.actor
 
-        def _finish_step(cur: _ForwardState, now: Fraction):
-            step = cur.active
-            assert step is not None
-            wall = now - step.step_start
-            new_state = replace(
-                cur,
-                active=None,
-                total_gpu_ns=cur.total_gpu_ns + step.step_gpu_ns,
-                total_step_wall_ns=cur.total_step_wall_ns + wall,
-                exposed_host_ns=cur.exposed_host_ns + (wall - step.step_gpu_ns),
-            )
-            return new_state, (Emit("done", (step.batch_id, "ok")),)
-
-        def _maybe_advance_host(cur: _ForwardState, now: Fraction, effects: list):
-            step = cur.active
-            if (
-                step is None
-                or step.host_active is not None
-                or step.pending_attempt is not None
-                or step.next_seg >= step.k
-            ):
-                return cur
-            if step.sync_this_step and step.next_seg > 0 and step.gpu_done_count < step.next_seg:
-                if step.sync_wait_start is None:
-                    cur = replace(cur, active=replace(step, sync_wait_start=now))
-                return cur
-            attempt_seq = cur.attempt_seq + 1
-            attempt = (f"{actor}:cmd", attempt_seq)
-            effects.append(
-                Acquire(attempt, (Allocate(cmd_ring, 1),), mode="ATOMIC", on_busy="WAIT")
-            )
-            return replace(
-                cur,
-                attempt_seq=attempt_seq,
-                active=replace(step, pending_attempt=attempt, acquire_req_at=now),
-            )
-
-        def _maybe_start_gpu(cur: _ForwardState, effects: list):
-            step = cur.active
-            if step is None or step.gpu_active is not None or not step.gpu_queue:
-                return cur
-            seg_idx = step.gpu_queue[0]
-            lease_map = {idx: (ref, lease) for idx, ref, lease in step.seg_leases}
-            _, lease = lease_map[seg_idx]
-            aid = f"{actor}:{step.batch_id}:g{seg_idx}"
-            effects.append(
-                Start(
-                    aid,
-                    Fixed(step.seg_gpu_ns),
-                    leases=(lease,),
-                    correlation_ids=(step.batch_id,),
-                )
-            )
-            return replace(
-                cur,
-                active=replace(step, gpu_active=aid, gpu_queue=step.gpu_queue[1:]),
-            )
-
-        def react(state: _ForwardState | None, event, view):
-            cur = state if state is not None else _ForwardState()
-            now = Fraction(view.now)
-
+        def react(state, event, view):
             if isinstance(event, Message) and event.port == "work":
-                if cur.active is not None:
-                    raise RuntimeError(f"{actor}: overlapping forward batch received")
+                if state is not None:
+                    raise RuntimeError(f"{actor}: overlapping GPU segment received")
                 batch = event.payload
-                batch_id, p, d, _, active_seqs, _ = batch
-                step_gpu_ns = gpu_oracle(batch)
-                is_prefill = p > 0
-                is_mixed = p > 0 and d > 0
-                k = cfg.segments_per_prefill if is_prefill else 1
-                sync_this_step = cfg.sync_blocking and is_prefill
-                sched_ns = cfg.sched_fixed_ns + cfg.sched_per_seq_ns * active_seqs
-                has_graph = cfg.graph_max_seqs > 0
-                use_graph = (
-                    has_graph
-                    and (not is_prefill or cfg.graph_prefill)
-                    and active_seqs <= cfg.graph_max_seqs
-                )
-                launch_ns = (
-                    cfg.graph_replay_ns
-                    if use_graph
-                    else cfg.kernels_per_step * cfg.eager_per_kernel_ns
-                )
-                prep_ns = cfg.prep_fixed_ns + cfg.prep_per_seq_ns * active_seqs
-                seg_host_ns = Fraction(prep_ns + launch_ns, k)
-                seg_gpu_ns = step_gpu_ns / k
-                post_ns = cfg.post_fixed_ns + cfg.post_per_seq_ns * active_seqs
-
-                step = _ActiveStep(
-                    batch_id=batch_id,
-                    step_start=now,
-                    step_gpu_ns=step_gpu_ns,
-                    k=k,
-                    sync_this_step=sync_this_step,
-                    seg_host_ns=seg_host_ns,
-                    seg_gpu_ns=seg_gpu_ns,
-                    post_ns=post_ns,
-                )
-                cur = replace(
-                    cur,
-                    active=step,
-                    prefill_steps=cur.prefill_steps + int(is_prefill),
-                    decode_steps=cur.decode_steps + int(not is_prefill),
-                    mixed_steps=cur.mixed_steps + int(is_mixed),
-                    new_prefill_tokens=cur.new_prefill_tokens + p,
-                    prefill_shapes=(
-                        (*cur.prefill_shapes, (p, d, active_seqs))
-                        if is_prefill
-                        else cur.prefill_shapes
-                    ),
-                )
-                effects: list[Any] = []
-                if sched_ns > 0:
-                    aid = f"{actor}:{batch_id}:sched"
-                    cur = replace(cur, active=replace(step, host_active=aid))
-                    effects.append(Start(aid, Fixed(sched_ns), correlation_ids=(batch_id,)))
-                else:
-                    cur = _maybe_advance_host(cur, now, effects)
-                return cur, tuple(effects)
-
-            if isinstance(event, Granted):
-                step = cur.active
-                if step is None or event.attempt != step.pending_attempt:
-                    raise RuntimeError(f"{actor}: unexpected Granted {event!r}")
-                assert step.acquire_req_at is not None
-                bp_delta = now - step.acquire_req_at
-                seg_idx = step.next_seg
-                ref = event.allocations[0]
-                lease = event.leases[0]
-                aid = f"{actor}:{step.batch_id}:h{seg_idx}"
-                cur = replace(
-                    cur,
-                    ring_backpressure_ns=cur.ring_backpressure_ns + bp_delta,
-                    active=replace(
-                        step,
-                        pending_attempt=None,
-                        acquire_req_at=None,
-                        host_active=aid,
-                        seg_leases=(*step.seg_leases, (seg_idx, ref, lease)),
-                    ),
-                )
-                return cur, (Start(aid, Fixed(step.seg_host_ns), correlation_ids=(step.batch_id,)),)
-
+                seg_id, p = batch[0], batch[1]
+                k = seg_prefill if p > 0 else seg_decode
+                dur = gpu_oracle(batch) / k
+                aid = f"{actor}:{seg_id}:gpu"
+                return (seg_id, aid), (Start(aid, Fixed(dur), correlation_ids=(seg_id,)),)
             if isinstance(event, Finished) and event.outcome == "COMPLETED":
-                step = cur.active
-                if step is None:
+                if state is None or event.activity_id != state[1]:
                     raise RuntimeError(f"{actor}: unexpected Finished {event!r}")
-                aid = event.activity_id
-                effects = []
-
-                if aid == f"{actor}:{step.batch_id}:sched":
-                    cur = replace(cur, active=replace(step, host_active=None))
-                    cur = _maybe_advance_host(cur, now, effects)
-                    return cur, tuple(effects)
-
-                if aid == f"{actor}:{step.batch_id}:post":
-                    return _finish_step(cur, now)
-
-                if aid == step.host_active:
-                    seg_idx = step.next_seg
-                    step = replace(
-                        step,
-                        host_active=None,
-                        next_seg=seg_idx + 1,
-                        gpu_queue=(*step.gpu_queue, seg_idx),
-                    )
-                    cur = replace(cur, active=step)
-                    cur = _maybe_start_gpu(cur, effects)
-                    cur = _maybe_advance_host(cur, now, effects)
-                    return cur, tuple(effects)
-
-                if aid == step.gpu_active:
-                    seg_idx = int(aid.rsplit(":g", 1)[1])
-                    remaining_leases = []
-                    for idx, ref, lease in step.seg_leases:
-                        if idx == seg_idx:
-                            effects.append(Release(lease))
-                            effects.append(Retire(ref))
-                        else:
-                            remaining_leases.append((idx, ref, lease))
-                    done_count = step.gpu_done_count + 1
-                    sync_wait_start = step.sync_wait_start
-                    sync_wait_ns = cur.sync_wait_ns
-                    if sync_wait_start is not None and done_count >= step.next_seg:
-                        sync_wait_ns += now - sync_wait_start
-                        sync_wait_start = None
-                    step = replace(
-                        step,
-                        gpu_active=None,
-                        gpu_done_count=done_count,
-                        sync_wait_start=sync_wait_start,
-                        seg_leases=tuple(remaining_leases),
-                    )
-                    cur = replace(cur, active=step, sync_wait_ns=sync_wait_ns)
-                    cur = _maybe_start_gpu(cur, effects)
-                    if done_count == step.k and not step.post_started:
-                        if step.post_ns > 0:
-                            post_aid = f"{actor}:{step.batch_id}:post"
-                            cur = replace(
-                                cur,
-                                active=replace(step, host_active=post_aid, post_started=True),
-                            )
-                            effects.append(
-                                Start(
-                                    post_aid,
-                                    Fixed(step.post_ns),
-                                    correlation_ids=(step.batch_id,),
-                                )
-                            )
-                            return cur, tuple(effects)
-                        more_state, done_effects = _finish_step(cur, now)
-                        return more_state, (*effects, *done_effects)
-                    cur = _maybe_advance_host(cur, now, effects)
-                    return cur, tuple(effects)
-
+                return None, (Emit("done", (state[0], "ok")),)
             raise RuntimeError(f"{actor}: unexpected event {event!r}")
 
         return react
-
-    def finish(state: _ForwardState | None, params: dict) -> dict[str, Any]:
-        cur = state if state is not None else _ForwardState()
-        if cur.active is not None:
-            raise RuntimeError("pipelined_forward did not drain active step")
-        return {
-            "prefill_steps": cur.prefill_steps,
-            "decode_steps": cur.decode_steps,
-            "mixed_steps": cur.mixed_steps,
-            "new_prefill_tokens": cur.new_prefill_tokens,
-            "total_gpu_ns": cur.total_gpu_ns,
-            "total_step_wall_ns": cur.total_step_wall_ns,
-            "exposed_host_ns": cur.exposed_host_ns,
-            "sync_wait_ns": cur.sync_wait_ns,
-            "ring_backpressure_ns": cur.ring_backpressure_ns,
-            "prefill_shapes": [
-                {"prefill": p, "decode": d, "sequences": n, "steps": sum(1 for _ in g)}
-                for (p, d, n), g in groupby(cur.prefill_shapes)
-            ],
-        }
 
     return ComponentType(
         factory,
@@ -511,9 +250,7 @@ def _make_pipelined_forward_type(gpu_oracle):
                 "step_done@1", _STEP_DONE_UNIT, validate=device_batching.validate_step_done
             )
         },
-        requires={"cmd_ring": ("pool", "slot")},
-        costs=("submit", "compute", "transfer"),
-        finish=finish,
+        costs=("compute", "transfer"),
     )
 
 
@@ -562,22 +299,50 @@ def _replace_forward_with_ring(
         "capacity": cfg.queue_depth,
         "unit": "slot",
     }
+    ring_params = {
+        "segments_per_prefill": cfg.segments_per_prefill,
+        "segments_per_decode": 1,
+        "sync_blocking": cfg.sync_blocking,
+        "sched_fixed_ns": cfg.sched_fixed_ns,
+        "sched_per_seq_ns": cfg.sched_per_seq_ns,
+        "prep_fixed_ns": cfg.prep_fixed_ns,
+        "prep_per_seq_ns": cfg.prep_per_seq_ns,
+        "post_fixed_ns": cfg.post_fixed_ns,
+        "post_per_seq_ns": cfg.post_per_seq_ns,
+        "kernels_per_step": cfg.kernels_per_step,
+        "eager_per_kernel_ns": cfg.eager_per_kernel_ns,
+        "graph_replay_ns": cfg.graph_replay_ns,
+        "graph_max_tokens": 0,
+        "graph_max_seqs": cfg.graph_max_seqs,
+        "graph_prefill": cfg.graph_prefill,
+        "stage": "cmd_ring",
+    }
     patched["components"]["forward"] = {
-        "type": "pipelined_forward@1",
+        "type": "command_ring_buffer@1",
         "scope": "forward",
         "bind": {"cmd_ring": "cmd_ring"},
-        "params": asdict(cfg),
+        "params": ring_params,
     }
-    patched["costs"]["forward"] = ["submit", "compute", "transfer"]
+    patched["components"]["forward_gpu"] = {
+        "type": "gpu_segment_oracle@1",
+        "scope": "forward_gpu",
+        "bind": {},
+        "params": {"segments_per_prefill": cfg.segments_per_prefill, "segments_per_decode": 1},
+    }
+    patched["costs"]["forward"] = ["submit"]
+    patched["costs"]["forward_gpu"] = ["compute", "transfer"]
     patched["links"].append(["sched.dispatch", "forward.work"])
+    patched["links"].append(["forward.issue", "forward_gpu.work"])
+    patched["links"].append(["forward_gpu.done", "forward.segment_done"])
     patched["links"].append(["forward.done", "sched.step_done"])
     meta = patched.get("metadata", {})
     if "analysis" in meta and "scopes" in meta["analysis"]:
         for name in removed:
             meta["analysis"]["scopes"].pop(name, None)
-        meta["analysis"]["scopes"]["forward"] = "gpu0"
+        meta["analysis"]["scopes"]["forward"] = "host"
+        meta["analysis"]["scopes"]["forward_gpu"] = "gpu0"
     if "hierarchy" in meta and "forward" in meta["hierarchy"]:
-        meta["hierarchy"]["forward"]["components"] = ["forward"]
+        meta["hierarchy"]["forward"]["components"] = ["forward", "forward_gpu"]
         meta["hierarchy"]["forward"]["exposed"] = {
             "work": "forward.work",
             "done": "forward.done",
@@ -617,7 +382,7 @@ def run_scenario(
     if host_mode == "ring":
         cfg = config if config is not None else HostBackpressureConfig()
         doc, gpu_oracle = _replace_forward_with_ring(doc, cfg)
-        registry["pipelined_forward@1"] = _make_pipelined_forward_type(gpu_oracle)
+        registry["gpu_segment_oracle@1"] = _make_gpu_segment_type(gpu_oracle)
     else:
         doc["components"]["forward/launch"]["params"]["prefill_fixed_host_ns"] = (
             15_000_000 if host_mode == "serial_15ms" else 0
