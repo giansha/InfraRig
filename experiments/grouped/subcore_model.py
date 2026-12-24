@@ -62,12 +62,16 @@ Simplifications & Omissions:
 from __future__ import annotations
 
 import json
-import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 from itertools import combinations
 from math import ceil
 from statistics import mean
 from time import perf_counter
+
+from infrarig.library.subcore import (
+    StaticLoopSummary as StaticLoopSummary,
+    parse_sass_loop as parse_sass_loop,
+)
 
 from .diagnosis import interleaved
 from .evaluation import metrics as eval_metrics
@@ -81,144 +85,6 @@ from .v3_study import observations as v3_observations
 DEVICES = {"4070": (36, 1.98, 4), "5090d": (170, 2.40, 4)}
 # Static hardware occupancy limit (max active CTAs per SM) from v3_frozen.json.
 MAX_CTAS_PER_SM = {4: 24, 8: 12, 16: 6}
-
-_INST_RE = re.compile(r"^(?:/\*[^*]*\*/\s*)?(?:@!?P\d+\s+)?([A-Z][A-Z0-9_.]*)\s*(.*)$")
-_REG_RE = re.compile(r"\bR(\d+)\b")
-
-
-@dataclass(frozen=True)
-class StaticLoopSummary:
-    """Static per-K-tile warp/CTA instruction and dependency summary."""
-
-    ldg_ops_per_warp: int
-    ldg_wf_per_cta: int
-    sts_wf_per_cta: int
-    lds_wf_per_warp: int
-    ffma_ops_per_warp: int
-    bar_ops: int
-    ldg_batches: int
-    overlap_tiles: int
-    insts_per_warp: int
-
-
-def _reg_span(opcode: str, reg_num: int) -> set[str]:
-    """Expand vector register destination (e.g. .128 -> 4 regs, .64 -> 2 regs)."""
-    tokens = opcode.split(".")
-    if "128" in tokens or "V4" in tokens:
-        width = 4
-    elif "64" in tokens or "V2" in tokens:
-        width = 2
-    else:
-        width = 1
-    return {f"R{reg_num + i}" for i in range(width)}
-
-
-def parse_sass_loop(
-    sass_text: str, *, warps_per_cta: int = 1, k_tiles: int = 16
-) -> StaticLoopSummary:
-    """Extract static MLP (``ldg_batches``), wavefront counts, and overlap from a SASS loop body.
-
-    Applies GPGPU-Sim's ``Scoreboard::checkCollision`` rule across one K-tile basic block:
-    global loads reserve destination registers in ``longop_regs``; the first consumer reading any
-    reserved register or a ``BAR`` instruction closes an in-flight load batch.
-    """
-    longop_regs: set[str] = set()
-    ldg_ops = 0
-    ldg_batches = 0
-    lds_wf = 0
-    sts_wf = 0
-    ffma_ops = 0
-    bar_ops = 0
-    inst_count = 0
-    ffma_while_ldg_in_flight = 0
-
-    for raw_line in sass_text.splitlines():
-        line = raw_line.split("//", 1)[0].strip().rstrip(";").strip()
-        if not line:
-            continue
-        match = _INST_RE.match(line)
-        if not match:
-            continue
-        opcode, operands = match.group(1), match.group(2)
-        op_root = opcode.split(".", 1)[0]
-        parts = [p.strip() for p in operands.split(",") if p.strip()]
-        inst_count += 1
-
-        if op_root in ("LDG", "LDGSTS"):
-            # Source address registers come from bracketed operand(s), destination from parts[0].
-            src_text = " ".join(parts[1:]) if len(parts) > 1 else ""
-            src_regs = {f"R{r}" for r in _REG_RE.findall(src_text)}
-            if src_regs & longop_regs:
-                ldg_batches += 1
-                longop_regs.clear()
-            ldg_ops += 1
-            if op_root == "LDG" and parts:
-                dst_nums = _REG_RE.findall(parts[0])
-                if dst_nums:
-                    longop_regs |= _reg_span(opcode, int(dst_nums[0]))
-            continue
-
-        if op_root == "BAR":
-            bar_ops += 1
-            if longop_regs:
-                ldg_batches += 1
-                longop_regs.clear()
-            continue
-
-        if op_root == "STS":
-            # STS [smem_addr], Rsrc — stalling on the first pending load retires the in-flight wave.
-            used_regs = {f"R{r}" for r in _REG_RE.findall(operands)}
-            if used_regs & longop_regs:
-                ldg_batches += 1
-                longop_regs.clear()
-            wf = 2 if "128" in opcode.split(".") else 1
-            sts_wf += wf
-            continue
-
-        if op_root == "LDS":
-            src_text = " ".join(parts[1:]) if len(parts) > 1 else ""
-            src_regs = {f"R{r}" for r in _REG_RE.findall(src_text)}
-            if src_regs & longop_regs:
-                ldg_batches += 1
-                longop_regs.clear()
-            wf = 2 if "128" in opcode.split(".") else 1
-            lds_wf += wf
-            continue
-
-        if op_root in ("FFMA", "FMA", "HFMA2", "HMMA", "DMMA"):
-            src_text = " ".join(parts[1:]) if len(parts) > 1 else ""
-            src_regs = {f"R{r}" for r in _REG_RE.findall(src_text)}
-            if src_regs & longop_regs:
-                ldg_batches += 1
-                longop_regs.clear()
-            elif longop_regs:
-                ffma_while_ldg_in_flight += 1
-            ffma_ops += 1
-            continue
-
-        # Any other instruction reading a pending longop register retires the in-flight load wave.
-        src_text = " ".join(parts[1:]) if len(parts) > 1 else operands
-        src_regs = {f"R{r}" for r in _REG_RE.findall(src_text)}
-        if src_regs & longop_regs:
-            ldg_batches += 1
-            longop_regs.clear()
-
-    if longop_regs:
-        ldg_batches += 1
-
-    # Prefetch keeps LDGs in flight across FMA instructions before the next tile's STS/BAR.
-    overlap_tiles = max(0, k_tiles - 1) if ffma_while_ldg_in_flight >= 4 else 0
-    return StaticLoopSummary(
-        ldg_ops_per_warp=ldg_ops,
-        ldg_wf_per_cta=warps_per_cta * ldg_ops,
-        sts_wf_per_cta=warps_per_cta * sts_wf,
-        lds_wf_per_warp=lds_wf,
-        ffma_ops_per_warp=ffma_ops,
-        bar_ops=bar_ops,
-        ldg_batches=ldg_batches,
-        overlap_tiles=overlap_tiles,
-        insts_per_warp=max(1, inst_count),
-    )
 
 
 def kernel_loop_profile(m: int, variant: str) -> StaticLoopSummary:

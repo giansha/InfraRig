@@ -24,6 +24,7 @@ from infrarig.components.device.plans import (
     integer,
 )
 from infrarig.components.device.residency import resource_layout
+from .subcore import StaticLoopSummary, parse_sass_loop, subcore_analytical
 from .workspace import subsystem, Block
 
 __all__ = [
@@ -31,6 +32,9 @@ __all__ = [
     "ComputeSignature",
     "ExecutionPlan",
     "KernelCost",
+    "StaticLoopSummary",
+    "parse_sass_loop",
+    "subcore_analytical",
     "seconds_to_ns",
     "execution_device",
     "routed_device",
