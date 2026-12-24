@@ -2,11 +2,12 @@
 
 import re
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
 from infrarig.core.capacity import ObjectRef
 from infrarig.core.events import Snapshot
+from infrarig.core.rates import ResourcePolicy
 
 from .contracts import ComponentType
 
@@ -21,6 +22,7 @@ class Plan:
     targets: dict[str, dict[str, dict[str, int | Fraction]]]
     inputs: list[tuple[int | Fraction, str, str, object]]
     snapshots: list[Snapshot]
+    flow_policies: dict[str, ResourcePolicy] = field(default_factory=dict)
 
 
 def validate(data, registry) -> Plan:
@@ -42,12 +44,22 @@ def validate(data, registry) -> Plan:
     ):
         raise ValueError("expected components and ordered input and link arrays")
 
-    pools, flows = {}, {}
+    pools, flows, flow_policies = {}, {}, {}
     for name, spec in data["resources"].items():
-        _fields(spec, ("kind", "unit", "capacity"), where=name)
+        _fields(
+            spec,
+            ("kind", "unit", "capacity"),
+            ("sharing", "concurrency_curve"),
+            where=name,
+        )
         n = spec["capacity"]
         if not _name(name) or not _name(spec["unit"]) or spec["kind"] not in ("pool", "flow"):
             raise ValueError(f"invalid resource {name!r}")
+        if spec["kind"] == "pool":
+            if "sharing" in spec or "concurrency_curve" in spec:
+                raise ValueError(
+                    f"{name}: sharing/concurrency_curve are only valid on flow resources"
+                )
         if spec["kind"] == "flow" and isinstance(n, str):
             try:
                 n = Fraction(n)
@@ -55,7 +67,19 @@ def validate(data, registry) -> Plan:
                 raise ValueError(f"{name}: invalid exact flow rate") from exc
         if type(n) not in (int, Fraction) or n < 0:
             raise ValueError(f"{name}: expected nonnegative integer capacity or exact flow rate")
-        (pools if spec["kind"] == "pool" else flows)[name] = n
+        if spec["kind"] == "pool":
+            pools[name] = n
+        else:
+            flows[name] = n
+            if "sharing" in spec or "concurrency_curve" in spec:
+                sharing = spec.get("sharing", "shared")
+                curve = spec.get("concurrency_curve", ())
+                if not isinstance(curve, (list, tuple)):
+                    raise ValueError(f"{name}: concurrency_curve must be an array")
+                flow_policies[name] = ResourcePolicy(
+                    sharing=sharing,
+                    concurrency_curve=tuple(tuple(p) for p in curve),
+                )
 
     kinds = _components(data, registry)
     routes, sources, targets = _links(data, kinds)
@@ -68,7 +92,7 @@ def validate(data, registry) -> Plan:
             kind.validate_schedule(data["components"][actor], events)
     snapshots = _snapshots(data)
 
-    return Plan(pools, flows, kinds, routes, sources, targets, inputs, snapshots)
+    return Plan(pools, flows, kinds, routes, sources, targets, inputs, snapshots, flow_policies)
 
 
 def _fields(obj, required, optional=(), *, where):

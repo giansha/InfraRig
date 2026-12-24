@@ -82,6 +82,7 @@ class Simulation:
         *,
         pools=None,
         flows=None,
+        flow_policies=None,
         scheduler=HeapScheduler,
         solver=None,
         local=True,
@@ -99,7 +100,7 @@ class Simulation:
         self._capacity = Capacity(
             pools or {}, first_slot=first_slot, first_generation=first_generation
         )
-        self._network = FlowNetwork(flows or {}, local=local, solver=solver)
+        self._network = FlowNetwork(flows or {}, local=local, solver=solver, policies=flow_policies)
         self._data = Visibility(self._capacity)
         self._scheduler = scheduler()
         self._seq = count()

@@ -61,7 +61,12 @@ class Model:
         data = self.document
 
         plan = validate(data, registry)
-        sim = Simulation(pools=plan.pools, flows=plan.flows, **options)
+        sim = Simulation(
+            pools=plan.pools,
+            flows=plan.flows,
+            flow_policies=plan.flow_policies,
+            **options,
+        )
         for actor, kind in plan.kinds.items():
             spec = data["components"][actor]
             bound = spec.get("bind", {})

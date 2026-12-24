@@ -37,7 +37,13 @@ from infrarig.core.events import (
     Stopped,
 )
 from infrarig.core.kernel import Simulation
-from infrarig.core.rates import Flow, GlobalFractionRateSolver, RateProblem, RateSolver
+from infrarig.core.rates import (
+    Flow,
+    GlobalFractionRateSolver,
+    RateProblem,
+    RateSolver,
+    ResourcePolicy,
+)
 from infrarig.core.schedulers import HeapScheduler, Scheduler, SimPyScheduler
 from infrarig.core.visibility import View
 
@@ -72,6 +78,7 @@ __all__ = [
     "RateSolver",
     "Record",
     "Release",
+    "ResourcePolicy",
     "Result",
     "Retire",
     "Scheduler",

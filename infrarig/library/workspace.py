@@ -125,8 +125,17 @@ class Workspace:
         self._doc["resources"][key] = dict(kind=kind, unit=unit, capacity=capacity)
         return Resource(self._owner, key)
 
-    def flow(self, name, unit, capacity):
-        return self._resource(name, "flow", unit, capacity)
+    def flow(self, name, unit, capacity, *, sharing="shared", concurrency_curve=()):
+        handle = self._resource(name, "flow", unit, capacity)
+        if sharing != "shared" or concurrency_curve:
+            entry = self._doc["resources"][handle.name]
+            entry["sharing"] = sharing
+            if concurrency_curve:
+                entry["concurrency_curve"] = [
+                    [int(k), eff if isinstance(eff, (int, str)) else str(eff)]
+                    for k, eff in concurrency_curve
+                ]
+        return handle
 
     def pool(self, name, unit, capacity):
         return self._resource(name, "pool", unit, capacity)
