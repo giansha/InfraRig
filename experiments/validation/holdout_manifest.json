@@ -202,7 +202,7 @@
         "implementation": "frozen T6 original benchmark.cu at 7269664"
       },
       "evidence_mode": "known baseline source, static compilation occupancy, and v0.2A subcore_analytical DES replay only; no timing/counters for these shapes",
-      "status": "frozen_awaiting_reveal (see experiments/grouped/V2_SHAPES_PROTOCOL.md and experiments/grouped/v2_shapes_frozen.json)",
+      "status": "revealed_partial_pass_mape_fail_abstained (see experiments/grouped/V2_SHAPES_RESULTS.md; frozen sha256=6c6b03af6df1f722172a84f6652a4b39ae6625c9ee79cc14b8fe2ca633c191c1; central MAPE 27.79%, dir 4/4=100%, screening regret 0.00%, consensus abstain; DVFS boost 1980->2475 MHz mid-run noted post-hoc)",
       "claim": "V2 row-distribution and padding transfer at fixed N, K and total rows on known implementation and hardware"
     },
     {
@@ -211,9 +211,11 @@
       "identity": {
         "engine": "SGLang Qwen4-35B-A3B on RTX 5090 D",
         "budgets": [
+          2048,
           4096,
           8192
         ],
+        "max_total_tokens": 524288,
         "admission_cap": 2,
         "arrival": "simultaneous",
         "input_tokens": [
@@ -224,9 +226,22 @@
         "output_tokens_each": 32,
         "prefix": "independent cold unique prefixes"
       },
-      "evidence_mode": "known public source, configuration and static workload; no candidate service outcomes, trace, batch distribution or counters",
-      "status": "reserved composition; exact tokens and engine revision not yet fixed; historical absence not proven",
+      "evidence_mode": "known public source, configuration, static workload, and M2a zero-fit WDDM spill mechanism; zero target-workload timings before freeze",
+      "status": "revealed_spill_bracket_validated (see experiments/qwen/SERVICE_MIXED_COLD_RESULTS.md; frozen sha256=439662f5453c84b216c0d404cd62b4325f2b60a0fc8b3527b998cacf83f42f6a; 18/18 valid, 54/54 cold; strict_0.89 3/3 dir & 0.0% regret picking 2048, central_0.90 2/3 dir & MAPE 16.65%, 8192 unanimously excluded saving +33.31% makespan / +6.83% goodput regret)",
       "claim": "mixed-length workload transfer on known model/device, not new hardware or framework"
+    },
+    {
+      "id": "coloc-qos-unseen",
+      "kind": "colocation_qos",
+      "identity": {
+        "engine": "SGLang Qwen4-35B-A3B-NVFP4 + DFLASH + HiCache on RTX 5090 D (unmodified /opt/qwen4/run_qwen4.sh)",
+        "schedule": "24 s bimodal tidal burst (6s 100% + 4s idle + 10s 60% + 4s idle, 97 ticks @ 250 ms)",
+        "grid": "high_watermark_ms in {9.5, 11.0, 12.5} x suppress_bps in {3500, 6500}",
+        "poll_lag_ms": 50
+      },
+      "evidence_mode": "disclosed C1b solo/contention baseline and C3a timing parameters only; zero target-schedule measurements before freeze",
+      "status": "revealed_joint_slo_100pct_cliff_confirmed (see experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md; frozen sha256=109caa24286c0198116b742681644476dc2f2da918465a11a94e557eeb38052c; 24/24 valid, max rel MAD 6.05%; central & pessimistic 6/6=100% joint SLO acc & 0.0% regret picking h9.5_s6500, pessimistic BE MAPE 8.96% / p95 MAE 0.184 ms; h9.5 vs h11.0 latch-down cliff 11.40x obs vs 9.74x pred; consensus abstain)",
+      "claim": "unseen tidal burst & QoS parameter grid transfer on known single-GPU RTX 5090 D host"
     }
   ],
   "allowed_inputs": [

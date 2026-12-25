@@ -84,13 +84,13 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 | P2 · 对照与揭晓 | 工作量、精度及计时范围匹配时加入 TileSight 对照。优先 V3 未见实现，再做 V2 未见形状，服务级独立评分 | 按[留出与建议目标](SUFFICIENCY.md#targets)预注册后揭晓。两张已用卡不计入后续 V4 未见硬件 |
 | 后续 | V4 整机或框架迁移，再验证 Agent 选择细化位置与补测的能力 | 与人工工作区在相同证据和预算下比较决策质量与总成本 |
 
-**阶段 3 收口的三道硬闸门（暂停横向新增通用积木，集中打穿事前盲测闭环）：**
+**阶段 3 三道事前盲测闸门已完成首轮执行（M1–M4，结果汇总见 [SUFFICIENCY.md#phase3-gates](SUFFICIENCY.md#phase3-gates)）：**
 
-1. **闸门 3.1 · 算子未见形状盲测揭晓（最高优先级）**：在 RTX 4070 Laptop 上按 [V2_SHAPES_PROTOCOL.md](../../experiments/grouped/V2_SHAPES_PROTOCOL.md) 独立实测揭晓已冻结的 `V2-new-shapes`，检验 `subcore_analytical` 在未见行分布上的事前预测是否达标（MAPE $\le 20\%$、方向 $\ge 80\%$、保留集合最大损失 $\le 5\%$）。
-2. **闸门 3.2 · 8192 单步根因与 `v0.2B` 混合轨迹回放**：采集无跨时钟域违例的干净 Nsight Systems 轨迹，定位 Qwen4 `p0_serving` 中 `8192` 单步 Prefill 比 `4096` 慢约 2.8×（`+532.8 ms` 剩余残差）的物理/运行时根因；同时沉淀最小化的 **Chakra 风格混合轨迹回放与最早分歧定位工具（`v0.2B`）**，打通算子计划与服务图的两线衔接（`P1 · 两线衔接`）。
-3. **闸门 3.3 · 服务 / 混部级事前留出盲测**：在 `campus-target`（RTX 5090 D）上冻结并揭晓至少 1 组服务或混部级事前选型盲测（如 [holdout_manifest.json](../../experiments/validation/holdout_manifest.json) 预留的 3 请求异长冷前缀 SGLang 混合负载，或混部 QoS 水位线 × 分块联合选型），在真实 SLO / Goodput 约束下检验选型损失（Regret $\le 5\%$）。
+1. **闸门 3.1 · 算子未见形状盲测揭晓（`V2-new-shapes`）**：稳定性（rel MAD `0.357%`）、方向（`4/4 = 100%`）、3% 筛选集损失（`0.00%`）与求解时间均达标；但**中心 6 点 MAPE 为 `27.79%`（高于 `20%` 门限）**且跨情景共识弃权（[报告](../../experiments/grouped/V2_SHAPES_RESULTS.md)），需后续另立 RTX 4070 锁频协议收口。
+2. **闸门 3.2 · `8192` 单步根因与 `v0.2B` 混合轨迹回放（已通过）**：4 份 `nsys 2026.1.3` 轨迹实现 **`0` 跨时钟域违例**，`2×2` 因果干预证实 `+532.8 ms` 根因为 **Windows WDDM/WSL2 隐性显存溢页/驻留驱逐**（`mt524288 → mt131072` 使 `8192` 快 `-920.4 ms`；零拟合溢出项解释 **`111.1%`** 残差）；最小 `v0.2B` 工具 [hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py) 已合入并通过 `Heap/SimPy` 双后端与误差守恒验证。[诊断](PREFILL_8192_DIAGNOSIS.md)
+3. **闸门 3.3 · 服务 / 混部级事前留出盲测（双案例已揭晓）**：`service-mixed-cold`（`strict_0.89` `3/3` 排序、`0.0%` Regret；`central_0.90` MAPE `16.65%`；共识诚实弃权并一致排除 `8192`，[报告](../../experiments/qwen/SERVICE_MIXED_COLD_RESULTS.md)）与 `coloc-qos-unseen`（`central`/`pessimistic` 联合 SLO **`100% (6/6)`** 且 `0.0%` Regret 命中 `h9.5_s6500`，`h9.5` vs `h11.0` 锁低悬崖 3/3 复现，[报告](../../experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md)）均已完成盲测与 GPU 清理。
 
-**阶段出口准则。** 先写明可容忍的损失、最低推荐覆盖率和仿真预算。若较简模型在独立对照中满足约束，就保留该粒度；若某项误差跨过系统反转边界，优先补查实际工作、依赖或调度结构，再做最小区分实验。缺少可辨识证据时交付条件和待测量，弃权不计为零损失。三道闸门通过前，保持 DES 契约、两层公共 IR 与 52 积木目录稳定，暂缓新增通用积木、L2/L3 前端画布与阶段 7 自举，只有现有契约无法表达影响决策的可复核反例时再讨论架构变更。新增建模机制一律遵循[优先参考业界标杆仿真器实现](CONTRIBUTING.md#优先参考业界标杆仿真器实现)。
+**阶段出口裁决（Go / Conditional Go）。** 服务与混部双线（3.2 + 3.3a/b）及 `v0.2B` 混合回放工具已具备进入阶段 4 **`v0.3A`（无 Agent 约束搜索、Pareto 前沿与反转边界扫描）**的证据基础；同时保留两项显式边界——（1）`V2-new-shapes` 绝对误差未达 `20%`（待独立锁频复测），（2）共识弃权仍需收窄灵敏度区间并分离 DFLASH 冷接受长度与 WDDM 软驱逐悬崖。在 `v0.3A` 稳定前，继续保持 DES 契约与 52 积木目录稳定，暂缓 L2/L3 前端画布与阶段 7 自举。
 
 <a id="predictive-track"></a>
 

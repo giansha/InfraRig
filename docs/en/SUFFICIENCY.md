@@ -198,15 +198,41 @@ On `campus-target` (RTX 5090 D 32 GB, WSL2 `Ubuntu-Qwen4`), reusing the unmodifi
 - **C3b · `fault_profile@1` timed degradation/outage/recovery (1024 MiB PCIe H2D, `10 → 5 → 0 → 10 GB/s`)**: Healthy measured `107.16 ms` (predicted `107.37 ms`, `0.20%` error); faulted measured `182.16 ms` (predicted `182.37 ms`, `0.12%` error); both measured and predicted net penalty equal **`+75.00 ms`**.
 - **C2 · `hier_collective@1` single-GPU two-tier pipeline proxy (64 MiB HBM+PCIe, zero-fit)**: Using only isolated single-phase calibrations (HBM `236.72 GB/s`, PCIe `23.16 GB/s`), `chunks=1/2/4/8` predicted `3.522 / 3.246 / 3.119 / 3.079 ms` vs measured `3.597 / 3.164 / 3.107 / 3.125 ms`, achieving **`1.63%`** MAPE (`0.41%` at `chunks=4`). **Unverified boundary**: single-GPU RTX 5090 D proxy only; real multi-GPU NVLink + multi-node InfiniBand 2D collectives remain unverified.
 
+<a id="phase3-gates"></a>
+
+## Phase 3 Prospective Blind-Test Exit Gates (M1–M4)
+
+All four workstreams (M1, M2a, M2b, M3a/M3b) completed with verified hashes, zero post-hoc edits to frozen files, and RTX 5090 D returned to `0 MiB, 0 %` idle:
+
+| Gate | Candidate / Deliverable | Key Measured & Predicted Metrics | Verdict |
+|---|---|---|---|
+| **3.1 · Unseen operator shapes** | `V2-new-shapes` (RTX 4070 Laptop, `v2_graded=[113,89,59,39]`, `v2_extreme=[281,9,7,3]`) | Max rel MAD `0.357%`; direction **`4/4 (100%)`**; 3% screening set `["16"]` max regret **`0.00%`**; envelope `6/6`; solve `0.043–0.164 s`; **central 6-pt MAPE `27.79%`** (`-45.67 pp` vs `physical` `73.46%`, `-28.13 pp` vs `pipeline` `55.92%`); consensus abstained (`fast` M=8/16 tie) | **Partial / Honest Record** (MAPE `+7.79 pp` above `20%` gate; post-hoc note: SM boost `1980→2475 MHz` at `v2_extreme` `r=3`). [Results](../../experiments/grouped/V2_SHAPES_RESULTS.md) |
+| **3.2a · `8192` root cause** | RTX 5090 D 4 clean `nsys 2026.1.3` traces + `2×2` causal intervention | **`0` cross-domain violations** across all 4 traces; lowering only `--max-total-tokens 524288→131072` (`+2.28 GiB` free VRAM) dropped `8192` burst **`3140.5→2220.1 ms` (`-920.4 ms`, faster than `4096`)**, proving silent **Windows WDDM/WSL2 VRAM spill / residency eviction** (`MOE_GG` odd/even + `qsa_q_prep` explain `100.1%` delta; peak power dropped `-83.4 W`). Zero-fit SimGrid-style overflow (`V_cap=0.90×32607 MiB`) preserves `4096=2381.5 ms` and explains **`111.1%`** residual (`8192=2958.2 ms`) | **PASS**. [Diagnosis (zh)](../zh/PREFILL_8192_DIAGNOSIS.md) |
+| **3.2b · `v0.2B` hybrid replay** | [hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py) | Accepts `p0-trace4096.gz` (`0` violations) and rejects `p0-trace8192.gz` (`15,181` violations); Schema v1 `Heap/SimPy` parity, DAG `depends_on`, exact-conservation earliest divergence, and L1 Perfetto comparison; cross-checking M2a resolves `+592.16 ms` (`74.4%`) of `8192_mt524288` `step_service_delta` (`strict_0.89`: `-1.11 ms / 0` divergent steps) | **PASS**. [Tests](../../tests/integration/test_hybrid_trace_replay.py) |
+| **3.3a · Mixed-length cold serving** | `service-mixed-cold` (`[6144, 9216, 14336]`, `cap=2`, `max_total_tokens=524288`, `chunk ∈ {2048,4096,8192}`, `6` blocks `18/18` valid, `54/54` cold) | Measured `2048=1473.7 ms` (Goodput `1.357 rps`) < `4096=1894.0 ms` (`+28.52%`) < `8192=1964.7 ms` (`+33.31%`); Triton `<1 GiB` warnings `0/6→3/6→6/6` and peak power `485.9→397.9→391.5 W` re-confirm WDDM spill. Frozen: `strict_0.89` hits **`3/3 (100%)` ordering & `0.0%` regret** (`2048`); `central_0.90` MAPE `16.65%` (`2/3` ordering); `optimistic_0.95` (no spill) hits **`0/3`**; consensus abstained while unanimously excluding `8192` (saving `+33.31%` makespan / `+6.83%` goodput regret) | **PASS (spill verified / consensus abstain)**. [Results](../../experiments/qwen/SERVICE_MIXED_COLD_RESULTS.md) |
+| **3.3b · Colocation QoS holdout** | `coloc-qos-unseen` (24 s bimodal tidal × 6-pt QoS grid, `3` blocks `24/24` valid, max rel MAD `6.05%`) | Primary joint SLO (`severe<=25%` & `p95<=13 ms`): both `central` and `pessimistic` hit **`100.0% (6/6)`** classification accuracy and pick true winner **`h9.5_s6500` (`0.0%` regret)**; `pessimistic` achieves `p95 MAE=0.184 ms`, `BE MAPE=8.96%`, `severe MAE=6.03 pp`; `h9.5` vs `h11.0` latch-down cliff reproduced `3/3` blocks (`11.40×` obs vs `9.74×` pred); consensus abstained due to `optimistic` disagreement | **PASS (SLO 100% / cliff confirmed / consensus abstain)**. [Results](../../experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md) |
+
+**Remaining unverified boundaries**:
+1. **RTX 4070 Laptop clock-locked rerun & flat `M=4/8/16` scaling**: `V2-new-shapes` remains untouched; central MAPE `27.79%` exceeds `20%` (`v2_graded` at nominal `1980 MHz` measured `22.16/22.21/21.31 μs`, flatter than predicted) and needs a separate clock-locked protocol.
+2. **DFLASH acceptance shift on synthetic cold prompts**: `service-mixed-cold` observed `spec_accept_length = 5.49–6.40` (vs frozen `[80, 20] ≈ 1.2`), offsetting unspilled `2048` by ~`477 ms`, while spill deltas (`+440 ms` pred vs `+491 ms` obs) aligned closely.
+3. **Soft eviction cliff & multi-context drift**: WDDM eviction is soft (`4096_mt524288` shows partial spill below `V_cap=0.90`), and `coloc-qos-unseen` `h11.0_s6500` formed a continuous sawtooth cycle (`33.73%` vs `9.28%`) under `+3.96%` baseline drift. Real multi-GPU NVLink / multi-node IB and V4 unseen hardware remain pending later phases.
+
 ## Offline replay
 
 ```powershell
 python -m experiments.grouped.sufficiency
 python -m experiments.grouped.evaluation
 python -m experiments.grouped.subcore_model
+python -m experiments.grouped.v2_shapes_study --verify
+python -m experiments.grouped.v2_shapes_reveal --score
 python -m experiments.qwen.sensitivity
 python -m experiments.qwen.p0_reference
 python -m experiments.qwen.host_backpressure
+python -m experiments.qwen.prefill_8192_diagnosis
+python -m experiments.qwen.service_mixed_cold_study --verify
+python -m experiments.qwen.service_mixed_cold_study --score experiments/qwen/data/service_mixed_cold_observed.jsonl
 python -m experiments.colocation.direction_c_live
+python -m experiments.colocation.coloc_qos_holdout --verify
+python -m experiments.colocation.coloc_qos_holdout --score experiments/colocation/data/coloc_qos_holdout_observed.json
 python -m experiments.strata.sensitivity
 ```

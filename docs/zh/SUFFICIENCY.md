@@ -198,15 +198,41 @@ P0 登记了历史暴露范围，包括原 T6、36 点诊断、CTA 计数、既�
 - **C3b · `fault_profile@1` 定时降级/断流/恢复（1024 MiB PCIe H2D，`10 → 5 → 0 → 10 GB/s`）**：健康态实测 `107.16 ms`（预测 `107.37 ms`，误差 `0.20%`），故障态实测 `182.16 ms`（预测 `182.37 ms`，误差 `0.12%`），净惩罚实测与预测均为 **`+75.00 ms`**。
 - **C2 · `hier_collective@1` 单卡双层流水代理（64 MiB HBM+PCIe，零拟合）**：仅用单相独占标定（HBM `236.72 GB/s`、PCIe `23.16 GB/s`）预测 `chunks=1/2/4/8` 为 `3.522 / 3.246 / 3.119 / 3.079 ms`，实测 `3.597 / 3.164 / 3.107 / 3.125 ms`，MAPE **`1.63%`**（`chunks=4` 误差 `0.41%`）。**未验证边界**：本机为单卡 RTX 5090 D，真实多卡 NVLink + 多机 InfiniBand 2D 集合通信仍标注为待验证项。
 
+<a id="phase3-gates"></a>
+
+## 阶段 3 三道事前盲测闸门收口结果（M1–M4）
+
+四项独立任务（M1、M2a、M2b、M3a/M3b）已全部完成并经离线哈希与双后端复核；所有冻结文件及锁定的源代码均未事后改动，RTX 5090 D 已恢复 `0 MiB, 0 %` 空闲：
+
+| 闸门 | 候选 / 交付 | 关键实测与预测指标 | 门禁判定 |
+|---|---|---|---|
+| **3.1 · 算子未见形状** | `V2-new-shapes`（RTX 4070 Laptop，`v2_graded=[113,89,59,39]`、`v2_extreme=[281,9,7,3]`） | 最大 rel MAD `0.357%`；方向 **`4/4 (100%)`**；3% 筛选集 `["16"]` 最大损失 **`0.00%`**；包络 `6/6`；求解 `0.043–0.164 s`；**中心 6 点 MAPE `27.79%`**（相对 `physical` `73.46%` 降 `-45.67 pp`，相对 `pipeline` `55.92%` 降 `-28.13 pp`）；共识弃权（`fast` 情景 `M=8/16` 并列） | **部分通过 / 诚实记录**（MAPE 超 `20%` 门限 `+7.79 pp`；事后诊断见 `v2_extreme` 在 `r=3` 触发 SM `1980→2475 MHz` 升频）。[报告](../../experiments/grouped/V2_SHAPES_RESULTS.md) |
+| **3.2a · `8192` 根因隔离** | RTX 5090 D 4 份干净 `nsys 2026.1.3` 轨迹 + `2×2` 因果干预 | 全 4 份轨迹 **`0` 跨时钟域违例**；仅将 `--max-total-tokens 524288→131072`（释放 `2.28 GiB`），`8192` 突发完工 **`3140.5→2220.1 ms`（`-920.4 ms`，快于 `4096`）**，证实 `+532.8 ms` 根因为 **Windows WDDM/WSL2 隐性显存溢页/驻留驱逐**（`MOE_GG` 奇/偶 + `qsa_q_prep` 解释 `100.1%` 增量，峰值功耗反降 `-83.4 W`）。零拟合 SimGrid 风格溢出项（`V_cap=0.90×32607 MiB`）保留 `4096=2381.5 ms` 并解释 **`111.1%`** 残差（`8192=2958.2 ms`） | **PASS**。[诊断](PREFILL_8192_DIAGNOSIS.md) |
+| **3.2b · `v0.2B` 混合回放** | [hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py) | 精确校验 `p0-trace4096.gz`（`0` 违例），精确拒绝 `p0-trace8192.gz`（`15,181` 违例）；Schema v1 `Heap/SimPy` 等价、DAG `depends_on`、误差守恒最早分歧定位与 L1 Perfetto 导出全部通过；交叉核验 M2a 干净轨迹消除 `8192_mt524288` `+592.16 ms`（`74.4%`）`step_service_delta`（`strict_0.89` 达 `-1.11 ms / 0` 分歧步） | **PASS**。[单测](../../tests/integration/test_hybrid_trace_replay.py) |
+| **3.3a · 混合冷前缀服务盲测** | `service-mixed-cold`（`[6144, 9216, 14336]`，`cap=2`，`max_total_tokens=524288`，`chunk ∈ {2048,4096,8192}`，`6` 随机区组 `18/18` 有效、`54/54` 冷前缀） | 实测 `2048=1473.7 ms`（Goodput `1.357 rps`）< `4096=1894.0 ms`（`+28.52%`）< `8192=1964.7 ms`（`+33.31%`）；Triton `<1 GiB` 警告 `0/6→3/6→6/6`、峰值功耗 `485.9→397.9→391.5 W` 再次印证 WDDM 溢页。冻结模型：`strict_0.89` 命中 **`3/3`（`100%`）排序、`0.0%` Regret**（选 `2048`）；`central_0.90` MAPE `16.65%`、排序 `2/3`；`optimistic_0.95`（忽略溢页）排序 **`0/3`**；跨情景共识诚实弃权且一致排除 `8192`（避免 `+33.31%` makespan / `+6.83%` goodput 损失） | **PASS（溢页机制验证 / 共识弃权）**。[报告](../../experiments/qwen/SERVICE_MIXED_COLD_RESULTS.md) |
+| **3.3b · 混部 QoS 盲测** | `coloc-qos-unseen`（24 s 双峰潮汐 × 6 点 QoS 网格，`3` 随机区组 `24/24` 有效，最大 rel MAD `6.05%`） | 主联合 SLO（`severe<=25%` 且 `p95<=13 ms`）：`central` 与 `pessimistic` 分类准确率均达 **`100.0% (6/6)`** 且均命中实测唯一最优 **`h9.5_s6500`（`0.0%` Regret）**；`pessimistic` 的 `p95 MAE=0.184 ms`、`BE MAPE=8.96%`、`severe MAE=6.03 pp`；`h9.5` vs `h11.0` 锁低悬崖 **3/3 区组**复现（实测 BE 跳升 `11.40×` vs 预测 `9.74×`）；共识因 `optimistic` 差异诚实弃权 | **PASS（SLO 100% / 悬崖复现 / 共识弃权）**。[报告](../../experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md) |
+
+**剩余未验证与边界说明**：
+1. **RTX 4070 Laptop 锁频复测与 `M=4/8/16` 扁平化差异**：`V2-new-shapes` 未改冻结预测，其中心 MAPE `27.79%` 仍超 `20%` 门限（`v2_graded` 名义 `1980 MHz` 下实测 `22.16/22.21/21.31 μs` 较预测更平），需后续另立锁频新协议诊断。
+2. **DFLASH 合成冷前缀接受长度漂移**：`service-mixed-cold` 中冷合成 prompt 触发 `spec_accept_length = 5.49–6.40`（冻结沿用 `[80, 20] ≈ 1.2`），导致无溢页 `2048` 绝对时延偏高约 `477 ms`，但溢页增量（预测 `+440 ms` vs 实测 `+491 ms`）吻合紧密。
+3. **软悬崖与真机多上下文漂移**：WDDM 驱逐呈软阈值（`4096_mt524288` 在 `V_cap=0.90` 下略低于硬阈值却已发生部分溢页），`coloc-qos-unseen` 中 `h11.0_s6500` 因 `+3.96%` 基线漂移产生连续锯齿环（`33.73%` vs `9.28%`）。真实多卡 NVLink / 多机 IB 与 V4 未见硬件仍待后续阶段验证。
+
 ## 离线重跑
 
 ```powershell
 python -m experiments.grouped.sufficiency
 python -m experiments.grouped.evaluation
 python -m experiments.grouped.subcore_model
+python -m experiments.grouped.v2_shapes_study --verify
+python -m experiments.grouped.v2_shapes_reveal --score
 python -m experiments.qwen.sensitivity
 python -m experiments.qwen.p0_reference
 python -m experiments.qwen.host_backpressure
+python -m experiments.qwen.prefill_8192_diagnosis
+python -m experiments.qwen.service_mixed_cold_study --verify
+python -m experiments.qwen.service_mixed_cold_study --score experiments/qwen/data/service_mixed_cold_observed.jsonl
 python -m experiments.colocation.direction_c_live
+python -m experiments.colocation.coloc_qos_holdout --verify
+python -m experiments.colocation.coloc_qos_holdout --score experiments/colocation/data/coloc_qos_holdout_observed.json
 python -m experiments.strata.sensitivity
 ```
