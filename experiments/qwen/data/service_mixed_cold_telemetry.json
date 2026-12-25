@@ -1,0 +1,3937 @@
+{
+  "schema": 1,
+  "gate": "3.3a",
+  "candidate_id": "service-mixed-cold",
+  "num_blocks": 6,
+  "warmups_per_server": 2,
+  "perm_seed_label": "service-mixed-cold:perm:v1",
+  "schedule": [
+    {
+      "block": 0,
+      "order": [
+        8192,
+        2048,
+        4096
+      ]
+    },
+    {
+      "block": 1,
+      "order": [
+        4096,
+        2048,
+        8192
+      ]
+    },
+    {
+      "block": 2,
+      "order": [
+        8192,
+        2048,
+        4096
+      ]
+    },
+    {
+      "block": 3,
+      "order": [
+        4096,
+        8192,
+        2048
+      ]
+    },
+    {
+      "block": 4,
+      "order": [
+        8192,
+        2048,
+        4096
+      ]
+    },
+    {
+      "block": 5,
+      "order": [
+        4096,
+        8192,
+        2048
+      ]
+    }
+  ],
+  "environment": {
+    "captured_utc": "2026-12-25T09:06:58Z",
+    "sglang_tree": "/opt/qwen4/work/fp4-pv-prefill-sglang/python",
+    "model_path": "/opt/qwen4/models/Qwen4-35B-A3B-NVFP4-Abliterated",
+    "sglang_git_head": "8f304aa56a51ce6bedacc4461ce5a2f2082794c3",
+    "sglang_git_dirty_files": [
+      "M python/sglang/srt/entrypoints/dashboard.py",
+      " M python/sglang/srt/layers/attention/qwen_sparse_attn_backend.py",
+      " M python/sglang/srt/layers/attention/vision.py",
+      " M python/sglang/srt/models/qwen4_exp.py"
+    ],
+    "gpu": "NVIDIA GeForce RTX 5090 D, 32607 MiB, 621.47",
+    "runtime": {
+      "python": "3.12.3",
+      "torch": "2.14.1+cu130",
+      "cuda": "13.0",
+      "triton": "3.8.0",
+      "sglang_file": "/opt/qwen4/work/fp4-pv-prefill-sglang/python/sglang/__init__.py"
+    },
+    "model_config.json_sha256": "018d75a4c98b57e2fc37708ee25bb8e813f9ee098374309f46c28116d5d48990",
+    "model_config.json_bytes": 26326,
+    "model_model.safetensors.index.json_sha256": "8e6a4071a3b4d5ca42c374b9a74f71c6b7d0ba35cff66a136e3f69905f9b8c85",
+    "model_model.safetensors.index.json_bytes": 13846407,
+    "model_tokenizer_config.json_sha256": "905ca410d792e6ac350c8b3047f49ea51ab5e9a2e83f054226a68cf458112d15",
+    "model_tokenizer_config.json_bytes": 7334
+  },
+  "rounds": [
+    {
+      "block": 0,
+      "budget": 8192,
+      "t_start_utc": 1798189691.41,
+      "t_end_utc": 1798189693.407,
+      "gpu": {
+        "n_samples": 11,
+        "t_start_utc": 1798189691.4099,
+        "t_end_utc": 1798189693.8271,
+        "mem_used_mib": {
+          "min": 30708.0,
+          "med": 30708.0,
+          "max": 30708.0
+        },
+        "mem_free_mib": {
+          "min": 1480.0,
+          "med": 1480.0,
+          "max": 1480.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 98.0,
+          "max": 99.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 36.0,
+          "max": 42.0
+        },
+        "sm_clock_mhz": {
+          "min": 2835.0,
+          "med": 2842.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 232.32,
+          "med": 341.48,
+          "max": 394.42
+        },
+        "temp_c": {
+          "min": 48.0,
+          "med": 56.4,
+          "max": 57.7
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 5211.12
+          },
+          {
+            "new_seq": 2,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 13312,
+            "cuda_graph": false,
+            "input_tok_s": 31822.91
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 9216,
+            "cuda_graph": false,
+            "input_tok_s": 921445.01
+          },
+          {
+            "new_seq": 1,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 1024,
+            "cuda_graph": false,
+            "input_tok_s": 12631.65
+          },
+          {
+            "new_seq": 1,
+            "new_token": 1024,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 242212.71
+          }
+        ],
+        "decode_batches": [
+          {
+            "running_req": 1,
+            "full_token": 9408,
+            "full_token_usage": 0.02,
+            "mamba_num": 3,
+            "mamba_usage": 0.27,
+            "accept_len": 5.93,
+            "accept_rate": 0.7,
+            "cuda_graph": true,
+            "gen_tok_s": 29.52,
+            "queue_req": 0
+          }
+        ],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30773.6,
+          "med": 30773.6,
+          "max": 30773.6
+        },
+        "shared_mib": {
+          "min": 30747.8,
+          "med": 30747.8,
+          "max": 30747.8
+        }
+      }
+    },
+    {
+      "block": 0,
+      "budget": 2048,
+      "t_start_utc": 1798189775.1153,
+      "t_end_utc": 1798189776.5169,
+      "gpu": {
+        "n_samples": 8,
+        "t_start_utc": 1798189775.1151,
+        "t_end_utc": 1798189776.7992,
+        "mem_used_mib": {
+          "min": 30093.0,
+          "med": 30093.0,
+          "max": 30093.0
+        },
+        "mem_free_mib": {
+          "min": 2095.0,
+          "med": 2095.0,
+          "max": 2095.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 84.0,
+          "max": 91.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 41.0,
+          "max": 42.0
+        },
+        "sm_clock_mhz": {
+          "min": 2827.0,
+          "med": 2831.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 281.45,
+          "med": 380.81,
+          "max": 492.78
+        },
+        "temp_c": {
+          "min": 48.6,
+          "med": 55.9,
+          "max": 58.5
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 4096,
+            "cuda_graph": false,
+            "input_tok_s": 2748.68
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 25600,
+            "cuda_graph": false,
+            "input_tok_s": 23649.34
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 23552,
+            "cuda_graph": false,
+            "input_tok_s": 24181.07
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 21504,
+            "cuda_graph": false,
+            "input_tok_s": 24266.44
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 19456,
+            "cuda_graph": false,
+            "input_tok_s": 23907.67
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 17408,
+            "cuda_graph": false,
+            "input_tok_s": 23656.7
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 15360,
+            "cuda_graph": false,
+            "input_tok_s": 26502.31
+          },
+          {
+            "new_seq": 1,
+            "new_token": 1024,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 14336,
+            "cuda_graph": false,
+            "input_tok_s": 252918.0
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 12288,
+            "cuda_graph": false,
+            "input_tok_s": 8780.71
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 10240,
+            "cuda_graph": false,
+            "input_tok_s": 23528.45
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 8192,
+            "cuda_graph": false,
+            "input_tok_s": 23655.9
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 23463.0
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 4096,
+            "cuda_graph": false,
+            "input_tok_s": 23190.41
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 23136.8
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 514199.36
+          }
+        ],
+        "decode_batches": [],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30157.8,
+          "med": 30157.8,
+          "max": 30157.8
+        },
+        "shared_mib": {
+          "min": 30235.8,
+          "med": 30235.8,
+          "max": 30235.8
+        }
+      }
+    },
+    {
+      "block": 0,
+      "budget": 4096,
+      "t_start_utc": 1798189860.1024,
+      "t_end_utc": 1798189861.9989,
+      "gpu": {
+        "n_samples": 11,
+        "t_start_utc": 1798189860.1023,
+        "t_end_utc": 1798189862.4963,
+        "mem_used_mib": {
+          "min": 30459.0,
+          "med": 30459.0,
+          "max": 30459.0
+        },
+        "mem_free_mib": {
+          "min": 1729.0,
+          "med": 1729.0,
+          "max": 1729.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 96.0,
+          "max": 98.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 34.0,
+          "max": 38.0
+        },
+        "sm_clock_mhz": {
+          "min": 2835.0,
+          "med": 2835.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 240.06,
+          "med": 321.65,
+          "max": 395.65
+        },
+        "temp_c": {
+          "min": 45.1,
+          "med": 52.9,
+          "max": 53.8
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 5120,
+            "cuda_graph": false,
+            "input_tok_s": 3958.97
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 21504,
+            "cuda_graph": false,
+            "input_tok_s": 16208.3
+          },
+          {
+            "new_seq": 2,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 17408,
+            "cuda_graph": false,
+            "input_tok_s": 17112.01
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 13312,
+            "cuda_graph": false,
+            "input_tok_s": 16855.88
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 9216,
+            "cuda_graph": false,
+            "input_tok_s": 21215.04
+          },
+          {
+            "new_seq": 1,
+            "new_token": 3072,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 702866.26
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 9501.44
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 478796.99
+          }
+        ],
+        "decode_batches": [],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30524.8,
+          "med": 30524.8,
+          "max": 30524.8
+        },
+        "shared_mib": {
+          "min": 30747.8,
+          "med": 30747.8,
+          "max": 30747.8
+        }
+      }
+    },
+    {
+      "block": 1,
+      "budget": 4096,
+      "t_start_utc": 1798189946.9564,
+      "t_end_utc": 1798189948.7346,
+      "gpu": {
+        "n_samples": 10,
+        "t_start_utc": 1798189946.9563,
+        "t_end_utc": 1798189949.0723,
+        "mem_used_mib": {
+          "min": 30445.0,
+          "med": 30445.0,
+          "max": 30459.0
+        },
+        "mem_free_mib": {
+          "min": 1729.0,
+          "med": 1743.0,
+          "max": 1743.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 60.0,
+          "max": 95.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 28.0,
+          "max": 46.0
+        },
+        "sm_clock_mhz": {
+          "min": 2827.0,
+          "med": 2846.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 226.82,
+          "med": 323.56,
+          "max": 459.58
+        },
+        "temp_c": {
+          "min": 45.5,
+          "med": 52.0,
+          "max": 56.4
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 5120,
+            "cuda_graph": false,
+            "input_tok_s": 4569.85
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 21504,
+            "cuda_graph": false,
+            "input_tok_s": 24106.55
+          },
+          {
+            "new_seq": 2,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 17408,
+            "cuda_graph": false,
+            "input_tok_s": 23934.76
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 13312,
+            "cuda_graph": false,
+            "input_tok_s": 23556.87
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 9216,
+            "cuda_graph": false,
+            "input_tok_s": 30481.86
+          },
+          {
+            "new_seq": 1,
+            "new_token": 3072,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 558269.97
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 5941.52
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 452161.11
+          }
+        ],
+        "decode_batches": [
+          {
+            "running_req": 1,
+            "full_token": 6336,
+            "full_token_usage": 0.01,
+            "mamba_num": 3,
+            "mamba_usage": 0.27,
+            "accept_len": 6.32,
+            "accept_rate": 0.76,
+            "cuda_graph": true,
+            "gen_tok_s": 27.02,
+            "queue_req": 0
+          }
+        ],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 3,
+        "n_shared": 3,
+        "dedicated_mib": {
+          "min": 30510.1,
+          "med": 30510.1,
+          "max": 30524.8
+        },
+        "shared_mib": {
+          "min": 30363.8,
+          "med": 30363.8,
+          "max": 30747.8
+        }
+      }
+    },
+    {
+      "block": 1,
+      "budget": 2048,
+      "t_start_utc": 1798190034.0771,
+      "t_end_utc": 1798190035.6596,
+      "gpu": {
+        "n_samples": 9,
+        "t_start_utc": 1798190034.077,
+        "t_end_utc": 1798190035.9339,
+        "mem_used_mib": {
+          "min": 30093.0,
+          "med": 30093.0,
+          "max": 30093.0
+        },
+        "mem_free_mib": {
+          "min": 2095.0,
+          "med": 2095.0,
+          "max": 2095.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 79.0,
+          "max": 88.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 38.0,
+          "max": 42.0
+        },
+        "sm_clock_mhz": {
+          "min": 2827.0,
+          "med": 2835.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 264.74,
+          "med": 363.53,
+          "max": 475.32
+        },
+        "temp_c": {
+          "min": 44.2,
+          "med": 52.5,
+          "max": 56.6
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 4096,
+            "cuda_graph": false,
+            "input_tok_s": 2655.22
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 25600,
+            "cuda_graph": false,
+            "input_tok_s": 20785.8
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 23552,
+            "cuda_graph": false,
+            "input_tok_s": 22309.71
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 21504,
+            "cuda_graph": false,
+            "input_tok_s": 22013.8
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 19456,
+            "cuda_graph": false,
+            "input_tok_s": 21136.53
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 17408,
+            "cuda_graph": false,
+            "input_tok_s": 22653.56
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 15360,
+            "cuda_graph": false,
+            "input_tok_s": 21372.11
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 13312,
+            "cuda_graph": false,
+            "input_tok_s": 22353.27
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 11264,
+            "cuda_graph": false,
+            "input_tok_s": 20543.15
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 9216,
+            "cuda_graph": false,
+            "input_tok_s": 395931.88
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 7168,
+            "cuda_graph": false,
+            "input_tok_s": 7906.93
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 5120,
+            "cuda_graph": false,
+            "input_tok_s": 22194.13
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 3072,
+            "cuda_graph": false,
+            "input_tok_s": 21471.02
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 1024,
+            "cuda_graph": false,
+            "input_tok_s": 24278.64
+          },
+          {
+            "new_seq": 1,
+            "new_token": 1024,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 241100.25
+          }
+        ],
+        "decode_batches": [
+          {
+            "running_req": 1,
+            "full_token": 9216,
+            "full_token_usage": 0.02,
+            "mamba_num": 1,
+            "mamba_usage": 0.09,
+            "accept_len": 6.38,
+            "accept_rate": 0.77,
+            "cuda_graph": true,
+            "gen_tok_s": 25.43,
+            "queue_req": 0
+          }
+        ],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30157.8,
+          "med": 30157.8,
+          "max": 30157.8
+        },
+        "shared_mib": {
+          "min": 30235.8,
+          "med": 30235.8,
+          "max": 30235.8
+        }
+      }
+    },
+    {
+      "block": 1,
+      "budget": 8192,
+      "t_start_utc": 1798190122.0773,
+      "t_end_utc": 1798190123.9805,
+      "gpu": {
+        "n_samples": 11,
+        "t_start_utc": 1798190122.0771,
+        "t_end_utc": 1798190124.4475,
+        "mem_used_mib": {
+          "min": 31228.0,
+          "med": 31228.0,
+          "max": 31228.0
+        },
+        "mem_free_mib": {
+          "min": 960.0,
+          "med": 960.0,
+          "max": 960.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 95.0,
+          "max": 99.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 36.0,
+          "max": 40.0
+        },
+        "sm_clock_mhz": {
+          "min": 2842.0,
+          "med": 2850.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 243.03,
+          "med": 331.99,
+          "max": 391.84
+        },
+        "temp_c": {
+          "min": 44.5,
+          "med": 52.9,
+          "max": 54.8
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 6144,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 4346.05
+          },
+          {
+            "new_seq": 1,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 15360,
+            "cuda_graph": false,
+            "input_tok_s": 91843.47
+          },
+          {
+            "new_seq": 1,
+            "new_token": 1024,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 14336,
+            "cuda_graph": false,
+            "input_tok_s": 226385.85
+          },
+          {
+            "new_seq": 1,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 9003.21
+          },
+          {
+            "new_seq": 1,
+            "new_token": 6144,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 815462.25
+          }
+        ],
+        "decode_batches": [],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 31293.7,
+          "med": 31293.7,
+          "max": 31293.7
+        },
+        "shared_mib": {
+          "min": 30811.8,
+          "med": 30811.8,
+          "max": 30811.8
+        }
+      }
+    },
+    {
+      "block": 2,
+      "budget": 8192,
+      "t_start_utc": 1798190208.9557,
+      "t_end_utc": 1798190210.9555,
+      "gpu": {
+        "n_samples": 11,
+        "t_start_utc": 1798190208.9556,
+        "t_end_utc": 1798190211.2827,
+        "mem_used_mib": {
+          "min": 30708.0,
+          "med": 30708.0,
+          "max": 30708.0
+        },
+        "mem_free_mib": {
+          "min": 1480.0,
+          "med": 1480.0,
+          "max": 1480.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 98.0,
+          "max": 99.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 36.0,
+          "max": 37.0
+        },
+        "sm_clock_mhz": {
+          "min": 2842.0,
+          "med": 2850.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 230.31,
+          "med": 343.77,
+          "max": 381.28
+        },
+        "temp_c": {
+          "min": 45.0,
+          "med": 52.6,
+          "max": 53.6
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 5239.88
+          },
+          {
+            "new_seq": 2,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 13312,
+            "cuda_graph": false,
+            "input_tok_s": 28197.29
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 9216,
+            "cuda_graph": false,
+            "input_tok_s": 896746.91
+          },
+          {
+            "new_seq": 1,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 1024,
+            "cuda_graph": false,
+            "input_tok_s": 12659.37
+          },
+          {
+            "new_seq": 1,
+            "new_token": 1024,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 235607.41
+          }
+        ],
+        "decode_batches": [
+          {
+            "running_req": 2,
+            "full_token": 23936,
+            "full_token_usage": 0.05,
+            "mamba_num": 6,
+            "mamba_usage": 0.55,
+            "accept_len": 4.8,
+            "accept_rate": 0.54,
+            "cuda_graph": true,
+            "gen_tok_s": 24.79,
+            "queue_req": 0
+          }
+        ],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 3,
+        "n_shared": 3,
+        "dedicated_mib": {
+          "min": 30773.6,
+          "med": 30773.6,
+          "max": 30773.6
+        },
+        "shared_mib": {
+          "min": 30747.8,
+          "med": 30747.8,
+          "max": 30747.8
+        }
+      }
+    },
+    {
+      "block": 2,
+      "budget": 2048,
+      "t_start_utc": 1798190294.093,
+      "t_end_utc": 1798190295.5556,
+      "gpu": {
+        "n_samples": 9,
+        "t_start_utc": 1798190294.0929,
+        "t_end_utc": 1798190295.9466,
+        "mem_used_mib": {
+          "min": 30093.0,
+          "med": 30125.0,
+          "max": 30125.0
+        },
+        "mem_free_mib": {
+          "min": 2063.0,
+          "med": 2063.0,
+          "max": 2095.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 88.0,
+          "max": 91.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 41.0,
+          "max": 44.0
+        },
+        "sm_clock_mhz": {
+          "min": 2827.0,
+          "med": 2835.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 289.87,
+          "med": 355.92,
+          "max": 486.1
+        },
+        "temp_c": {
+          "min": 43.5,
+          "med": 50.3,
+          "max": 56.4
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 7168,
+            "cuda_graph": false,
+            "input_tok_s": 2805.77
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 25600,
+            "cuda_graph": false,
+            "input_tok_s": 22718.94
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 23552,
+            "cuda_graph": false,
+            "input_tok_s": 22757.22
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 21504,
+            "cuda_graph": false,
+            "input_tok_s": 23020.26
+          },
+          {
+            "new_seq": 2,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 19456,
+            "cuda_graph": false,
+            "input_tok_s": 23539.27
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 17408,
+            "cuda_graph": false,
+            "input_tok_s": 23171.41
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 15360,
+            "cuda_graph": false,
+            "input_tok_s": 25024.39
+          },
+          {
+            "new_seq": 1,
+            "new_token": 1024,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 14336,
+            "cuda_graph": false,
+            "input_tok_s": 230947.14
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 12288,
+            "cuda_graph": false,
+            "input_tok_s": 8465.05
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 10240,
+            "cuda_graph": false,
+            "input_tok_s": 23063.4
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 8192,
+            "cuda_graph": false,
+            "input_tok_s": 22939.29
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 22660.41
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 4096,
+            "cuda_graph": false,
+            "input_tok_s": 22453.74
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 22333.71
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 405005.86
+          }
+        ],
+        "decode_batches": [],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30157.8,
+          "med": 30173.8,
+          "max": 30189.8
+        },
+        "shared_mib": {
+          "min": 30235.8,
+          "med": 30235.8,
+          "max": 30235.8
+        }
+      }
+    },
+    {
+      "block": 2,
+      "budget": 4096,
+      "t_start_utc": 1798190376.4216,
+      "t_end_utc": 1798190378.3384,
+      "gpu": {
+        "n_samples": 11,
+        "t_start_utc": 1798190376.4215,
+        "t_end_utc": 1798190378.7551,
+        "mem_used_mib": {
+          "min": 30459.0,
+          "med": 30459.0,
+          "max": 30459.0
+        },
+        "mem_free_mib": {
+          "min": 1729.0,
+          "med": 1729.0,
+          "max": 1729.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 95.0,
+          "max": 97.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 33.0,
+          "max": 37.0
+        },
+        "sm_clock_mhz": {
+          "min": 2835.0,
+          "med": 2842.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 245.72,
+          "med": 340.76,
+          "max": 394.1
+        },
+        "temp_c": {
+          "min": 44.0,
+          "med": 52.1,
+          "max": 52.9
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 3804.9
+          },
+          {
+            "new_seq": 2,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 21504,
+            "cuda_graph": false,
+            "input_tok_s": 16966.48
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 17408,
+            "cuda_graph": false,
+            "input_tok_s": 21274.59
+          },
+          {
+            "new_seq": 1,
+            "new_token": 3072,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 14336,
+            "cuda_graph": false,
+            "input_tok_s": 558815.01
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 10240,
+            "cuda_graph": false,
+            "input_tok_s": 7440.23
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 16606.55
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 31576.6
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 462125.25
+          }
+        ],
+        "decode_batches": [
+          {
+            "running_req": 1,
+            "full_token": 14336,
+            "full_token_usage": 0.03,
+            "mamba_num": 1,
+            "mamba_usage": 0.09,
+            "accept_len": 6.62,
+            "accept_rate": 0.8,
+            "cuda_graph": true,
+            "gen_tok_s": 30.54,
+            "queue_req": 0
+          }
+        ],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30524.8,
+          "med": 30524.8,
+          "max": 30524.8
+        },
+        "shared_mib": {
+          "min": 30747.8,
+          "med": 30747.8,
+          "max": 30747.8
+        }
+      }
+    },
+    {
+      "block": 3,
+      "budget": 4096,
+      "t_start_utc": 1798190464.3474,
+      "t_end_utc": 1798190466.1124,
+      "gpu": {
+        "n_samples": 10,
+        "t_start_utc": 1798190464.3473,
+        "t_end_utc": 1798190466.456,
+        "mem_used_mib": {
+          "min": 30445.0,
+          "med": 30452.0,
+          "max": 30459.0
+        },
+        "mem_free_mib": {
+          "min": 1729.0,
+          "med": 1736.0,
+          "max": 1743.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 79.0,
+          "max": 97.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 32.5,
+          "max": 44.0
+        },
+        "sm_clock_mhz": {
+          "min": 2827.0,
+          "med": 2846.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 278.62,
+          "med": 331.32,
+          "max": 433.67
+        },
+        "temp_c": {
+          "min": 45.0,
+          "med": 53.4,
+          "max": 54.8
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 5120,
+            "cuda_graph": false,
+            "input_tok_s": 4373.45
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 21504,
+            "cuda_graph": false,
+            "input_tok_s": 22949.73
+          },
+          {
+            "new_seq": 2,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 17408,
+            "cuda_graph": false,
+            "input_tok_s": 29944.0
+          },
+          {
+            "new_seq": 1,
+            "new_token": 3072,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 14336,
+            "cuda_graph": false,
+            "input_tok_s": 570922.85
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 10240,
+            "cuda_graph": false,
+            "input_tok_s": 6790.45
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 17250.85
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 23288.55
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 459646.7
+          }
+        ],
+        "decode_batches": [
+          {
+            "running_req": 1,
+            "full_token": 14336,
+            "full_token_usage": 0.03,
+            "mamba_num": 1,
+            "mamba_usage": 0.09,
+            "accept_len": 6.16,
+            "accept_rate": 0.74,
+            "cuda_graph": true,
+            "gen_tok_s": 33.1,
+            "queue_req": 0
+          }
+        ],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30510.2,
+          "med": 30517.5,
+          "max": 30524.8
+        },
+        "shared_mib": {
+          "min": 30427.8,
+          "med": 30587.8,
+          "max": 30747.8
+        }
+      }
+    },
+    {
+      "block": 3,
+      "budget": 8192,
+      "t_start_utc": 1798190550.9583,
+      "t_end_utc": 1798190552.911,
+      "gpu": {
+        "n_samples": 11,
+        "t_start_utc": 1798190550.9582,
+        "t_end_utc": 1798190553.2897,
+        "mem_used_mib": {
+          "min": 30708.0,
+          "med": 30708.0,
+          "max": 30708.0
+        },
+        "mem_free_mib": {
+          "min": 1480.0,
+          "med": 1480.0,
+          "max": 1480.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 98.0,
+          "max": 99.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 36.0,
+          "max": 41.0
+        },
+        "sm_clock_mhz": {
+          "min": 2842.0,
+          "med": 2850.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 223.44,
+          "med": 343.72,
+          "max": 391.22
+        },
+        "temp_c": {
+          "min": 43.5,
+          "med": 52.5,
+          "max": 52.8
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 5000.37
+          },
+          {
+            "new_seq": 2,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 13312,
+            "cuda_graph": false,
+            "input_tok_s": 18617.75
+          },
+          {
+            "new_seq": 1,
+            "new_token": 7168,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 937168.03
+          },
+          {
+            "new_seq": 1,
+            "new_token": 6144,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 13374.8
+          }
+        ],
+        "decode_batches": [
+          {
+            "running_req": 2,
+            "full_token": 23936,
+            "full_token_usage": 0.05,
+            "mamba_num": 6,
+            "mamba_usage": 0.55,
+            "accept_len": 4.75,
+            "accept_rate": 0.54,
+            "cuda_graph": true,
+            "gen_tok_s": 24.01,
+            "queue_req": 1
+          }
+        ],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30773.6,
+          "med": 30773.6,
+          "max": 30773.6
+        },
+        "shared_mib": {
+          "min": 30747.8,
+          "med": 30747.8,
+          "max": 30747.8
+        }
+      }
+    },
+    {
+      "block": 3,
+      "budget": 2048,
+      "t_start_utc": 1798190641.0896,
+      "t_end_utc": 1798190642.5777,
+      "gpu": {
+        "n_samples": 9,
+        "t_start_utc": 1798190641.0895,
+        "t_end_utc": 1798190642.9527,
+        "mem_used_mib": {
+          "min": 30093.0,
+          "med": 30093.0,
+          "max": 30093.0
+        },
+        "mem_free_mib": {
+          "min": 2095.0,
+          "med": 2095.0,
+          "max": 2095.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 78.0,
+          "max": 90.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 40.0,
+          "max": 43.0
+        },
+        "sm_clock_mhz": {
+          "min": 2827.0,
+          "med": 2842.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 251.37,
+          "med": 377.67,
+          "max": 487.26
+        },
+        "temp_c": {
+          "min": 43.5,
+          "med": 50.6,
+          "max": 57.0
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 7168,
+            "cuda_graph": false,
+            "input_tok_s": 2751.64
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 25600,
+            "cuda_graph": false,
+            "input_tok_s": 21933.03
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 23552,
+            "cuda_graph": false,
+            "input_tok_s": 22571.28
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 21504,
+            "cuda_graph": false,
+            "input_tok_s": 22405.57
+          },
+          {
+            "new_seq": 2,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 19456,
+            "cuda_graph": false,
+            "input_tok_s": 21923.64
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 17408,
+            "cuda_graph": false,
+            "input_tok_s": 22969.23
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 15360,
+            "cuda_graph": false,
+            "input_tok_s": 22331.57
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 13312,
+            "cuda_graph": false,
+            "input_tok_s": 22271.19
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 11264,
+            "cuda_graph": false,
+            "input_tok_s": 22499.67
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 9216,
+            "cuda_graph": false,
+            "input_tok_s": 21615.25
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 7168,
+            "cuda_graph": false,
+            "input_tok_s": 24601.62
+          },
+          {
+            "new_seq": 1,
+            "new_token": 1024,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 230249.06
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 4096,
+            "cuda_graph": false,
+            "input_tok_s": 8790.31
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 22501.54
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 380191.22
+          }
+        ],
+        "decode_batches": [],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30157.8,
+          "med": 30157.8,
+          "max": 30157.8
+        },
+        "shared_mib": {
+          "min": 30235.8,
+          "med": 30235.8,
+          "max": 30235.8
+        }
+      }
+    },
+    {
+      "block": 4,
+      "budget": 8192,
+      "t_start_utc": 1798190722.2715,
+      "t_end_utc": 1798190724.2517,
+      "gpu": {
+        "n_samples": 11,
+        "t_start_utc": 1798190722.2715,
+        "t_end_utc": 1798190724.5986,
+        "mem_used_mib": {
+          "min": 30580.0,
+          "med": 30708.0,
+          "max": 30708.0
+        },
+        "mem_free_mib": {
+          "min": 1480.0,
+          "med": 1480.0,
+          "max": 1608.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 98.0,
+          "max": 99.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 38.0,
+          "max": 39.0
+        },
+        "sm_clock_mhz": {
+          "min": 2835.0,
+          "med": 2842.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 238.76,
+          "med": 349.94,
+          "max": 405.64
+        },
+        "temp_c": {
+          "min": 43.5,
+          "med": 52.0,
+          "max": 53.5
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 5323.21
+          },
+          {
+            "new_seq": 2,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 13312,
+            "cuda_graph": false,
+            "input_tok_s": 19378.46
+          },
+          {
+            "new_seq": 1,
+            "new_token": 7168,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 893636.78
+          },
+          {
+            "new_seq": 1,
+            "new_token": 6144,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 13942.18
+          }
+        ],
+        "decode_batches": [
+          {
+            "running_req": 2,
+            "full_token": 15552,
+            "full_token_usage": 0.03,
+            "mamba_num": 4,
+            "mamba_usage": 0.36,
+            "accept_len": 5.31,
+            "accept_rate": 0.62,
+            "cuda_graph": true,
+            "gen_tok_s": 27.8,
+            "queue_req": 0
+          }
+        ],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 3,
+        "n_shared": 3,
+        "dedicated_mib": {
+          "min": 30645.6,
+          "med": 30773.6,
+          "max": 30773.6
+        },
+        "shared_mib": {
+          "min": 30747.8,
+          "med": 30747.8,
+          "max": 30747.8
+        }
+      }
+    },
+    {
+      "block": 4,
+      "budget": 2048,
+      "t_start_utc": 1798190809.563,
+      "t_end_utc": 1798190811.0006,
+      "gpu": {
+        "n_samples": 9,
+        "t_start_utc": 1798190809.5629,
+        "t_end_utc": 1798190811.4095,
+        "mem_used_mib": {
+          "min": 30093.0,
+          "med": 30093.0,
+          "max": 30093.0
+        },
+        "mem_free_mib": {
+          "min": 2095.0,
+          "med": 2095.0,
+          "max": 2095.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 76.0,
+          "max": 91.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 38.0,
+          "max": 42.0
+        },
+        "sm_clock_mhz": {
+          "min": 2827.0,
+          "med": 2835.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 272.91,
+          "med": 367.12,
+          "max": 484.6
+        },
+        "temp_c": {
+          "min": 51.5,
+          "med": 54.1,
+          "max": 56.5
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 7168,
+            "cuda_graph": false,
+            "input_tok_s": 2796.6
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 25600,
+            "cuda_graph": false,
+            "input_tok_s": 23107.92
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 23552,
+            "cuda_graph": false,
+            "input_tok_s": 23066.79
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 21504,
+            "cuda_graph": false,
+            "input_tok_s": 23037.02
+          },
+          {
+            "new_seq": 2,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 19456,
+            "cuda_graph": false,
+            "input_tok_s": 24102.97
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 17408,
+            "cuda_graph": false,
+            "input_tok_s": 23676.47
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 15360,
+            "cuda_graph": false,
+            "input_tok_s": 23386.68
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 13312,
+            "cuda_graph": false,
+            "input_tok_s": 23090.65
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 11264,
+            "cuda_graph": false,
+            "input_tok_s": 22675.89
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 9216,
+            "cuda_graph": false,
+            "input_tok_s": 22292.16
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 7168,
+            "cuda_graph": false,
+            "input_tok_s": 25560.09
+          },
+          {
+            "new_seq": 1,
+            "new_token": 1024,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 242644.66
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 4096,
+            "cuda_graph": false,
+            "input_tok_s": 8545.15
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 23430.66
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 474403.52
+          }
+        ],
+        "decode_batches": [],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30157.8,
+          "med": 30157.8,
+          "max": 30157.8
+        },
+        "shared_mib": {
+          "min": 30235.8,
+          "med": 30235.8,
+          "max": 30235.8
+        }
+      }
+    },
+    {
+      "block": 4,
+      "budget": 4096,
+      "t_start_utc": 1798190894.8399,
+      "t_end_utc": 1798190896.7412,
+      "gpu": {
+        "n_samples": 11,
+        "t_start_utc": 1798190894.8398,
+        "t_end_utc": 1798190897.1578,
+        "mem_used_mib": {
+          "min": 30459.0,
+          "med": 30459.0,
+          "max": 30459.0
+        },
+        "mem_free_mib": {
+          "min": 1729.0,
+          "med": 1729.0,
+          "max": 1729.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 96.0,
+          "max": 98.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 33.0,
+          "max": 39.0
+        },
+        "sm_clock_mhz": {
+          "min": 2835.0,
+          "med": 2842.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 242.32,
+          "med": 339.54,
+          "max": 388.47
+        },
+        "temp_c": {
+          "min": 45.0,
+          "med": 51.9,
+          "max": 53.6
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 3965.91
+          },
+          {
+            "new_seq": 2,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 21504,
+            "cuda_graph": false,
+            "input_tok_s": 17255.98
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 17408,
+            "cuda_graph": false,
+            "input_tok_s": 20212.58
+          },
+          {
+            "new_seq": 1,
+            "new_token": 3072,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 14336,
+            "cuda_graph": false,
+            "input_tok_s": 692895.65
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 10240,
+            "cuda_graph": false,
+            "input_tok_s": 7532.91
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 16798.39
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 31876.68
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 471873.42
+          }
+        ],
+        "decode_batches": [
+          {
+            "running_req": 1,
+            "full_token": 14336,
+            "full_token_usage": 0.03,
+            "mamba_num": 1,
+            "mamba_usage": 0.09,
+            "accept_len": 6.5,
+            "accept_rate": 0.79,
+            "cuda_graph": true,
+            "gen_tok_s": 33.76,
+            "queue_req": 0
+          }
+        ],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30524.8,
+          "med": 30524.8,
+          "max": 30524.8
+        },
+        "shared_mib": {
+          "min": 30747.8,
+          "med": 30747.8,
+          "max": 30747.8
+        }
+      }
+    },
+    {
+      "block": 5,
+      "budget": 4096,
+      "t_start_utc": 1798190980.701,
+      "t_end_utc": 1798190982.5963,
+      "gpu": {
+        "n_samples": 11,
+        "t_start_utc": 1798190980.7009,
+        "t_end_utc": 1798190983.0914,
+        "mem_used_mib": {
+          "min": 30459.0,
+          "med": 30459.0,
+          "max": 30459.0
+        },
+        "mem_free_mib": {
+          "min": 1729.0,
+          "med": 1729.0,
+          "max": 1729.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 96.0,
+          "max": 98.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 32.0,
+          "max": 42.0
+        },
+        "sm_clock_mhz": {
+          "min": 2835.0,
+          "med": 2842.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 249.49,
+          "med": 339.47,
+          "max": 400.21
+        },
+        "temp_c": {
+          "min": 45.2,
+          "med": 52.1,
+          "max": 53.2
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 10240,
+            "cuda_graph": false,
+            "input_tok_s": 3771.76
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 21504,
+            "cuda_graph": false,
+            "input_tok_s": 16867.78
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 17408,
+            "cuda_graph": false,
+            "input_tok_s": 16968.27
+          },
+          {
+            "new_seq": 2,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 13312,
+            "cuda_graph": false,
+            "input_tok_s": 17213.81
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 9216,
+            "cuda_graph": false,
+            "input_tok_s": 21653.65
+          },
+          {
+            "new_seq": 1,
+            "new_token": 3072,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 678881.83
+          },
+          {
+            "new_seq": 1,
+            "new_token": 4096,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 9558.72
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 420602.89
+          }
+        ],
+        "decode_batches": [
+          {
+            "running_req": 1,
+            "full_token": 6144,
+            "full_token_usage": 0.01,
+            "mamba_num": 1,
+            "mamba_usage": 0.09,
+            "accept_len": 6.12,
+            "accept_rate": 0.73,
+            "cuda_graph": true,
+            "gen_tok_s": 31.54,
+            "queue_req": 0
+          }
+        ],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30524.8,
+          "med": 30524.8,
+          "max": 30524.8
+        },
+        "shared_mib": {
+          "min": 30747.8,
+          "med": 30747.8,
+          "max": 30747.8
+        }
+      }
+    },
+    {
+      "block": 5,
+      "budget": 8192,
+      "t_start_utc": 1798191068.4671,
+      "t_end_utc": 1798191070.4076,
+      "gpu": {
+        "n_samples": 11,
+        "t_start_utc": 1798191068.467,
+        "t_end_utc": 1798191070.7918,
+        "mem_used_mib": {
+          "min": 30580.0,
+          "med": 30580.0,
+          "max": 30708.0
+        },
+        "mem_free_mib": {
+          "min": 1480.0,
+          "med": 1608.0,
+          "max": 1608.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 98.0,
+          "max": 99.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 35.0,
+          "max": 38.0
+        },
+        "sm_clock_mhz": {
+          "min": 2842.0,
+          "med": 2850.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 230.19,
+          "med": 334.1,
+          "max": 389.68
+        },
+        "temp_c": {
+          "min": 43.4,
+          "med": 52.1,
+          "max": 53.3
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 6144,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 4328.51
+          },
+          {
+            "new_seq": 1,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 15360,
+            "cuda_graph": false,
+            "input_tok_s": 21290.17
+          },
+          {
+            "new_seq": 1,
+            "new_token": 6144,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 9216,
+            "cuda_graph": false,
+            "input_tok_s": 833717.24
+          },
+          {
+            "new_seq": 1,
+            "new_token": 8192,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 1024,
+            "cuda_graph": false,
+            "input_tok_s": 12783.36
+          },
+          {
+            "new_seq": 1,
+            "new_token": 1024,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 235347.49
+          }
+        ],
+        "decode_batches": [
+          {
+            "running_req": 1,
+            "full_token": 9408,
+            "full_token_usage": 0.02,
+            "mamba_num": 3,
+            "mamba_usage": 0.27,
+            "accept_len": 6.05,
+            "accept_rate": 0.72,
+            "cuda_graph": true,
+            "gen_tok_s": 29.36,
+            "queue_req": 0
+          }
+        ],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30645.6,
+          "med": 30709.6,
+          "max": 30773.6
+        },
+        "shared_mib": {
+          "min": 30747.8,
+          "med": 30747.8,
+          "max": 30747.8
+        }
+      }
+    },
+    {
+      "block": 5,
+      "budget": 2048,
+      "t_start_utc": 1798191153.6848,
+      "t_end_utc": 1798191155.2383,
+      "gpu": {
+        "n_samples": 9,
+        "t_start_utc": 1798191153.6847,
+        "t_end_utc": 1798191155.5408,
+        "mem_used_mib": {
+          "min": 30093.0,
+          "med": 30093.0,
+          "max": 30093.0
+        },
+        "mem_free_mib": {
+          "min": 2095.0,
+          "med": 2095.0,
+          "max": 2095.0
+        },
+        "util_gpu_pct": {
+          "min": 0.0,
+          "med": 83.0,
+          "max": 90.0
+        },
+        "util_mem_pct": {
+          "min": 0.0,
+          "med": 40.0,
+          "max": 43.0
+        },
+        "sm_clock_mhz": {
+          "min": 2827.0,
+          "med": 2835.0,
+          "max": 2865.0
+        },
+        "mem_clock_mhz": {
+          "min": 13801.0,
+          "med": 13801.0,
+          "max": 13801.0
+        },
+        "power_w": {
+          "min": 282.08,
+          "med": 373.49,
+          "max": 485.67
+        },
+        "temp_c": {
+          "min": 43.7,
+          "med": 55.7,
+          "max": 56.0
+        }
+      },
+      "scheduler": {
+        "prefill_batches": [
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 7168,
+            "cuda_graph": false,
+            "input_tok_s": 2778.48
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.01,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 25600,
+            "cuda_graph": false,
+            "input_tok_s": 19831.52
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.27,
+            "running_req": 0,
+            "queue_req": 2,
+            "pending_token": 23552,
+            "cuda_graph": false,
+            "input_tok_s": 22425.69
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 21504,
+            "cuda_graph": false,
+            "input_tok_s": 22861.83
+          },
+          {
+            "new_seq": 2,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.02,
+            "mamba_usage": 0.55,
+            "running_req": 0,
+            "queue_req": 1,
+            "pending_token": 19456,
+            "cuda_graph": false,
+            "input_tok_s": 23481.05
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 17408,
+            "cuda_graph": false,
+            "input_tok_s": 23085.74
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 15360,
+            "cuda_graph": false,
+            "input_tok_s": 24665.79
+          },
+          {
+            "new_seq": 1,
+            "new_token": 1024,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 1,
+            "pending_token": 14336,
+            "cuda_graph": false,
+            "input_tok_s": 222729.11
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 12288,
+            "cuda_graph": false,
+            "input_tok_s": 8565.62
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 10240,
+            "cuda_graph": false,
+            "input_tok_s": 23020.76
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.03,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 8192,
+            "cuda_graph": false,
+            "input_tok_s": 23208.26
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 6144,
+            "cuda_graph": false,
+            "input_tok_s": 23340.47
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.04,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 4096,
+            "cuda_graph": false,
+            "input_tok_s": 23169.73
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 2048,
+            "cuda_graph": false,
+            "input_tok_s": 23165.14
+          },
+          {
+            "new_seq": 1,
+            "new_token": 2048,
+            "cached_token": 0,
+            "full_token_usage": 0.05,
+            "mamba_usage": 0.55,
+            "running_req": 1,
+            "queue_req": 0,
+            "pending_token": 0,
+            "cuda_graph": false,
+            "input_tok_s": 475911.51
+          }
+        ],
+        "decode_batches": [
+          {
+            "running_req": 1,
+            "full_token": 9408,
+            "full_token_usage": 0.02,
+            "mamba_num": 3,
+            "mamba_usage": 0.27,
+            "accept_len": 5.34,
+            "accept_rate": 0.62,
+            "cuda_graph": true,
+            "gen_tok_s": 30.8,
+            "queue_req": 0
+          }
+        ],
+        "triton_warnings": [],
+        "other_warnings": []
+      },
+      "wddm": {
+        "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+        "n_dedicated": 2,
+        "n_shared": 2,
+        "dedicated_mib": {
+          "min": 30157.8,
+          "med": 30157.8,
+          "max": 30157.8
+        },
+        "shared_mib": {
+          "min": 30235.8,
+          "med": 30235.8,
+          "max": 30235.8
+        }
+      }
+    }
+  ],
+  "startup_info": [
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:07:53 PID499] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:07:53 PID499] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:07:58 PID499] max_total_num_tokens=524288, chunked_prefill_size=8192, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:07:58 PID499] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [
+        "[2026-12-25 17:08:05 PID499] Triton kernel 'chunk_gated_delta_rule_fwd_kernel_h_blockdim64' device-loaded after serving started (free device mem: 0.80 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:08:05 PID499] Triton kernel '_qwen4_varlen_conv_kernel' device-loaded after serving started (free device mem: 0.22 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:08:05 PID499] Triton kernel '_gather_qsa_compressed_keys_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:08:06 PID499] Triton kernel '_fused_sigmoid_mul_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:08:06 PID499] Triton kernel '_fused_norm_rope_kernel_stacked' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:08:07 PID499] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:08:07 PID499] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:08:07 PID499] Triton kernel '_qsa_graph_row_metadata_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:08:10 PID499] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:08:10 PID499] Triton kernel '_causal_conv1d_fwd_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM."
+      ],
+      "block": 0,
+      "budget": 8192,
+      "ready_s": 64.07,
+      "warmup_triton_late_warnings": 10
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:09:18 PID912] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:09:18 PID912] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:09:23 PID912] max_total_num_tokens=524288, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:09:23 PID912] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [],
+      "block": 0,
+      "budget": 2048,
+      "ready_s": 71.53,
+      "warmup_triton_late_warnings": 0
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:10:43 PID1308] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:10:43 PID1308] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:10:48 PID1308] max_total_num_tokens=524288, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:10:48 PID1308] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [
+        "[2026-12-25 17:10:57 PID1308] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.69 GiB). Pre-load it during engine init to avoid CUDA OOM."
+      ],
+      "block": 0,
+      "budget": 4096,
+      "ready_s": 73.04,
+      "warmup_triton_late_warnings": 1
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:12:06 PID1713] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:12:06 PID1713] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:12:12 PID1713] max_total_num_tokens=524288, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:12:12 PID1713] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [],
+      "block": 1,
+      "budget": 4096,
+      "ready_s": 74.72,
+      "warmup_triton_late_warnings": 0
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:13:32 PID2116] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:13:32 PID2116] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:13:38 PID2116] max_total_num_tokens=524288, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:13:38 PID2116] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [],
+      "block": 1,
+      "budget": 2048,
+      "ready_s": 74.71,
+      "warmup_triton_late_warnings": 0
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:15:02 PID2516] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:15:02 PID2516] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:15:07 PID2516] max_total_num_tokens=524288, chunked_prefill_size=8192, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:15:07 PID2516] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [
+        "[2026-12-25 17:15:16 PID2516] Triton kernel '_qwen4_varlen_conv_kernel' device-loaded after serving started (free device mem: 0.66 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:15:16 PID2516] Triton kernel '_gather_qsa_compressed_keys_kernel' device-loaded after serving started (free device mem: 0.56 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:15:16 PID2516] Triton kernel '_fused_sigmoid_mul_kernel' device-loaded after serving started (free device mem: 0.56 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:15:16 PID2516] Triton kernel '_fused_norm_rope_kernel_stacked' device-loaded after serving started (free device mem: 0.56 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:15:17 PID2516] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:15:18 PID2516] Triton kernel '_causal_conv1d_fwd_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:15:18 PID2516] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:15:18 PID2516] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:15:18 PID2516] Triton kernel '_qsa_graph_row_metadata_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM."
+      ],
+      "block": 1,
+      "budget": 8192,
+      "ready_s": 74.56,
+      "warmup_triton_late_warnings": 9
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:16:29 PID2931] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:16:29 PID2931] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:16:35 PID2931] max_total_num_tokens=524288, chunked_prefill_size=8192, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:16:35 PID2931] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [
+        "[2026-12-25 17:16:43 PID2931] Triton kernel 'chunk_gated_delta_rule_fwd_kernel_h_blockdim64' device-loaded after serving started (free device mem: 0.80 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:16:43 PID2931] Triton kernel '_qwen4_varlen_conv_kernel' device-loaded after serving started (free device mem: 0.22 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:16:43 PID2931] Triton kernel '_gather_qsa_compressed_keys_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:16:43 PID2931] Triton kernel '_fused_sigmoid_mul_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:16:44 PID2931] Triton kernel '_fused_norm_rope_kernel_stacked' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:16:45 PID2931] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:16:45 PID2931] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:16:45 PID2931] Triton kernel '_qsa_graph_row_metadata_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:16:48 PID2931] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:16:48 PID2931] Triton kernel '_causal_conv1d_fwd_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM."
+      ],
+      "block": 2,
+      "budget": 8192,
+      "ready_s": 73.46,
+      "warmup_triton_late_warnings": 10
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:17:56 PID3347] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:17:56 PID3347] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:18:01 PID3347] max_total_num_tokens=524288, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:18:01 PID3347] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [],
+      "block": 2,
+      "budget": 2048,
+      "ready_s": 73.03,
+      "warmup_triton_late_warnings": 0
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:19:18 PID3749] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:19:18 PID3749] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:19:23 PID3749] max_total_num_tokens=524288, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:19:23 PID3749] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [
+        "[2026-12-25 17:19:33 PID3749] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.69 GiB). Pre-load it during engine init to avoid CUDA OOM."
+      ],
+      "block": 2,
+      "budget": 4096,
+      "ready_s": 70.07,
+      "warmup_triton_late_warnings": 1
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:20:46 PID4158] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:20:46 PID4158] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:20:51 PID4158] max_total_num_tokens=524288, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:20:51 PID4158] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [],
+      "block": 3,
+      "budget": 4096,
+      "ready_s": 76.06,
+      "warmup_triton_late_warnings": 0
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:22:12 PID4561] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:22:12 PID4561] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:22:17 PID4561] max_total_num_tokens=524288, chunked_prefill_size=8192, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:22:17 PID4561] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [
+        "[2026-12-25 17:22:25 PID4561] Triton kernel 'chunk_gated_delta_rule_fwd_kernel_h_blockdim64' device-loaded after serving started (free device mem: 0.80 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:22:25 PID4561] Triton kernel '_qwen4_varlen_conv_kernel' device-loaded after serving started (free device mem: 0.22 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:22:25 PID4561] Triton kernel '_gather_qsa_compressed_keys_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:22:25 PID4561] Triton kernel '_fused_sigmoid_mul_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:22:25 PID4561] Triton kernel '_fused_norm_rope_kernel_stacked' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:22:26 PID4561] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:22:26 PID4561] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:22:26 PID4561] Triton kernel '_qsa_graph_row_metadata_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:22:30 PID4561] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:22:30 PID4561] Triton kernel '_causal_conv1d_fwd_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM."
+      ],
+      "block": 3,
+      "budget": 8192,
+      "ready_s": 73.04,
+      "warmup_triton_late_warnings": 10
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:23:42 PID5016] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:23:42 PID5016] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:23:48 PID5016] max_total_num_tokens=524288, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:23:48 PID5016] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [],
+      "block": 3,
+      "budget": 2048,
+      "ready_s": 77.55,
+      "warmup_triton_late_warnings": 0
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:25:03 PID5415] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:25:03 PID5415] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:25:08 PID5415] max_total_num_tokens=524288, chunked_prefill_size=8192, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:25:08 PID5415] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [
+        "[2026-12-25 17:25:16 PID5415] Triton kernel 'chunk_gated_delta_rule_fwd_kernel_h_blockdim64' device-loaded after serving started (free device mem: 0.80 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:25:16 PID5415] Triton kernel '_qwen4_varlen_conv_kernel' device-loaded after serving started (free device mem: 0.22 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:25:16 PID5415] Triton kernel '_gather_qsa_compressed_keys_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:25:17 PID5415] Triton kernel '_fused_sigmoid_mul_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:25:17 PID5415] Triton kernel '_fused_norm_rope_kernel_stacked' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:25:18 PID5415] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:25:18 PID5415] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:25:18 PID5415] Triton kernel '_qsa_graph_row_metadata_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:25:20 PID5415] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:25:20 PID5415] Triton kernel '_causal_conv1d_fwd_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM."
+      ],
+      "block": 4,
+      "budget": 8192,
+      "ready_s": 67.03,
+      "warmup_triton_late_warnings": 10
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:26:31 PID5826] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:26:31 PID5826] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:26:37 PID5826] max_total_num_tokens=524288, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:26:37 PID5826] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [],
+      "block": 4,
+      "budget": 2048,
+      "ready_s": 74.64,
+      "warmup_triton_late_warnings": 0
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:27:57 PID6226] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:27:57 PID6226] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:28:03 PID6226] max_total_num_tokens=524288, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:28:03 PID6226] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [],
+      "block": 4,
+      "budget": 4096,
+      "ready_s": 73.3,
+      "warmup_triton_late_warnings": 0
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:29:23 PID6633] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:29:23 PID6633] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:29:28 PID6633] max_total_num_tokens=524288, chunked_prefill_size=4096, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:29:28 PID6633] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [
+        "[2026-12-25 17:29:37 PID6633] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.69 GiB). Pre-load it during engine init to avoid CUDA OOM."
+      ],
+      "block": 5,
+      "budget": 4096,
+      "ready_s": 73.04,
+      "warmup_triton_late_warnings": 1
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:30:50 PID7040] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:30:50 PID7040] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:30:55 PID7040] max_total_num_tokens=524288, chunked_prefill_size=8192, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:30:55 PID7040] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [
+        "[2026-12-25 17:31:02 PID7040] Triton kernel 'chunk_gated_delta_rule_fwd_kernel_h_blockdim64' device-loaded after serving started (free device mem: 0.80 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:31:03 PID7040] Triton kernel '_qwen4_varlen_conv_kernel' device-loaded after serving started (free device mem: 0.22 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:31:03 PID7040] Triton kernel '_gather_qsa_compressed_keys_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:31:03 PID7040] Triton kernel '_fused_sigmoid_mul_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:31:03 PID7040] Triton kernel '_fused_norm_rope_kernel_stacked' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:31:04 PID7040] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:31:04 PID7040] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:31:04 PID7040] Triton kernel '_qsa_graph_row_metadata_kernel' device-loaded after serving started (free device mem: 0.09 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:31:06 PID7040] Triton kernel '_small_copy_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM.",
+        "[2026-12-25 17:31:06 PID7040] Triton kernel '_causal_conv1d_fwd_kernel' device-loaded after serving started (free device mem: 0.00 GiB). Pre-load it during engine init to avoid CUDA OOM."
+      ],
+      "block": 5,
+      "budget": 8192,
+      "ready_s": 73.38,
+      "warmup_triton_late_warnings": 10
+    },
+    {
+      "kv_alloc_lines": [
+        "[2026-12-25 17:32:15 PID7455] KV Cache is allocated. dtype: torch.float4_e2m1fn_x2, #tokens: 524288, K size: 1.41 GB, V size: 1.41 GB",
+        "[2026-12-25 17:32:15 PID7455] KV Cache is allocated. dtype: torch.bfloat16, #tokens: 6592, K size: 0.02 GB, V size: 0.02 GB"
+      ],
+      "capacity_lines": [
+        "[2026-12-25 17:32:21 PID7455] max_total_num_tokens=524288, chunked_prefill_size=2048, max_prefill_tokens=16384, max_running_requests=2, context_len=524288, available_gpu_mem=2.37 GB"
+      ],
+      "dflash_prewarm_lines": [
+        "[2026-12-25 17:32:21 PID7455] DFLASH sampling pre-warm: borrowing=False bs=2 peak=34840576 B headroom=50733056 B"
+      ],
+      "triton_startup_warnings": [],
+      "block": 5,
+      "budget": 2048,
+      "ready_s": 73.08,
+      "warmup_triton_late_warnings": 0
+    }
+  ],
+  "wddm_summary": {
+    "primary_instance": "luid_0x00000000_0x0000f99a_phys_0",
+    "total_csv_rows": 9768,
+    "adapter_peak_dedicated_mib": {
+      "luid_0x00000000_0x0000f99a_phys_0": 31293.7,
+      "luid_0x00000000_0x00012db9_phys_0": 0.0,
+      "luid_0x00000000_0x00012de4_phys_0": 0.0,
+      "luid_0x00000000_0x00013136_phys_0": 0.0
+    }
+  }
+}
