@@ -25,6 +25,17 @@ from .hybrid_replay import (
     validate_p0_trace_json,
 )
 from .intervals import summarize, summarize_by_scope
+from .research import (
+    HypothesisSpec,
+    ObservationAnchor,
+    ProbeCandidate,
+    build_research_report,
+    evaluate_hypotheses,
+    export_research_markdown,
+    export_research_svg,
+    model_diff,
+    plan_discriminating_probes,
+)
 from .roofline import RooflineGap, roofline_gap
 from .topology_export import export_dot, export_mermaid, export_profile_svg
 from .trace_export import export_perfetto_trace, write_perfetto_trace
@@ -33,20 +44,29 @@ __all__ = [
     "ClockValidationError",
     "ConstraintSpec",
     "EvaluationRecord",
+    "HypothesisSpec",
     "ObjectiveSpec",
+    "ObservationAnchor",
     "ObservedSlice",
+    "ProbeCandidate",
     "RooflineGap",
     "TraceWindow",
+    "build_research_report",
     "evaluate_constraints",
+    "evaluate_hypotheses",
     "export_dot",
     "export_dse_markdown",
     "export_dse_svg",
     "export_mermaid",
     "export_perfetto_trace",
     "export_profile_svg",
+    "export_research_markdown",
+    "export_research_svg",
     "hybrid_replay_registry",
     "locate_earliest_divergence",
+    "model_diff",
     "pareto_frontier",
+    "plan_discriminating_probes",
     "roofline_gap",
     "run_hybrid_replay",
     "scan_2d_phase_diagram",
