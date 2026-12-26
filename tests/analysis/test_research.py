@@ -510,3 +510,128 @@ def test_build_research_report_checklist_and_l1_exports():
     # Unknown mode raises ValueError.
     with pytest.raises(ValueError):
         export_research_svg(waived, mode="invalid")  # type: ignore[arg-type]
+
+
+def test_build_research_report_study_digest_ignores_wall_clock():
+    objs = [
+        ObjectiveSpec("ttft_ms", "lower", "ms", "client_e2e", tie_fraction=0.03),
+        ObjectiveSpec("goodput_rps", "higher", "rps", "client_e2e", tie_fraction=0.03),
+    ]
+    base_doc = _base_doc()
+    alt_doc = copy.deepcopy(base_doc)
+    alt_doc["components"]["decode/core"]["params"]["depth"] = 2
+
+    def _make_records(wall_a: float, wall_b: float) -> dict[str, list[EvaluationRecord]]:
+        return {
+            "s0": [
+                EvaluationRecord(
+                    candidate_id="base",
+                    scenario_id="s0",
+                    params={"variant": "base"},
+                    objectives={"ttft_ms": 100.0, "goodput_rps": 10.0},
+                    constraints={"vram_ok": True},
+                    status="feasible",
+                    eval_wall_s=wall_a,
+                ),
+                EvaluationRecord(
+                    candidate_id="opt",
+                    scenario_id="s0",
+                    params={"variant": "opt"},
+                    objectives={"ttft_ms": 80.0, "goodput_rps": 12.0},
+                    constraints={"vram_ok": True},
+                    status="feasible",
+                    eval_wall_s=wall_b,
+                ),
+            ]
+        }
+
+    r1 = build_research_report(
+        study_kind="optimization_comparison",
+        baseline_id="base",
+        objectives=objs,
+        records_by_scenario=_make_records(0.12, 0.34),
+        model_diffs={"opt": model_diff(base_doc, alt_doc)},
+        cost_accounting={
+            "exact_runs": 2,
+            "cache_hits": 0,
+            "eval_wall_s": 0.46,
+            "exact_wall_s": 0.40,
+            "coarse_wall_s": 0.06,
+            "total_wall_s": 0.51,
+            "simpy_wall_s": 0.11,
+        },
+    )
+    r2 = build_research_report(
+        study_kind="optimization_comparison",
+        baseline_id="base",
+        objectives=objs,
+        records_by_scenario=_make_records(9.87, 6.54),
+        model_diffs={"opt": model_diff(base_doc, alt_doc)},
+        cost_accounting={
+            "exact_runs": 2,
+            "cache_hits": 0,
+            "eval_wall_s": 16.41,
+            "exact_wall_s": 12.00,
+            "coarse_wall_s": 4.41,
+            "total_wall_s": 21.05,
+            "simpy_wall_s": 3.22,
+        },
+    )
+
+    assert r1["study_digest"] == r2["study_digest"]
+    # Returned cost_accounting and record timings remain intact.
+    assert r1["cost_accounting"]["total_wall_s"] == 0.51
+    assert r2["cost_accounting"]["total_wall_s"] == 21.05
+    assert r1["pareto_by_scenario"]["s0"]["front"][0]["eval_wall_s"] == 0.34
+    assert r2["pareto_by_scenario"]["s0"]["front"][0]["eval_wall_s"] == 6.54
+    _strict_json(r1)
+    _strict_json(r2)
+
+    # Changing objective, variant, model_diff, or checklist status changes study_digest.
+    r_diff_obj = build_research_report(
+        study_kind="optimization_comparison",
+        baseline_id="base",
+        objectives=[
+            ObjectiveSpec("ttft_ms", "lower", "ms", "client_e2e", tie_fraction=0.05),
+            objs[1],
+        ],
+        records_by_scenario=_make_records(0.12, 0.34),
+        model_diffs={"opt": model_diff(base_doc, alt_doc)},
+        cost_accounting=r1["cost_accounting"],
+    )
+    assert r_diff_obj["study_digest"] != r1["study_digest"]
+
+    r_diff_var = build_research_report(
+        study_kind="optimization_comparison",
+        baseline_id="base",
+        objectives=objs,
+        variants=[{"candidate_id": "base"}, {"candidate_id": "opt"}],
+        records_by_scenario=_make_records(0.12, 0.34),
+        model_diffs={"opt": model_diff(base_doc, alt_doc)},
+        cost_accounting=r1["cost_accounting"],
+    )
+    assert r_diff_var["study_digest"] != r1["study_digest"]
+
+    changed_input_doc = copy.deepcopy(alt_doc)
+    changed_input_doc["inputs"].append({"at_ns": 99, "to": "src.in", "payload": 9})
+    r_diff_md = build_research_report(
+        study_kind="optimization_comparison",
+        baseline_id="base",
+        objectives=objs,
+        records_by_scenario=_make_records(0.12, 0.34),
+        model_diffs={"opt": model_diff(base_doc, changed_input_doc)},
+        cost_accounting=r1["cost_accounting"],
+    )
+    assert r_diff_md["study_digest"] != r1["study_digest"]
+    assert r_diff_md["review_checklist"]["workload_parity"]["status"] == "failed"
+
+    r_diff_chk = build_research_report(
+        study_kind="optimization_comparison",
+        baseline_id="base",
+        objectives=objs,
+        records_by_scenario=_make_records(0.12, 0.34),
+        model_diffs={"opt": model_diff(base_doc, alt_doc)},
+        simpy_parity={"status": "passed", "checked": 2},
+        cost_accounting=r1["cost_accounting"],
+    )
+    assert r_diff_chk["study_digest"] != r1["study_digest"]

@@ -101,6 +101,29 @@ _EPS_DENOM = 1e-12
 _VALID_STUDY_KINDS = ("migration", "optimization_comparison", "hybrid_diagnosis")
 _VALID_RESEARCH_EXPORT_MODES = ("pareto", "boundary1d", "phase2d", "tradeoff")
 _SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2, "info": 3}
+_WALL_CLOCK_KEYS = frozenset(
+    {
+        "eval_wall_s",
+        "exact_wall_s",
+        "coarse_wall_s",
+        "total_wall_s",
+        "simpy_wall_s",
+    }
+)
+
+
+def _strip_wall_clock(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {
+            k: _strip_wall_clock(v)
+            for k, v in value.items()
+            if k not in _WALL_CLOCK_KEYS
+        }
+    if isinstance(value, list):
+        return [_strip_wall_clock(item) for item in value]
+    if isinstance(value, tuple):
+        return [_strip_wall_clock(item) for item in value]
+    return value
 
 
 def _clean_zero(value: float) -> float:
@@ -1530,7 +1553,9 @@ def build_research_report(
         optional migration coverage audits, competing hypothesis/VoI probe diagnostics,
         and a six-gate checklist. Computes a deterministic SHA-256 ``study_digest``
         over the canonical JSON serialization of the report payload (excluding
-        ``study_digest`` itself).
+        ``study_digest`` itself and non-deterministic wall-clock timing keys
+        ``eval_wall_s``, ``exact_wall_s``, ``coarse_wall_s``, ``total_wall_s``,
+        and ``simpy_wall_s`` inside ``cost_accounting`` and evaluation entries).
 
     Reference(s):
         docs/zh/ARCHITECTURE_V03B.md (Section 3.3) and docs/zh/ARCHITECTURE_V03A.md.
@@ -1623,7 +1648,11 @@ def build_research_report(
         "checklist_passed": checklist_passed,
         "metadata": meta_out,
     }
-    digest = _sha256_text(_canonical_json_text(report_body))
+    digest_body = dict(report_body)
+    digest_body["cost_accounting"] = _strip_wall_clock(cost_out)
+    digest_body["pareto_by_scenario"] = _strip_wall_clock(pareto_out)
+    digest_body["shortlist"] = _strip_wall_clock(sl_out)
+    digest = _sha256_text(_canonical_json_text(digest_body))
     report_body["study_digest"] = digest
     return report_body
 
