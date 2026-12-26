@@ -326,7 +326,7 @@ def run_research_study(
 | **离线受控基准** | `experiments/validation/research_v03b_benchmarks.py` | 消费已归档数据集（Qwen4 / Grouped GEMM / Colocation / Strata）：(1) 对比 `plan_discriminating_probes` 与随机/固定探针顺序，量化消除假设分歧所需探针数缩减与决策 Regret；(2) 验证 `Qwen4-35B-A3B ↔ 异构目标 LLM`（`Qwen4` 使用实机 `config.json` 几何，跨架构目标如公开规格 Dense/MoE 或 Nemotron-120B-A12B 规格显式标注 `config_source="public_spec_fixture"`，不冒充实机导出权重）及 `Exact-V ↔ FP4-PV` 负迁移检测准确度；(3) 验证 `model_diff` 缺陷检出率 |
 | **RTX 5090 D 活体前瞻验证** | `experiments/qwen/v03b_multi_opt_study.py` + 协议与结果报告 | 利用 `campus-target` 现有权重（`Qwen4-35B-A3B-NVFP4-Abliterated` + `Qwen4-35B-A3B-Dflash2`，零额外下载），在未见混合负载（含长生成与混合预填充）上对比 **4–6 套结构各异的优化配置**（自回归基线 vs DFlash2 投机解码 vs 分块/准入调优 vs 显存裕度保护，各自偏向 TTFT / TPOT / Goodput / 显存安全）。**严格事前冻结**模型、结构 Diff、竞争假设、Top-1 区分探针与短名单预测，再在真机执行**最小区分探针 → 全量随机区组揭晓**：(1) 主/次目标 `K=2` 短名单 Regret **≤ 5%**；(2) Top-1 探针在真机上成功分离存活/证伪假设（实测差值超过测量噪声）并改善探针后预测误差；(3) `review_checklist` 零未解释高危告警、`Heap == SimPy` 全过、跨区组 rel MAD **≤ 10%** |
 
-> **实机跨模型边界诚实声明**：当前 `campus-target` 本地仅存有 `Qwen4-35B-A3B-NVFP4-Abliterated` 与其配套草稿模型 `Qwen4-35B-A3B-Dflash2`，故本次 RTX 5090 D 活体前瞻验证聚焦**场景二（同底座多结构优化方案对比 + 竞争假设最小探针闭环）**；`LLM A → LLM B` 跨模型迁移以离线双模型归档基准（含 `Qwen4 ↔ Nemotron`）与端到端示例验收，后续服务器引入第二套独立底座权重后，可直接复跑同一 CLI/API 完成真机跨模型迁移揭晓，绝不把离线/单底座结果宣称为真机跨模型实测。
+> **实机跨模型边界诚实声明**：本次 RTX 5090 D 活体前瞻验证聚焦**场景二（WSL2 SGLang 下 `Qwen4-35B-A3B-NVFP4-Abliterated` + `Qwen4-35B-A3B-Dflash2` 的同底座多结构优化方案对比 + 竞争假设最小探针闭环）**；`LLM A → LLM B` 跨模型迁移已通过离线双模型归档基准与端到端示例验收。`campus-target` Windows 侧亦已存放 Strata `Nemotron-3.5-Super-120B-A12B-NVFP4`、`Qwen3.8-27B-NVFP4-MTP` 与 `DeepSeek-R1-Distill-Qwen-32B-Q4_K_M` 权重，下一阶段可直接复用开展真机跨模型迁移揭晓，绝不把离线或单底座结果宣称为真机跨模型实测。
 
 ---
 
@@ -368,7 +368,7 @@ def run_research_study(
 | **Gate 3c · 跨区组稳定性（rel MAD）** | `<= 10.0%` | 全 6 变体 **`0.669%–4.493%`** | **PASS** |
 
 - **全量排序与基线对照**：`H_high_accept` 冻结预测在全量揭晓上达成 `makespan` **`MAPE = 7.599%`** 与 **`13/13 (100%)`** 可判别两两排序准确率；冻结 `K=2` 短名单在 makespan / TPOT / goodput 上均为 `0.000%` Regret，显著优于 `always_baseline`（makespan Regret `93.76%`、TPOT `438.46%`）、`always_run_qwen4_default`（`38.63%`）及精确 `random_K2` 期望（makespan `16.98%`、TPOT `45.70%`）。
-- **诚实边界与遗留打磨项**：
-  1. **Gate 2 诚实失败价值**：未做任何事后调参或放宽容忍度；实测接受长度逼近 `block_size=8` 上限（`7.53` vs 冻结上限 `5.44`），验证了 `evaluate_hypotheses` 在全部先验落空时诚实触发 `all_falsified=True` 而不伪造“最不差幸存假设”的设计不变量。
-  2. **草稿模型显存实测缺口**：实测 `dflash - ar` 加载后常驻显存差为 `~2,140 MiB`（vs 冻结权重下界 `753.71 MiB`，差 `+1,385 MiB` 来自 Draft KV ring 与 CUDA workspace），且本次 Windows WDDM 计数器轮询未落盘 CSV。
-  3. **`study_digest` 跨运行确定性**：因 `build_research_report` 当前把 `cost_accounting`（含墙钟 `eval_wall_s`）纳入 `study_digest`，同一研究重复运行时 `study_digest` 会随墙钟微变；因 `v03b_multi_opt_frozen.json` 已锁定 `infrarig/analysis/research.py` 哈希，此项留待后续 `v0.4` 修订时从摘要输入中剔除墙钟字段。
+- **诚实边界与收口改进（事后补齐，不改动历史冻结件）**：
+  1. **Gate 2 诚实失败与无先验参数化分布敏感性补齐**：未对 `v03b_multi_opt_frozen.json` 做任何事后调参；实测接受长度逼近 `block_size=8` 上限（`7.53` vs 冻结上限 `5.44`），暴露了窄先验区间风险。为此新增通用纯标准库模块 [infrarig/analysis/uncertainty.py](../../infrarig/analysis/uncertainty.py) 与层 2 `run_uncertainty_sensitivity()`（[examples/uncertainty_sensitivity_v03b.py](../../examples/uncertainty_sensitivity_v03b.py)），支持截断几何 / Beta-二项（集中与双峰贴上限）可调分布及无先验全物理域扫描（覆盖投机解码接受长度 `[1.0, K+1]`、稀疏注意力索引保留率与 `tile_union_factor`、MoE 路由倾斜、缓存命中率等），自动输出指标包络、反转临界区间、分布形状敏感度及衔接 `plan_discriminating_probes` 的 `regime_hypotheses`。
+  2. **草稿模型显存完整建模（已修复）**：真机实测 `dflash - ar` 加载后常驻显存差约 `2,140 MiB`（较纯权重下界 `753.71 MiB` 多约 `+1,385 MiB` 来自 Draft KV ring 与 CUDA workspace）。已在 [infrarig/library/arch.py](../../infrarig/library/arch.py) 新增第一性原理 `DraftMemorySpec` 与 `estimate_draft_memory_bytes()`（并接入 `estimate_memory_budget` 与 `ModelProfile`），对仅传权重漏算 KV/工作区的配置发出显式低估告警；本次 Windows WDDM 计数器轮询未落盘 CSV 仍如实保留。
+  3. **`study_digest` 跨运行确定性（已修复）**：已在 [infrarig/analysis/research.py](../../infrarig/analysis/research.py) 从 `study_digest` 哈希输入中剥离墙钟计时字段（`eval_wall_s` / `exact_wall_s` / `total_wall_s` 等），实现同输入 100% 比特一致摘要，同时通过 [test_v03b_multi_opt.py](../../tests/integration/test_v03b_multi_opt.py) 保持历史 `v03b_multi_opt_frozen.json` 字节不可变。

@@ -177,6 +177,7 @@ tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
 |---|---|---|
 | [llm_migration_study_v03b.py](examples/llm_migration_study_v03b.py) | 跨模型迁移预估（显存裕度跃迁、四级算子标定覆盖、负迁移风险与最小微基准补测计划） | `python -m examples.llm_migration_study_v03b` |
 | [multi_opt_comparison_v03b.py](examples/multi_opt_comparison_v03b.py) | 多结构优化方案对比（结构 Diff 体检、竞争假设区分探针规划、多指标权衡与审阅报告导出） | `python -m examples.multi_opt_comparison_v03b` |
+| [uncertainty_sensitivity_v03b.py](examples/uncertainty_sensitivity_v03b.py) | 高不确定性模块参数化分布与无先验全谱系敏感性报告（投机接受长度分布、稀疏注意力索引与分布形状检验） | `python -m examples.uncertainty_sensitivity_v03b` |
 | [constrained_dse_v03a.py](examples/constrained_dse_v03a.py) | 二维约束设计空间探索（粗筛剪枝、Pareto 前沿、Minimax-Regret 短名单、1D 反转扫描、瓶颈转移与 SVG 导出） | `python -m examples.constrained_dse_v03a` |
 | [colocation_and_cluster_v05.py](examples/colocation_and_cluster_v05.py) | 非线性混部争用、`qos_controller@1` 闭环压制、`fault_profile@1` 故障注入与 `hier_collective@1` 分层集合通信 | `python -m examples.colocation_and_cluster_v05` |
 | [hybrid_moe_serving.py](examples/hybrid_moe_serving.py) | 混合 GDN+GQA+MoE 跨 GPU/NPU/TPU 算子归因、图捕获与投机解码对比 | `python -m examples.hybrid_moe_serving` |
