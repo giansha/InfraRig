@@ -8,10 +8,10 @@
 
 <img src="docs/assets/logo.svg" alt="InfraRig" width="360">
 
-<h3>Discrete-Event Simulation, Bottleneck Attribution, and Tuning Workbench for LLM Inference Infrastructure</h3>
+<h3>Discrete-Event Simulation, Bottleneck Attribution, and Design Space Exploration for LLM Inference Infrastructure</h3>
 
 <p>
-  First-Principles Operator Modeling · Heterogeneous Hardware (GPU / NPU / TPU) · Microbenchmark Calibration with Roofline Fallback · Zero-Code Replay
+  First-Principles Operator Modeling · Heterogeneous Hardware (GPU / NPU / TPU) · Native Constrained DSE &amp; Hybrid Trace Replay · Zero-Code Replay
 </p>
 
 <p>
@@ -38,11 +38,9 @@
 ---
 
 > [!NOTE]
-> **Project Status: This project is still under active development.** The model library, API contracts, and documentation are evolving rapidly and may include breaking changes.
+> **Project Status: Active Development.** The model library, API contracts, and documentation are evolving rapidly and may include breaking changes.
 
-**InfraRig** is a general-purpose discrete-event simulation (DES) and performance tuning workbench built for inference infrastructure engineers and AI agents. Before committing expensive multi-GPU or multi-node clusters to exhaustive benchmarking, compose hardware specs, model architectures, schedulers, and interconnect topologies in standard Python to analyze resource contention, cache lifecycles, traffic bursts, link degradation, and multi-granularity bottlenecks.
-
-**Current status · 0.2.0.dev6 (Phase 4 `v0.3A` D0–D3 closed, unlocking `v0.3B`):** Completed all three Phase 3 prospective blind-test gates ([scorecard](docs/en/SUFFICIENCY.md#phase3-gates)), `v0.2B` hybrid trace replay & earliest divergence, `v0.5a` single-node colocation/fault blocks, and agent-free two-layer native constrained DSE ([ARCHITECTURE_V03A.md](docs/en/ARCHITECTURE_V03A.md), passing `5/5` RTX 5090 D 12-candidate 3D prospective blind gates with **`0.000%`** `K=2` regret, **`83.33%`** reduction, **`2.563%`** MAPE, and **`97.96%`** pairwise accuracy). Next milestone is **`v0.3B` (Agent Autonomous Research)**.
+**InfraRig** is a general-purpose discrete-event simulation (DES) and performance tuning workbench built for inference infrastructure engineers and AI agents. Compose hardware specs, model architectures, schedulers, and interconnect topologies in standard Python to analyze resource contention, cache lifecycles, traffic bursts, colocation suppression, and link degradation—screen constrained design spaces before committing live hardware, and isolate earliest divergences once real traces arrive.
 
 <a id="why-infrarig"></a>
 ## 🎯 Why InfraRig?
@@ -51,12 +49,13 @@ Conventional inference evaluation relies either on costly brute-force runs on li
 
 | Capability | Black-Box Curve Fitting / Fixed Latency Estimates | InfraRig |
 |---|---|---|
-| **Shared Resource Contention** | Treats concurrent transfers as exclusive bandwidth or adds fixed overlap | Dynamically recomputes rates over unique physical resource identities using exact rational flow solvers |
-| **Execution Boundaries & Causality** | Collapses host prep, queuing, DMA, and consumption into one duration | Explicitly separates `Intent → Submission → Span → Visibility` and lease lifecycles |
-| **Pre-Measurement Prediction** | Requires end-to-end serving sweeps before fitting curves | Derives per-operator pipelines directly from `DeviceSpec` + HF `ModelArch` + `QuantPolicy` |
+| **Shared Resource Contention** | Treats concurrent transfers as exclusive bandwidth or adds fixed overlap | Dynamically recomputes rates over unique physical resource identities using exact rational flow solvers (linear sharing, non-contending ceilings, and nonlinear concurrency curves) |
+| **Execution Boundaries & Causality** | Collapses host prep, queuing, DMA, and consumption into one duration | Explicitly separates `Intent → Submission → Span → Visibility` and capacity lease lifecycles |
+| **Pre-Measurement Prediction** | Requires end-to-end serving sweeps before fitting curves | Derives per-operator pipelines directly from `DeviceSpec` + HuggingFace `ModelArch` + `QuantPolicy` |
 | **Microbenchmarks & Theoretical Bounds** | Single black-box replay with no per-operator tuning baseline | Loads per-layer CSV microbenchmarks (`CalibrationStore`) with automatic Roofline fallback; one-line `EfficiencySpec.roofline()` upper-bound sweeps |
 | **Topology Freedom** | Hardcodes specific serving engine or cluster templates inside the engine | **Library owns building blocks; user workspaces own topology** — mix granularities with `@subsystem`, `refine`, and `expand` |
-| **Auditability & Replay** | Simulation logic tightly coupled to ad-hoc Python scripts | Standard-block workspaces compile into zero-code Schema v1 JSON for bit-equivalent replay across `Heap` and `SimPy` backends |
+| **Exploration & Trace Alignment** | Manual trial-and-error and end-to-end comparisons hide reversal points and root causes | Built-in native constrained DSE (Pareto fronts, minimax-regret shortlists, continuous reversal-boundary bisection, bottleneck shifts) and hybrid trace replay |
+| **Auditability & Replay** | Simulation logic tightly coupled to ad-hoc Python scripts | Standard-block workspaces compile into zero-code JSON for bit-equivalent replay across `Heap` and `SimPy` backends |
 
 <a id="quickstart"></a>
 ## ⚡️ Quickstart
@@ -141,7 +140,7 @@ The standard catalog is organized across inference system scales with vendor-neu
 <a id="calibration"></a>
 ## 🔬 First-Principles Modeling, Calibration & Roofline Analysis
 
-For unfamiliar hardware or model architectures, InfraRig follows a three-step workflow: **Zero-Measurement Prior Derivation → Incremental Microbenchmark Calibration → Theoretical Roofline Comparison**:
+For unfamiliar hardware or model architectures, InfraRig supports a three-step workflow: **Zero-Measurement Prior Derivation → Incremental Microbenchmark Calibration → Theoretical Roofline Comparison**:
 
 1. **Zero-Measurement Prior Derivation**: Parse HuggingFace config and hardware specs directly into operator parameters with automatic mixed-precision splitting (such as `shared_ffn`):
    ```python
@@ -173,8 +172,8 @@ Copy any example outside the repository into your own directory and freely custo
 
 | Example Workspace | Scenario Covered | Command |
 |---|---|---|
-| [constrained_dse_v03a.py](examples/constrained_dse_v03a.py) | `v0.3A` native 2D constrained DSE (coarse pruning, Pareto, minimax-regret shortlist, 1D reversal scan, bottleneck shifts & SVG) | `python -m examples.constrained_dse_v03a` |
-| [colocation_and_cluster_v05.py](examples/colocation_and_cluster_v05.py) | `v0.5a` nonlinear colocation contention, `qos_controller@1` closed-loop suppression, `fault_profile@1` & `hier_collective@1` | `python -m examples.colocation_and_cluster_v05` |
+| [constrained_dse_v03a.py](examples/constrained_dse_v03a.py) | 2D constrained design space exploration (coarse pruning, Pareto fronts, minimax-regret shortlist, 1D reversal scan, bottleneck shifts & SVG export) | `python -m examples.constrained_dse_v03a` |
+| [colocation_and_cluster_v05.py](examples/colocation_and_cluster_v05.py) | Nonlinear colocation contention, `qos_controller@1` closed-loop suppression, `fault_profile@1` fault injection & `hier_collective@1` collectives | `python -m examples.colocation_and_cluster_v05` |
 | [hybrid_moe_serving.py](examples/hybrid_moe_serving.py) | Hybrid GDN+GQA+MoE across GPU/NPU/TPU: operator attribution, CUDA/device graph capture & speculative decoding | `python -m examples.hybrid_moe_serving` |
 | [closed_loop_serving.py](examples/closed_loop_serving.py) | Closed-loop multi-turn agents mixed with open bursts, `prefix_cache` & speculative acceptance length | `python -m examples.closed_loop_serving` |
 | [continuous_batching.py](examples/continuous_batching.py) | Chunked vs non-chunked prefill, OOM preemption, and `curve_op` baseline comparison | `python -m examples.continuous_batching` |
@@ -182,60 +181,37 @@ Copy any example outside the repository into your own directory and freely custo
 | [moe_ep.py](examples/moe_ep.py) | Multi-node Expert Parallelism (EP), hot-expert skew, link degradation & selective subsystem expansion | `python -m examples.moe_ep` |
 | [moe_tbo.py](examples/moe_tbo.py) | Two-batch compute–communication overlap (TBO) ranking inversion under SM contention | `python -m examples.moe_tbo` |
 | [pd_disagg.py](examples/pd_disagg.py) | Colocated vs Prefill–Decode disaggregation and cross-node KV link throttling latency comparison | `python -m examples.pd_disagg` |
-| [analytical_device.py](examples/analytical_device.py) | Per-domain backfill and release | `python -m examples.analytical_device` |
-| [tilesight_flashmla.py](examples/tilesight_flashmla.py) | Optional TileSight with calibrated H200 preset | `python -m examples.tilesight_flashmla --splits 4` |
+| [analytical_device.py](examples/analytical_device.py) | Device domain residency, per-domain backfill and independent release | `python -m examples.analytical_device` |
+| [tilesight_flashmla.py](examples/tilesight_flashmla.py) | Optional TileSight analytical backend with calibrated H200 FlashMLA preset | `python -m examples.tilesight_flashmla --splits 4` |
 | [operator_stream.py](examples/operator_stream.py) | Minimal host submission thread + multi-stream Roofline operator contention model | `python -m examples.operator_stream` |
 | [compare_granularity.py](examples/compare_granularity.py) | [staging.json](examples/staging.json) exclusive approximation vs shared-resource contention decision inversion | `python -m examples.compare_granularity` |
 
-Offline evidence slices and verification studies live under [experiments](experiments) (run `python -m experiments` completely offline without GPUs).
-
-## 📦 Repository Layout
-
-```text
-InfraRig/
-├── infrarig/
-│   ├── core/          # Pure stdlib kernel: virtual clock, exact rational flow solver, capacity leases, views, schedulers
-│   ├── components/    # Layered state machines & callbacks (operators / execution / device / comm / workloads)
-│   ├── assembly/      # Port/contract checks, Schema v1 JSON loader, @subsystem expansion & graph expand
-│   ├── analysis/      # Span/scope stats, `v0.2B` hybrid replay, `v0.3A` decision/boundary kernel, Perfetto / Mermaid / DOT / SVG exporters
-│   ├── library/       # Heterogeneous DeviceSpec, DType/QuantPolicy, ModelArch, CalibrationStore, Workspace, native DSE & 52-block catalog
-│   └── pipeline/      # Built-in bounded staging pipeline registry & policy swap runner
-├── docs/              # Bilingual docs (zh/ & en/): principles, contracts, library spec, workspace & dev guides (+ assets/)
-├── examples/          # Self-contained copyable Python example workspaces and JSON fixtures
-├── experiments/       # Offline measurement slices and verification studies (excluded from wheel builds)
-├── tests/             # Unit tests, C1–C11 counterexample matrix, boundary enforcement, and research slice tests
-└── AGENTS.md          # Engineering & coding-agent entry point
-```
-
 <a id="docs"></a>
 ## 📚 Documentation
+
+### User Guides
 
 | Document | Overview |
 |---|---|
 | [Workspace Guide](docs/en/WORKSPACE.md) | Responsibility boundaries, `@subsystem` encapsulation, mixed granularity, open/closed workloads & export CLI |
 | [Model Library Spec](docs/en/MODEL_LIBRARY.md) | 7-layer standard blocks, domain port contracts, operator parameter semantics & local refinement invariants |
-| [Analytical reference](docs/en/ARCHITECTURE_V02A.md#reference) | T0–T3 workspaces, cost contract, TileSight and DES replay |
-| [Analytical experiments](docs/en/T4_T6_RESULTS.md) | T4 grouped execution, T5 retrospective, T6 independent scoring |
-| [Native Constrained DSE (v0.3A)](docs/en/ARCHITECTURE_V03A.md) | Two-layer agent-free DSE contract, minimax-regret shortlists, 1D/2D reversal bisection & offline benchmarks |
-| [Sufficiency & Phase 3 Gates](docs/en/SUFFICIENCY.md#phase3-gates) | Three prospective blind-test gates, WDDM VRAM spill diagnosis & live colocation validation |
-| [Simulator Source Survey (zh)](docs/zh/SIMULATOR_SURVEY.md) | Structural invariant mappings from gem5 / GPGPU-Sim / SimGrid / ASTRA-sim / Vidur / colocation simulators |
-| [Core Contract](docs/en/ARCHITECTURE_V01.md) | 5-phase microstep scheduling, leases & in-place overwrite semantics, Schema v1 JSON spec, C1–C11 counterexamples |
-| [Simulation Principles](docs/en/INFERENCE_SIMULATION_PRINCIPLES.md) | Research principles, confidence & stopping criteria, cross-architecture transfer & 24 references |
-| [Development Guide](docs/en/DEVELOPMENT.md) | Directory ownership, dependency boundaries, adding offline system studies, verification & packaging commands |
-| [Roadmap](docs/en/ROADMAP.md) | Current capabilities, model sufficiency, independent validation and planned releases |
-| [Contributing](docs/en/CONTRIBUTING.md) · [Code of Conduct](docs/en/CODE_OF_CONDUCT.md) | Verification scope matrix, separating measured vs predicted results, Git & collaboration norms |
+| [Constrained DSE Guide](docs/en/ARCHITECTURE_V03A.md) | `Workspace` / `Model` native constrained search, Pareto fronts, minimax-regret shortlists & reversal-boundary bisection |
+| [Simulation Principles](docs/en/INFERENCE_SIMULATION_PRINCIPLES.md) | General inference simulation framework, decision regret, confidence bounds & cross-architecture transfer |
 
-## 🧪 Testing & Development Verification
+### Development & Research
+
+Contracts, engineering guidelines, roadmap, and empirical studies for contributors and maintainers:
+
+- **Contributing & Roadmap**: [Development Guide](docs/en/DEVELOPMENT.md) · [Contributing](docs/en/CONTRIBUTING.md) · [Code of Conduct](docs/en/CODE_OF_CONDUCT.md) · [Roadmap](docs/en/ROADMAP.md)
+- **Kernel Contracts & Research**: [Core Execution Contract](docs/en/ARCHITECTURE_V01.md) · [Analytical Performance Contract](docs/en/ARCHITECTURE_V02A.md#reference) · [Model Sufficiency & Validation](docs/research/en/SUFFICIENCY.md) · [Simulator Source Survey (zh)](docs/research/zh/SIMULATOR_SURVEY.md)
+
+## 🧪 Running Tests
 
 ```powershell
-# Run full test suite (with SimPy cross-backend checks and pure-stdlib mode)
-uv run --offline --no-project --with pytest --with simpy==4.1.2 python -m pytest -q
-uv run --offline --no-project --with pytest python -m pytest -q
-
-# Lint and formatting checks
-uv run --offline --no-project --with ruff ruff check infrarig experiments examples review tests
-uv run --offline --no-project --with ruff ruff format --check infrarig experiments examples tests
+uv run --no-project --with pytest --with simpy==4.1.2 python -m pytest -q
 ```
+
+See the [Development Guide](docs/en/DEVELOPMENT.md#verification) for full verification, linting, and wheel-build commands.
 
 ## 📄 License
 

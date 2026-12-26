@@ -57,7 +57,7 @@ Audit scope: local repository working tree and Git history (`--all`) prior to fr
 
 ## 4. Model Integration & M2b × M2a Cross-Check
 
-The frozen Gate 3.3a model combines unmodified [host_backpressure.py](host_backpressure.py) (`command_ring_buffer@1`, `K = 10` prefill segments, `D = 4`, `sync_blocking = True`, `allow_mixed_batch = False`, `policy = "prefill_first"`, `spec_accept_weights = [80, 20, 0, 0, 0, 0, 0, 0]`) with M2a's zero-fit SimGrid-style WDDM VRAM-spill transfer term ([prefill_8192_diagnosis.py](prefill_8192_diagnosis.py), [PREFILL_8192_DIAGNOSIS.md](../../docs/zh/PREFILL_8192_DIAGNOSIS.md)):
+The frozen Gate 3.3a model combines unmodified [host_backpressure.py](host_backpressure.py) (`command_ring_buffer@1`, `K = 10` prefill segments, `D = 4`, `sync_blocking = True`, `allow_mixed_batch = False`, `policy = "prefill_first"`, `spec_accept_weights = [80, 20, 0, 0, 0, 0, 0, 0]`) with M2a's zero-fit SimGrid-style WDDM VRAM-spill transfer term ([prefill_8192_diagnosis.py](prefill_8192_diagnosis.py), [PREFILL_8192_DIAGNOSIS.md](../../docs/research/zh/PREFILL_8192_DIAGNOSIS.md)):
 
 - Linear allocator anchors from M2a `mt524288` (`p0_8192_clean_trace.json`, exact rational `Fraction`):
   - `B = 4096`: `W_chunk = 872.41 MiB`, `R_peak = 29,284.0 MiB` (M2a measured)

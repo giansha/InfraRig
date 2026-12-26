@@ -21,13 +21,14 @@ InfraRig uses a flat Python package layout where root `infrarig/` is the sole in
 | [experiments](../../experiments) | System-specific offline studies, sampling definitions, cost hypotheses, measurement slices, and holdout checks | Uses simulation strictly via public APIs; bulky raw traces stay at the source; offline runs never require GPUs or live servers |
 | [examples](../../examples) and [review](../../review) | Standalone copyable user workspace examples, micro-probes, and audit scripts | Never imported implicitly by the runtime package |
 | [tests](../../tests) | Layer unit tests, cross-layer acceptance, measurement slice parity | `integration/` tests public contracts, `research/` uses tiny slices or synthetic fixtures only; dependency rules live in [test_boundaries.py](../../tests/test_boundaries.py) |
+| [docs](../../docs) | Audience-separated documentation: `zh/` & `en/` (1:1 bilingual user guides, architecture contracts, and dev docs), `research/` (simulator surveys, sufficiency studies & diagnostics), and `archive/` (historical notes) | Keep `README.md` / `README_en.md` strictly user-facing; keep roadmap milestones and empirical studies in `ROADMAP.md` and `docs/research/` |
 
 ## Adding a System
 
 Personal simulation workspaces can live in a standalone Python file outside this repository (see [Workspace Guide](WORKSPACE.md)). To add a reproducible study with observations and scoring to this repo:
 
 1. Create an isolated package under `experiments/<system>/`. Keep `extract.py` strictly read-only for schema checks, unit normalization, and sanitization—preserving source paths, summaries, configs, and timing boundaries into `data/observations.json`.
-2. Query `python -m infrarig.library` and `--templates` first, and check [Contributing · Reference Established Simulators](CONTRIBUTING.md#reference-established-simulators) and the [Simulator Source Survey](../zh/SIMULATOR_SURVEY.md) for proven structural invariants before inventing ad-hoc heuristics. Assemble topology via `Workspace` and `@subsystem` in `graph.py`; keep experimental runtime behaviors in `model.py` passed via `Workspace(extra=...)` so system-specific parameters, policies, and cache quirks stay out of the core library.
+2. Query `python -m infrarig.library` and `--templates` first, and check [Contributing · Reference Established Simulators](CONTRIBUTING.md#reference-established-simulators) and the [Simulator Source Survey](../research/zh/SIMULATOR_SURVEY.md) for proven structural invariants before inventing ad-hoc heuristics. Assemble topology via `Workspace` and `@subsystem` in `graph.py`; keep experimental runtime behaviors in `model.py` passed via `Workspace(extra=...)` so system-specific parameters, policies, and cache quirks stay out of the core library.
 3. Explicitly split calibration, diagnostic, and holdout sets in `study.py`, evaluating predictions and errors separately. Predictions must remain invariant to holdout labels, checking both total latency and timeline breakdowns.
 4. Promote shared primitives into `infrarig` only after proving generality across two systems or independent counterexamples. Any core semantic extension requires both an invariant violation and a minimal counterexample.
 
@@ -42,6 +43,7 @@ Supported public imports are `import infrarig as g`, `infrarig.assembly`, `infra
 | Base component machines & caches | `from infrarig.components import SlotCache, StreamQueue, admission, staging, compute` |
 | Workspace & layered blocks | `from infrarig.library import Workspace, subsystem, GPU, NPU, TPU, NodeSpec, DType, QuantPolicy, ModelArch, derive_layer_params` and `infrarig.library.blocks` |
 | Operator calibration planner & store | `from infrarig.library import CalibrationStore, BenchPlan, build_bench_plan, run_microbench` |
+| Hybrid trace replay & divergence (`v0.2B`) | `from infrarig.analysis.hybrid_replay import TraceSpan, HybridSpanOverride, check_trace_clock_domain, run_hybrid_replay, localize_earliest_divergence` |
 | Native constrained DSE (Layer 1 kernel & Layer 2 runner) | `from infrarig.analysis.dse import ObjectiveSpec, ConstraintSpec, EvaluationRecord, pareto_frontier, select_shortlist, scan_reversal_boundaries, scan_2d_phase_diagram, export_dse_markdown, export_dse_svg` and `from infrarig.library.dse import DesignAxis, DesignSpace, extract_bottleneck, detect_bottleneck_shifts, run_workspace_dse` |
 | Offline real-system studies | `experiments.strata`, `experiments.qwen`, `experiments.grouped`, `experiments.colocation` (`python -m experiments`) |
 

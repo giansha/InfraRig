@@ -1,6 +1,6 @@
-# 首选方案建议的最小交付
+# 首选方案建议辅助接口（历史兼容说明）
 
-> **定位说明（与 `v0.3A` 原生仿真 DSE 的区别）。** `infrarig/analysis/first_trial.py` 是为 **Strata 专家预取首轮对照** 及探索 **向 EvoEngine 提供“单次试验先试哪个”规划输入** 而编写的 125 行**外部回调决策辅助函数**——它不调用 `Simulation`、`Workspace` 或 `Model`，仅对调用方传入的 2–4 个外部估算回调结果做并列带与跨情景一致胜者判定。因历史冻结文件 `experiments/strata/first_trial_frozen.json` 已锁定其 SHA-256（`9c2a4f4e...`），该模块保持原封不动仅作兼容保留。InfraRig 面向 `Workspace` / Schema v1 `Model` 的**仿真器原生约束 DSE 架构（`v0.3A`）**另见正式规格 [ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)。
+> **兼容归档说明**：`infrarig/analysis/first_trial.py` 是为 Strata 专家预取对照与 EvoEngine 单点试验规划保留的 125 行外部回调辅助函数，不调用仿真内核，且其 SHA-256（`9c2a4f4e...`）已由 `experiments/strata/first_trial_frozen.json` 锁定。面向 `Workspace` / Schema v1 `Model` 的仿真器原生约束设计空间探索（`v0.3A`）请直接参阅 [ARCHITECTURE_V03A.md](../zh/ARCHITECTURE_V03A.md)。
 
 用户要在有限实测预算内决定先试哪个方案。首版在 Python 工作区显式比较 2～4 个候选。候选模型由工作区组装，沿用公开组件、DES 与原有重放入口。
 
@@ -19,7 +19,7 @@
 2. 与同目标、同证据、同实测预算的简单方法比较。冻结双方首选再独立揭晓。推荐损失为首选延迟相对该组实测最优可行方案的增加比例。弃权单独计覆盖率。全量实测用于裁决，模拟部署时的选择预算按一个候选计。
 3. 分别评分推荐方向、收益幅度和建模与测量成本。双方同选时记录建议是否达标，将相对优势留给能区分两种方法的对照。
 
-首轮使用 [Strata 预取协议](../../experiments/strata/FIRST_TRIAL_PROTOCOL.md)。解析精度并行使用 [V3 跨实现协议](../../experiments/grouped/V3_PROTOCOL.md)。[路线图](ROADMAP.md#first-trial)
+首轮使用 [Strata 预取协议](../../experiments/strata/FIRST_TRIAL_PROTOCOL.md)。解析精度并行使用 [V3 跨实现协议](../../experiments/grouped/V3_PROTOCOL.md)。[路线图](../zh/ROADMAP.md#first-trial)
 
 ## 工作区入口
 

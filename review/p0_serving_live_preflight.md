@@ -69,4 +69,4 @@ the timing blocks and each other.
 
 There is no basis for comparing the 8.15/11.07 ms simulation thresholds to the
 live host. Existing previous-run evidence is in
-`docs/zh/PREFILL_CTA_DIAGNOSIS.md` and should not be presented as this test.
+`docs/research/zh/PREFILL_CTA_DIAGNOSIS.md` and should not be presented as this test.

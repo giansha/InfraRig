@@ -8,10 +8,10 @@
 
 <img src="docs/assets/logo.svg" alt="InfraRig" width="360">
 
-<h3>面向大模型推理基础设施的离散事件仿真、瓶颈归因与调优实验场</h3>
+<h3>面向大模型推理基础设施的离散事件仿真、瓶颈归因与设计空间探索平台</h3>
 
 <p>
-  第一性原理算子建模 · 异构硬件抽象（GPU / NPU / TPU）· 微基准标定与 Roofline 回退 · 零代码导出重放
+  第一性原理算子建模 · 异构硬件抽象（GPU / NPU / TPU）· 原生约束 DSE 与混合轨迹回放 · 零代码导出重放
 </p>
 
 <p>
@@ -38,11 +38,9 @@
 ---
 
 > [!NOTE]
-> **项目状态：此项目仍在积极开发中（Active Development）**，模型库、接口契约与文档会持续演进，可能包含不兼容变更。
+> **项目状态：积极开发中（Active Development）**，模型库、接口契约与文档会持续演进，可能包含不兼容变更。
 
-**InfraRig** 面向推理基础设施工程师与 AI Agent。用 Python 组合硬件、模型、调度与通信，在给定假设下推演争用、缓存生命周期、流量突增和链路降级，并与实机轨迹对照。
-
-**当前进展 · 0.2.0.dev6（阶段 4 `v0.3A` D0–D3 已收口并解锁 `v0.3B`）** 已完成阶段 3 三道事前盲测闸门（[结果总表](docs/zh/SUFFICIENCY.md#phase3-gates)）、`v0.2B` 混合轨迹回放与最早分歧定位、`v0.5a` 单机混部与故障注入底座，以及无 Agent 的双层原生约束 DSE（[ARCHITECTURE_V03A.md](docs/zh/ARCHITECTURE_V03A.md)，RTX 5090 D 12 候选 3D 前瞻盲测 `5/5` 闸门全通过：`K=2` Regret **`0.000%`**、缩减 **`83.33%`**、MAPE **`2.563%`**、排序 **`97.96%`**）。下一步进入 **`v0.3B`（Agent 自主建模与研究闭环）**。
+**InfraRig** 是一款面向推理基础设施工程师与 AI Agent 的通用离散事件仿真（DES）与性能调优实验场。使用纯 Python 组合硬件规格、模型结构、调度策略与通信拓扑，在投入昂贵真机压测前推演资源争用、缓存生命周期、流量突增、混部压制与链路降级，自动化筛选约束设计空间，并在获得实机轨迹后精准定位最早分歧。
 
 <a id="why-infrarig"></a>
 ## 🎯 为什么选择 InfraRig？
@@ -51,12 +49,13 @@
 
 | 能力维度 | 黑盒经验拟合 / 固定延迟估算 | InfraRig |
 |---|---|---|
-| **共享资源争用** | 将并发路径各自算作独占带宽或累加固定重叠 | 基于唯一物理资源身份与有理数流求解器动态重算进度 |
-| **执行边界与因果** | 将准备、排队、DMA 与消费揉成单段时长 | 显式区分 `Intent → Submission → Span → Visibility` 与租约生命周期 |
-| **未实测前预推演** | 必须先拿到端到端压测数据拟合经验曲线 | 从 `DeviceSpec` + HF `ModelArch` + `QuantPolicy` 直接推导逐算子流水线 |
+| **共享资源争用** | 将并发路径各自算作独占带宽或累加固定重叠 | 基于唯一物理资源身份与精确有理数流求解器动态重算进度（支持线性共享、非竞争上限与非线性并发折损） |
+| **执行边界与因果** | 将准备、排队、DMA 与消费揉成单段时长 | 显式区分 `Intent → Submission → Span → Visibility` 与容量租约生命周期 |
+| **未实测前预推演** | 必须先拿到端到端压测数据拟合经验曲线 | 从 `DeviceSpec` + HuggingFace `ModelArch` + `QuantPolicy` 直接推导逐算子流水线 |
 | **微基准与理论界** | 仅支持单一黑盒回放，缺乏分算子调优参照 | 支持按单层签名加载 CSV 微基准实测（`CalibrationStore`），未命中自动回退几何 Roofline；一键测算 `EfficiencySpec.roofline()` 理论上限 |
 | **系统拓扑自由度** | 把特定架构或框架规则写死进仿真引擎 | **标准库提供积木，用户工作区拥有拓扑**；用 `@subsystem` 自由混配粗细粒度并支持 `refine` / `expand` |
-| **可审计与可重放** | 仿真逻辑与脚本强耦合，难以跨环境核验 | 纯标准组件工作区可编译为零代码 Schema v1 JSON，跨 `Heap` / `SimPy` 后端逐比特等价重放 |
+| **设计空间探索与对齐** | 人工试错与端到端对比难以定位反转点与根因 | 内置原生约束 DSE（Pareto 前沿、Minimax-Regret 短名单、连续反转边界扫描与瓶颈转移归因）与混合轨迹回放 |
+| **可审计与可重放** | 仿真逻辑与脚本强耦合，难以跨环境核验 | 纯标准组件工作区可编译为零代码 JSON，跨 `Heap` / `SimPy` 后端逐比特等价重放 |
 
 <a id="quickstart"></a>
 ## ⚡️ 快速开始
@@ -141,7 +140,7 @@ python -m infrarig examples/moe_ep.json `
 <a id="calibration"></a>
 ## 🔬 第一性原理建模、微基准标定与 Roofline 对照
 
-面对新硬件或新模型结构，InfraRig 推荐遵循**零实测先验推导 → 增量算子标定 → 理论上限对照**的三步工作流：
+面对新硬件或新模型结构，InfraRig 支持**零实测先验推导 → 增量算子标定 → 理论上限对照**三步工作流：
 
 1. **零实测先验推导**：直接解析 HuggingFace 配置与设备规格生成各算子级参数，自动拆分混合精度层（如 `shared_ffn`）：
    ```python
@@ -169,12 +168,12 @@ tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
 <a id="examples"></a>
 ## 📂 可运行示例工作区
 
-每个示例均可复制到仓库外独立目录下直接运行并修改硬件配置、路由放置与接线策略：
+每个示例均可复制到仓库外独立目录下直接运行并自由修改硬件配置、路由放置与接线策略：
 
 | 示例工作区 | 演示场景 | 运行命令 |
 |---|---|---|
-| [constrained_dse_v03a.py](examples/constrained_dse_v03a.py) | `v0.3A` 原生 2D 约束 DSE（粗筛剪枝、Pareto、Minimax-Regret 短名单、1D 反转扫描、瓶颈转移与 SVG） | `python -m examples.constrained_dse_v03a` |
-| [colocation_and_cluster_v05.py](examples/colocation_and_cluster_v05.py) | `v0.5a` 非线性混部争用、`qos_controller@1` 闭环压制、`fault_profile@1` 与 `hier_collective@1` | `python -m examples.colocation_and_cluster_v05` |
+| [constrained_dse_v03a.py](examples/constrained_dse_v03a.py) | 二维约束设计空间探索（粗筛剪枝、Pareto 前沿、Minimax-Regret 短名单、1D 反转扫描、瓶颈转移与 SVG 导出） | `python -m examples.constrained_dse_v03a` |
+| [colocation_and_cluster_v05.py](examples/colocation_and_cluster_v05.py) | 非线性混部争用、`qos_controller@1` 闭环压制、`fault_profile@1` 故障注入与 `hier_collective@1` 分层集合通信 | `python -m examples.colocation_and_cluster_v05` |
 | [hybrid_moe_serving.py](examples/hybrid_moe_serving.py) | 混合 GDN+GQA+MoE 跨 GPU/NPU/TPU 算子归因、图捕获与投机解码对比 | `python -m examples.hybrid_moe_serving` |
 | [closed_loop_serving.py](examples/closed_loop_serving.py) | 闭环多轮 Agent 与开环突发混部、`prefix_cache` 与投机接受长度仿真 | `python -m examples.closed_loop_serving` |
 | [continuous_batching.py](examples/continuous_batching.py) | 分块/非分块 Prefill、显存不足抢占与 `curve_op` 对比 | `python -m examples.continuous_batching` |
@@ -182,60 +181,37 @@ tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
 | [moe_ep.py](examples/moe_ep.py) | 多节点专家并行（EP）、热点路由倾斜、链路降级与局部子系统展开 | `python -m examples.moe_ep` |
 | [moe_tbo.py](examples/moe_tbo.py) | 双微批计算—通信重叠（TBO）在 SM 争用下的正反转排名分析 | `python -m examples.moe_tbo` |
 | [pd_disagg.py](examples/pd_disagg.py) | 混部 vs PD 分离及跨节点 KV 传输链路降级延迟对比 | `python -m examples.pd_disagg` |
-| [analytical_device.py](examples/analytical_device.py) | 逐域回填与独立释放 | `python -m examples.analytical_device` |
-| [tilesight_flashmla.py](examples/tilesight_flashmla.py) | 可选 TileSight，H200 已标定预设 | `python -m examples.tilesight_flashmla --splits 4` |
+| [analytical_device.py](examples/analytical_device.py) | 设备域驻留、逐域回填与独立释放 | `python -m examples.analytical_device` |
+| [tilesight_flashmla.py](examples/tilesight_flashmla.py) | 可选 TileSight 解析后端与 H200 FlashMLA 预设 | `python -m examples.tilesight_flashmla --splits 4` |
 | [operator_stream.py](examples/operator_stream.py) | 最小主机提交线程 + 多流 Roofline 算子争用模型 | `python -m examples.operator_stream` |
 | [compare_granularity.py](examples/compare_granularity.py) | [staging.json](examples/staging.json) 独占近似 vs 共享资源争用策略反转对照 | `python -m examples.compare_granularity` |
 
-此外，离线实验切片与核验研究入口位于 [experiments](experiments)（执行 `python -m experiments` 可脱离 GPU 离线复核）。
-
-## 📦 仓库结构
-
-```text
-InfraRig/
-├── infrarig/
-│   ├── core/          # 纯标准库内核：虚拟时钟、有理数流求解、容量租约、可见性、调度器
-│   ├── components/    # 分层状态机与回调（operators / execution / device / comm / workloads）
-│   ├── assembly/      # 端口契约校验、Model JSON Manifest 解析、@subsystem 展开与 expand
-│   ├── analysis/      # 区间/作用域统计、`v0.2B` 混合轨迹回放、`v0.3A` 决策/边界内核，Perfetto / Mermaid / DOT / SVG 导出
-│   ├── library/       # 异构 DeviceSpec、DType/QuantPolicy、ModelArch、CalibrationStore、Workspace、原生 DSE 与 52 积木目录
-│   └── pipeline/      # 内置有界暂存模型重放与策略替换
-├── docs/              # 中英双语文档（zh/ 与 en/）：项目原理、核心契约、模型库、工作区与开发规范（含 assets/）
-├── examples/          # 独立可复制的 Python 工作区示例与 JSON 模型
-├── experiments/       # 独立离线实验切片与研究核验包（不随运行库打包）
-├── tests/             # 单元测试、C1–C11 反例回归、依赖边界与研究切片测试
-└── AGENTS.md          # 面向工程协作者与 Coding Agent 的仓库入口指引
-```
-
 <a id="docs"></a>
 ## 📚 文档导航
+
+### 使用指南
 
 | 文档 | 内容说明 |
 |---|---|
 | [工作区指南](docs/zh/WORKSPACE.md) | 职责边界、`@subsystem` 封装、混合粒度、开/闭环流量配置与导出命令行手册 |
 | [模型库规范](docs/zh/MODEL_LIBRARY.md) | 7 层标准组件、领域端口契约、算子参数语义与局部细化不变量 |
-| [解析性能参考实现](docs/zh/ARCHITECTURE_V02A.md#reference) | T0–T3 工作区、成本契约、TileSight 与 DES 重放 |
-| [解析实验与盲测结果](docs/zh/T4_T6_RESULTS.md) | T4 分组执行、T5 负优化回溯、T6 实机评分 |
-| [原生约束 DSE 架构（v0.3A）](docs/zh/ARCHITECTURE_V03A.md) | 双层无 Agent 约束 DSE 契约、Minimax-Regret 短名单、1D/2D 反转扫描与离线跨结构验证 |
-| [模型充分性与阶段 3 盲测](docs/zh/SUFFICIENCY.md#phase3-gates) | 三道事前盲测闸门、WDDM 显存溢页诊断与混部闭环实测结果 |
-| [外部仿真器源码调研](docs/zh/SIMULATOR_SURVEY.md) | gem5 / GPGPU-Sim / SimGrid / ASTRA-sim / Vidur / 混部仿真器结构不变量映射 |
-| [核心契约](docs/zh/ARCHITECTURE_V01.md) | 五阶段微步调度、租约与原地覆写规则、Schema v1 JSON 规范、C1–C11 最小反例 |
-| [项目原理](docs/zh/INFERENCE_SIMULATION_PRINCIPLES.md) | 通用推理仿真理论框架、置信度与停止判据、跨架构迁移原理及参考文献 |
-| [工程组织](docs/zh/DEVELOPMENT.md) | 目录职责、依赖方向约束、新增离线研究规范与验证/构建命令 |
-| [路线图](docs/zh/ROADMAP.md) | 当前能力、模型充分性研究、独立验证与后续版本规划 |
-| [贡献指南](docs/zh/CONTRIBUTING.md) · [行为准则](docs/zh/CODE_OF_CONDUCT.md) | 验证标准、实测与预测区分要求、Git 提交流程与协作规范 |
+| [约束设计空间探索指南](docs/zh/ARCHITECTURE_V03A.md) | `Workspace` / `Model` 原生约束搜索、Pareto 前沿、Minimax-Regret 短名单与反转边界扫描 |
+| [项目原理](docs/zh/INFERENCE_SIMULATION_PRINCIPLES.md) | 通用推理仿真理论框架、决策损失、置信边界与跨架构迁移方法 |
 
-## 🧪 测试与开发验证
+### 参与开发与研究文档
+
+面向内核维护者、贡献者与研究协作者的底层契约、路线规划及实证报告：
+
+- **开发与协作**：[工程组织](docs/zh/DEVELOPMENT.md) · [贡献指南](docs/zh/CONTRIBUTING.md) · [行为准则](docs/zh/CODE_OF_CONDUCT.md) · [路线图](docs/zh/ROADMAP.md)
+- **底层语义与研究实证**：[内核语义契约](docs/zh/ARCHITECTURE_V01.md) · [解析性能契约](docs/zh/ARCHITECTURE_V02A.md#reference) · [模型充分性与盲测研究](docs/research/zh/SUFFICIENCY.md) · [外部仿真器源码调研](docs/research/zh/SIMULATOR_SURVEY.md)
+
+## 🧪 运行测试
 
 ```powershell
-# 运行全量测试套件（含 SimPy 对照后端与不装 SimPy 时的纯标准库回归）
-uv run --offline --no-project --with pytest --with simpy==4.1.2 python -m pytest -q
-uv run --offline --no-project --with pytest python -m pytest -q
-
-# 代码静态检查与格式化校验
-uv run --offline --no-project --with ruff ruff check infrarig experiments examples review tests
-uv run --offline --no-project --with ruff ruff format --check infrarig experiments examples tests
+uv run --no-project --with pytest --with simpy==4.1.2 python -m pytest -q
 ```
+
+完整开发验证命令（含纯标准库回归、代码检查与打包）见 [工程组织](docs/zh/DEVELOPMENT.md#验证)。
 
 ## 📄 开源协议
 

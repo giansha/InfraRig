@@ -6,7 +6,7 @@
 
 # 在自己的 Python 工作区搭模型
 
-InfraRig 支持在独立 Python 文件中组合 **7 层标准模型库**、**异构硬件抽象**、**开环/闭环流量源**与**算子微基准标定**。可先从[算子流](../../examples/operator_stream.py)、[四卡 MoE](../../examples/moe_ep.py)、[异构硬件混合 MoE](../../examples/hybrid_moe_serving.py)、[连续组批](../../examples/continuous_batching.py)、[闭环多轮混部](../../examples/closed_loop_serving.py)、[分层缓存](../../examples/tiered_kv_cache.py)、[MoE TBO](../../examples/moe_tbo.py)或[PD 分离](../../examples/pd_disagg.py)复制一份脚本到自己的目录并修改。每份示例均只依赖已安装的 InfraRig 与 Python 标准库。
+InfraRig 支持在独立 Python 文件中组合 **7 层标准模型库**、**异构硬件抽象**、**开环/闭环流量源**、**算子微基准标定**与**原生约束 DSE**（[ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)）。可先从[算子流](../../examples/operator_stream.py)、[四卡 MoE](../../examples/moe_ep.py)、[异构硬件混合 MoE](../../examples/hybrid_moe_serving.py)、[连续组批](../../examples/continuous_batching.py)、[闭环多轮混部](../../examples/closed_loop_serving.py)、[分层缓存](../../examples/tiered_kv_cache.py)、[MoE TBO](../../examples/moe_tbo.py)、[PD 分离](../../examples/pd_disagg.py)、[混部与故障注入](../../examples/colocation_and_cluster_v05.py)或[原生约束 DSE](../../examples/constrained_dse_v03a.py)复制一份脚本到自己的目录并修改。每份示例均只依赖已安装的 InfraRig 与 Python 标准库。
 
 > **运行前提**：
 > - **推荐方式（任意目录直接 `python my_model.py`）**：先在仓库根目录以可编辑模式安装 `python -m pip install -e .`（或安装 `dist/` 中的 wheel）。

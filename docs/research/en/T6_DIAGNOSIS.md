@@ -4,13 +4,13 @@
 
 This is a post-reveal investigation of the FP32 SIMT projection in [T6 V2](T4_T6_RESULTS.md). It has four experts, 300 rows, N=128 and K=256. The original forecast, measurement and score remain frozen.
 
-The largest demonstrated gap is in the InfraRig experiment's cost model. The [forecast](../../experiments/grouped/forecast.py) calls the native [analytical matrix model](../../infrarig/library/matmul.py) and never calls TileSight. It collapses each CTA's loads, shared-memory accesses, barriers and dependent FMA chain into one fluid activity with a solo rate cap. The actual loop cannot consume each K tile before its data becomes available.
+The largest demonstrated gap is in the InfraRig experiment's cost model. The [forecast](../../../experiments/grouped/forecast.py) calls the native [analytical matrix model](../../../infrarig/library/matmul.py) and never calls TileSight. It collapses each CTA's loads, shared-memory accesses, barriers and dependent FMA chain into one fluid activity with a solo rate cap. The actual loop cannot consume each K tile before its data becomes available.
 
 The original two loads were measured in separate processes without per-round clock telemetry. Interleaved controls strongly support a clock-state difference as one explanation for the apparent load difference. The old record alone cannot prove the clock or establish that skew routing made the kernel faster. The mismatch remains substantial under a comparable clock.
 
 ## Matched timeline and clock controls
 
-On the original 4070 Laptop, the executable's SHA-256 matched [observed.json](../../experiments/grouped/observed.json). Nsight Systems 2026.6.1 recorded 84 graph correlation IDs with 64 kernels each. After excluding correctness and warm-up launches, 63 CUDA Event windows per load were matched by graph order and block dimensions. Units below are microseconds per node.
+On the original 4070 Laptop, the executable's SHA-256 matched [observed.json](../../../experiments/grouped/observed.json). Nsight Systems 2026.6.1 recorded 84 graph correlation IDs with 64 kernels each. After excluding correctness and warm-up launches, 63 CUDA Event windows per load were matched by graph order and block dimensions. Units below are microseconds per node.
 
 | Load | M | Frozen prediction | Original event | Traced event | Typical traced kernel | Inter-kernel gap | Event boundary remainder |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -23,7 +23,7 @@ On the original 4070 Laptop, the executable's SHA-256 matched [observed.json](..
 
 The remainder is the event window minus the first-to-last traced kernel envelope, divided by 64. It includes instrumentation and boundary effects. It is not an estimate of the untraced launch cost. Columns are independently aggregated. They should not be added. An empty-kernel graph measured 0.54–0.64 μs per node in the hot local control and is only a scale reference.
 
-The [interleaved control](../../experiments/grouped/diagnostic.cu) runs both loads and all three M values in one process. It samples per-SM clock cycles against global time immediately before and after each graph. Two independently warmed windows give the following medians. The final column divides new measured node cycles by the original elapsed time and assumes the work took the same cycles.
+The [interleaved control](../../../experiments/grouped/diagnostic.cu) runs both loads and all three M values in one process. It samples per-SM clock cycles against global time immediately before and after each graph. Two independently warmed windows give the following medians. The final column divides new measured node cycles by the original elapsed time and assumes the work took the same cycles.
 
 | Load | M=4 / 8 / 16 hot times μs | Estimated node cycles | Implied original GHz under that assumption |
 |---|---|---|---|
@@ -32,7 +32,7 @@ The [interleaved control](../../experiments/grouped/diagnostic.cu) runs both loa
 
 The hot control measured approximately 2.42–2.44 GHz. Corresponding loads differ by at most about 2.4% and the M=8 ordering reverses. The implied historical values are estimates that include graph overhead, not recorded historical clocks.
 
-The original sets each contain 21 samples. Three to seven samples per set exceed their median by more than 10%, despite relative MAD values of 0.07–0.23%. The later matched traces show some long windows with increased kernel busy time, some with larger gaps and some with larger event boundary remainders. They do not identify the cause of each original outlier. [Per-round CSV slices](../../experiments/grouped/data) allow the summaries to be recomputed.
+The original sets each contain 21 samples. Three to seven samples per set exceed their median by more than 10%, despite relative MAD values of 0.07–0.23%. The later matched traces show some long windows with increased kernel busy time, some with larger gaps and some with larger event boundary remainders. They do not identify the cause of each original outlier. [Per-round CSV slices](../../../experiments/grouped/data) allow the summaries to be recomputed.
 
 ## Inside a CTA
 
@@ -61,11 +61,11 @@ The 5090 D recorded 24 shared-load wavefronts per warp per K tile for these conf
 
 ## TileSight boundary
 
-The pinned [GenericOracle](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/program/generic_oracle.py#L258-L351) assigns zero sync service and defaults extra latency to zero unless a field or table supplies it. The [synthetic probe](../../experiments/grouped/tile_probe.py) prices a load, two syncs and 2048 CUDA FMA instructions at 11.067 ns on its RTX4090 preset. Adding 10 ns explicitly to the load and each sync yields 41.067 ns.
+The pinned [GenericOracle](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/program/generic_oracle.py#L258-L351) assigns zero sync service and defaults extra latency to zero unless a field or table supplies it. The [synthetic probe](../../../experiments/grouped/tile_probe.py) prices a load, two syncs and 2048 CUDA FMA instructions at 11.067 ns on its RTX4090 preset. Adding 10 ns explicitly to the load and each sync yields 41.067 ns.
 
 A second synthetic probe gives two independent actors explicit load and compute latencies of 40 ns and 60 ns over 16 iterations. It constrains buffer lifetime to one or two slots. TileSight reports 1600 ns and 810 ns respectively, with the same 16 load and 16 compute operations. This confirms that its private IR can express an explicitly described overlap and capacity constraint. The two-actor timing model is a hypothetical example, not a reconstruction of the measured single-CTA implementation.
 
-K-tile dependencies, outstanding depth, barrier overlap and shared transactions are candidate explanations. The [next phase](ROADMAP.md#sufficiency) compares simple analytical baselines, bounded outstanding work and explicit stages for their ability to distinguish implementations and improve system choices. Preserve the native baseline and score on fresh holdouts. Current repeats support diagnosis only.
+K-tile dependencies, outstanding depth, barrier overlap and shared transactions are candidate explanations. The [next phase](../../en/ROADMAP.md#sufficiency) compares simple analytical baselines, bounded outstanding work and explicit stages for their ability to distinguish implementations and improve system choices. Preserve the native baseline and score on fresh holdouts. Current repeats support diagnosis only.
 
 ## Reproduction
 
@@ -77,4 +77,4 @@ python -m pytest -q tests/research/test_grouped_diagnosis.py tests/research/test
 python -m experiments.grouped.tile_probe
 ~~~
 
-The CSV slices use LF line endings. [diagnosis.json](../../experiments/grouped/diagnosis.json) retains hashes of the original capture files. Tests recompute summaries from the per-round slices. This workspace also retains the original capture under the Git-ignored dist/t6-diagnosis-20261219 directory. Full collection and compilation commands are in the [Chinese report](../zh/T6_DIAGNOSIS.md).
+The CSV slices use LF line endings. [diagnosis.json](../../../experiments/grouped/diagnosis.json) retains hashes of the original capture files. Tests recompute summaries from the per-round slices. This workspace also retains the original capture under the Git-ignored dist/t6-diagnosis-20261219 directory. Full collection and compilation commands are in the [Chinese report](../zh/T6_DIAGNOSIS.md).

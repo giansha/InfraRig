@@ -1,3 +1,5 @@
+> **历史归档**：本文为 2026-12-17 的 v0.2A 早期设计讨论原稿，仅作溯源归档保留；当前正式契约见 [ARCHITECTURE_V02A.md](../zh/ARCHITECTURE_V02A.md) 与 [ROADMAP.md](../zh/ROADMAP.md)。
+
 # InfraRig 讨论转录与交接 · 从白盒实机对照到 v0.2A
 
 2026-12-17 · 供交叉审阅的中文整理稿 · 仓库基线 `7f27c2720ff0e702fb54e69d81d54e5e34b65d98`
@@ -18,7 +20,7 @@
 
 **两个 B 容易混淆。** 用户选择了建模粒度 B（Tile + 多资源流水线）。后文 DES 接入方案 B（资源工作量 + 独占速率上限）是随后提出的独立建议，仍待确认。
 
-建议先读[项目原理](INFERENCE_SIMULATION_PRINCIPLES.md)、[路线图近期验收](ROADMAP.md#predictive-track)和[模型库证据规范](MODEL_LIBRARY.md#prediction-evidence)。熟悉前情的审阅者可直接跳到[后端衔接](#des)和[待裁决问题](#review)。
+建议先读[项目原理](../zh/INFERENCE_SIMULATION_PRINCIPLES.md)、[路线图近期验收](../zh/ROADMAP.md#predictive-track)和[模型库证据规范](../zh/MODEL_LIBRARY.md#prediction-evidence)。熟悉前情的审阅者可直接跳到[后端衔接](#des)和[待裁决问题](#review)。
 
 ## 第一轮 · 为什么从实机误差转向预测优化收益
 
@@ -53,7 +55,7 @@
 - **设计空间探索**在相同外部负载、质量、容量和服务约束下比较算法、实现、硬件与部署候选，允许形成条件性推荐、并列或无可行解。
 - **Agent 研究工具**负责查找积木、从源码和配置提出执行计划、选择局部细化、解释分歧并设计最小区分实验。即使尚无实测残差，也可优先展开足以改变选择的局部。
 
-[用户工作区](WORKSPACE.md)继续拥有系统拓扑、部署策略、工作负载和实验假设。标准库提供稳定组件和资源组，局部扩展可经 `Workspace(extra=...)` 验证。框架、单机调优记录和具体 GPU 的特殊规则留在适配层或实验中。保留 Strata + Nemotron、SGLang + Qwen4 和多节点 MoE 三类结构对照。
+[用户工作区](../zh/WORKSPACE.md)继续拥有系统拓扑、部署策略、工作负载和实验假设。标准库提供稳定组件和资源组，局部扩展可经 `Workspace(extra=...)` 验证。框架、单机调优记录和具体 GPU 的特殊规则留在适配层或实验中。保留 Strata + Nemotron、SGLang + Qwen4 和多节点 MoE 三类结构对照。
 
 | 版本建议 | 交付重点 |
 |---|---|
@@ -163,7 +165,7 @@ $$
 W_i=T_i,\qquad a_{ri}=D_{ri}/T_i,\qquad 0\le v_i\le1,\qquad \sum_i a_{ri}v_i\le C_r.
 $$
 
-$v_i=1$ 表示以独占速度推进。若 $D_{ri}/T_i\le C_r$ 对每个资源都成立，单独运行可还原 $T_i$。不成立时先检查单位、精度折算、带宽和工作量范围。当前 [Flow 与速率求解器](../../infrarig/core/rates.py) 支持该形式，使用精确有理数，需约定从秒和浮点数转换的规则。等权时公平对象是相对推进速度，与按字节公平有别。参见[核心契约](ARCHITECTURE_V01.md)的 C6 异构系数变体。
+$v_i=1$ 表示以独占速度推进。若 $D_{ri}/T_i\le C_r$ 对每个资源都成立，单独运行可还原 $T_i$。不成立时先检查单位、精度折算、带宽和工作量范围。当前 [Flow 与速率求解器](../../infrarig/core/rates.py) 支持该形式，使用精确有理数，需约定从秒和浮点数转换的规则。等权时公平对象是相对推进速度，与按字节公平有别。参见[核心契约](../zh/ARCHITECTURE_V01.md)的 C6 异构系数变体。
 
 **手算反例。** 某核执行 1 GFLOP、读 10 MB，设备 200 TFLOP/s、1000 GB/s，理想耗时 10 μs，独占预测 20 μs。在完全可共驻、流量均匀、无其他干扰时，一个核平均需要 500 GB/s，两个同时各需 20 μs，三个同时各需 30 μs。若沿用现有 [calibrate_work](../../infrarig/components/operators/_common.py) 的等效缩放，同时把两种需求放大一倍，两个核并发各需 40 μs。两种模型对单核都能吻合。需要用并发证据判断，不能将所有内部停顿都解释成物理带宽消耗。
 
@@ -185,7 +187,7 @@ $v_i=1$ 表示以独占速度推进。若 $D_{ri}/T_i\le C_r$ 对每个资源都
 
 ## 复核入口
 
-- 项目约定见[贡献指南](CONTRIBUTING.md)、[工程组织](DEVELOPMENT.md)与[核心契约](ARCHITECTURE_V01.md)。系统级组件优先在工作区验证，避免在内核中加入特定模型或 GPU 分支。
+- 项目约定见[贡献指南](../zh/CONTRIBUTING.md)、[工程组织](../zh/DEVELOPMENT.md)与[核心契约](../zh/ARCHITECTURE_V01.md)。系统级组件优先在工作区验证，避免在内核中加入特定模型或 GPU 分支。
 - 本机用户工作区在 `%USERPROFILE%/.gemini/antigravity/worktrees/InfraGYM/whitebox_simulation_serving/qwen4_serving_sim/`。检查 `model_v3.py`、`eval_full.py` 与 `bench_real_full.py`。交接时模型文件 SHA-256 前 12 位为 `4F6FF5B74395`。
 - 本机时间序列与反事实重放在 `%USERPROFILE%/.codex/visualizations/2026/12/17/01a28337-dd70-7560-b31a-9d0b9dafe1e6/`，含 `qwen4-audit.html`、`qwen4-512k.csv`、`replay_audit.py`。脚本接收 InfraRig 仓库根目录与上述 `whitebox_simulation_serving` 目录。历史 FP4 PV 实测见同机 `ai-systems-cookbook/docs/QWEN4_WSL2_SGLANG.md` 第 7 节。这些材料位于仓库之外。
 - 上游复核入口为固定提交的 [GEMM](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/program/examples/gemm.py)、[FA3 / FA4](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/examples/fa3_fa4_schedule_modes.py)、[FlashMLA](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/examples/flashmla_decode.py) 与 [modeling 测试](https://github.com/tile-ai/TileSight/tree/75428c41b7a1127497151a3db4316a1223d342cf/tilesight/modeling/tests)。没有完成 TileSight 与 InfraRig 联合仿真，本文不对该组合的精度作承诺。

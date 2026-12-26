@@ -1,12 +1,12 @@
 [English](../en/SUFFICIENCY.md)
 
-# 模型充分性研究 · 首轮结果与联合选型复盘
+# 模型充分性研究 · 消融、机制对照与独立盲测结果
 
-[路线图](ROADMAP.md#sufficiency)中的研究一、二均已启动。下文区分已揭晓数据上的回溯评分、仿真假设下的边界和实机对照。研究三尚未冻结候选、阈值或预测。[T6 首轮盲测](T4_T6_RESULTS.md)的六点 MAPE 仍为 73.53%。
+本文汇总[路线图](../../zh/ROADMAP.md#sufficiency)中三项模型的充分性研究，严格区分已揭晓数据上的回溯评分、仿真假设下的边界扫描，以及事前冻结后的独立实机盲测结果（见[独立盲测总表](#phase3-gates)）。[T6 首轮盲测](T4_T6_RESULTS.md)的原始六点 MAPE 保持 73.53% 归档基线不变。
 
 ## 研究一 · 哪项机制能解释实现差异？
 
-[实验](../../experiments/grouped/sufficiency.py)按[原诊断](T6_DIAGNOSIS.md)取两个热窗口各自中位数的均值。2 台设备 × 2 个负载 × 3 种实现构成 12 组选型，每组比较 M=4/8/16，共 36 点。以预测最低时间的 3% 为并列带，有多个候选时弃权。选型损失按所选实测耗时除以实测最短耗时减一，只计算唯一选择。以下均为事后诊断。
+[实验](../../../experiments/grouped/sufficiency.py)按[原诊断](T6_DIAGNOSIS.md)取两个热窗口各自中位数的均值。2 台设备 × 2 个负载 × 3 种实现构成 12 组选型，每组比较 M=4/8/16，共 36 点。以预测最低时间的 3% 为并列带，有多个候选时弃权。选型损失按所选实测耗时除以实测最短耗时减一，只计算唯一选择。以下均为事后诊断。
 
 | 逐级假设 | 36 点 MAPE | 唯一选择 | 已选组最大损失 |
 |---|---:|---:|---:|
@@ -15,7 +15,7 @@
 | 再加入加载依赖、有限在途量和同步 | 39.53% | 4/12 | 0% |
 | 再允许 15 次跨块加载与计算重叠 | 40.04% | 4/12 | 0% |
 
-两个 0% 都只覆盖原始实现。后两级对其余 8 组全部弃权。4070 上保留冻结与固定效率预测，并用交错热态数据另评分。当前 [TileSight 分组适配](../../infrarig/library/tile_grouped.py)限定 H200、FP16 和单 N 条带，本例是 FP32 SIMT 多条带，暂无同口径对照。
+两个 0% 都只覆盖原始实现。后两级对其余 8 组全部弃权。4070 上保留冻结与固定效率预测，并用交错热态数据另评分。当前 [TileSight 分组适配](../../../infrarig/library/tile_grouped.py)限定 H200、FP16 和单 N 条带，本例是 FP32 SIMT 多条带，暂无同口径对照。
 
 中心情景沿用每次发射 1 μs，4070 取 36 SM、1.98 GHz，5090 D 对照只改为 170 SM、2.4 GHz。假设原始实现逐次等加载，暂存和预取最多同时等待 4 笔，每轮加载延迟 256 周期。上述假设用于区分机制，未从编译产物确认。扫描延迟 64/128/256/512 周期、在途宽度 1/2/4/8。程序另报每点 CPU 求值开销，不含 I/O、构图或人工分析。
 
@@ -46,7 +46,7 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 
 ### P0 联合评分
 
-评分程序同时报告固定实现选 M、固定 M 选实现和联合选型。四组联合选型中，Pipeline 在 3% 预测带内均保留了多个候选，唯一推荐覆盖率为 0/4。144 个候选对中，17 对实测差距落入 3% 并列带。在余下 127 对中，Pipeline 判对 106 对、判反 12 对、弃权 9 对。3% 是本轮诊断口径，尚未由独立测量的噪声确定。[评分入口](../../experiments/grouped/evaluation.py)
+评分程序同时报告固定实现选 M、固定 M 选实现和联合选型。四组联合选型中，Pipeline 在 3% 预测带内均保留了多个候选，唯一推荐覆盖率为 0/4。144 个候选对中，17 对实测差距落入 3% 并列带。在余下 127 对中，Pipeline 判对 106 对、判反 12 对、弃权 9 对。3% 是本轮诊断口径，尚未由独立测量的噪声确定。[评分入口](../../../experiments/grouped/evaluation.py)
 
 | 设备与负载 | 等预算 K | Pipeline 复测后损失 | 工作量与 Wave 基线复测后损失 | 均匀随机 K 的期望复测后损失 |
 |---|---:|---:|---:|---:|
@@ -61,7 +61,7 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 
 ### 方向 B · Sub-core 跨 CTA 屏障隐藏与静态 SASS Scoreboard 对照
 
-基于 [SIMULATOR_SURVEY.md](SIMULATOR_SURVEY.md) 中从 GPGPU-Sim（`shader.cc` Sub-core `i % 4` 轮转与 `barrier_set_t` CTA 屏障域隔离、`scoreboard.cc`、`abstract_hardware_model.cc` 统一 `ldst_unit` Wavefront 计数）与 Accel-Sim 抽离的结构不变量，[subcore_model.py](../../experiments/grouped/subcore_model.py) 在**零运行期拟合**（沿用冻结的 `36 SM / 1.98 GHz`、`170 SM / 2.40 GHz`、`32 B/SM/cycle` L2、`256` 周期访存延迟与 `v3_frozen.json` 静态驻留上限 `24/12/6`）下复算 T6 全部 36 点与 V3 全部 12 点（单点 CPU 求解约 `4.2 μs`）：
+基于 [SIMULATOR_SURVEY.md](SIMULATOR_SURVEY.md) 中从 GPGPU-Sim（`shader.cc` Sub-core `i % 4` 轮转与 `barrier_set_t` CTA 屏障域隔离、`scoreboard.cc`、`abstract_hardware_model.cc` 统一 `ldst_unit` Wavefront 计数）与 Accel-Sim 抽离的结构不变量，[subcore_model.py](../../../experiments/grouped/subcore_model.py) 在**零运行期拟合**（沿用冻结的 `36 SM / 1.98 GHz`、`170 SM / 2.40 GHz`、`32 B/SM/cycle` L2、`256` 周期访存延迟与 `v3_frozen.json` 静态驻留上限 `24/12/6`）下复算 T6 全部 36 点与 V3 全部 12 点（单点 CPU 求解约 `4.2 μs`）：
 
 | 评测维度 | 原基线（`pipeline` / V3 `physical`） | `subcore` 模型（零拟合） | 变化 |
 |---|---:|---:|---|
@@ -78,7 +78,7 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 
 ## 研究二 · 哪种偏差会改变服务选择？
 
-[Qwen4 扫描](../../experiments/qwen/sensitivity.py)读取[模型快照](../../experiments/qwen/data/v3_burst.json)，由与 [T5 来源摘要](../../experiments/qwen/data/pv.json)一致的 model_v3.py 和 qwen4_config.json 导出。四个请求同时到达，ID 为 r0 至 r3，前缀键 k0 至 k3，各输入 10240、输出 32。长请求只保留 r0，输入 131072。总 token 预算为 2048/4096/8192，包含 Decode。突发组准入上限 1/2，长请求固定上限 2。保留图覆盖上限 2 与随机种子 42。
+[Qwen4 扫描](../../../experiments/qwen/sensitivity.py)读取[模型快照](../../../experiments/qwen/data/v3_burst.json)，由与 [T5 来源摘要](../../../experiments/qwen/data/pv.json)一致的 model_v3.py 和 qwen4_config.json 导出。四个请求同时到达，ID 为 r0 至 r3，前缀键 k0 至 k3，各输入 10240、输出 32。长请求只保留 r0，输入 131072。总 token 预算为 2048/4096/8192，包含 Decode。突发组准入上限 1/2，长请求固定上限 2。保留图覆盖上限 2 与随机种子 42。
 
 固定外部请求，逐次重放调度。扰动 GPU 算子 Flow 的有效工作量，保留主机、发射与搬运。每次选全部算子或单独选 GEMM、Grouped MoE、Attention 类。±5%、±10%、±20%、±50% 是压力测试。共同扰动时两种负载的最短客户端完工配置都保持 8192/2。仅扰动 8192 配置时，下表给出上限 2 时 4096 反超的局部线性插值，程序保留相邻采样点与有符号差值。
 
@@ -93,7 +93,7 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 
 突发基线 2048/2 最后一个客户端在 2412.19 ms 完成，仿真排空为 2413.36 ms。Goodput 按同时满足 TTFT 与 TPOT 的请求数除以客户端完工秒数计算。示例门槛分别为突发 2 s 或长请求 8 s，以及每 Token 20 ms。全部 GPU 算子共同慢 20% 时，突发组 8192/2 仍最先排完客户端，但只有 2 个请求达标，4096/2 有 3 个达标。该门槛仅用于展示目标差异。
 
-[Strata 对照](../../experiments/strata/sensitivity.py)使用 v1 校准并移除缺页关联等待的假设。在串行层、层内计算与预取取最大值的模型下，1560 个层窗口中只有 62 个由计算决定完成时刻。计算或整个预取分支分别缩短 20%，每 Token 只减少 0.082 或 6.245 ms。该对照未覆盖跨层重叠。
+[Strata 对照](../../../experiments/strata/sensitivity.py)使用 v1 校准并移除缺页关联等待的假设。在串行层、层内计算与预取取最大值的模型下，1560 个层窗口中只有 62 个由计算决定完成时刻。计算或整个预取分支分别缩短 20%，每 Token 只减少 0.082 或 6.245 ms。该对照未覆盖跨层重叠。
 
 <a id="host"></a>
 
@@ -108,7 +108,7 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 
 边界解自 $T_{4096}=1.03T_{8192}$，已在 8/9 和 11/12 ms 的相邻仿真点核对。低于边界时两者落在并列带内。上表与前文的算子降速反转回答不同问题。若不同预算的主机等待不同，或等待与 GPU 交叠改变，应分别重放。实际应测每多一次 Prefill 暴露在关键路径上的增量。
 
-[QSA 实机对照](PREFILL_CTA_DIAGNOSIS.md)使用 2048 分块。原路径 100 个标记范围内各有一次 4 B 拷贝和一次流同步，候选改为设备转换核，范围内同步消失。其他 API 仍出现长等待。对[未追踪的交错样本](../../experiments/qwen/data/qsa_toggle_interleaved.json)按 `first` 分组，取 `ttft_delta_s`（候选减基线）的中位数：
+[QSA 实机对照](PREFILL_CTA_DIAGNOSIS.md)使用 2048 分块。原路径 100 个标记范围内各有一次 4 B 拷贝和一次流同步，候选改为设备转换核，范围内同步消失。其他 API 仍出现长等待。对[未追踪的交错样本](../../../experiments/qwen/data/qsa_toggle_interleaved.json)按 `first` 分组，取 `ttft_delta_s`（候选减基线）的中位数：
 
 | 顺序 | 候选更快 | 配对 TTFT 差值中位数 |
 |---|---:|---:|
@@ -122,7 +122,7 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 
 ### P0 实机对照 · 4096 与 8192
 
-在 RTX 5090 D 的隔离 SGLang 服务上切换 `chunked_prefill_size`，两端使用相同的合成输入。准入上限为 2，保留 FP4 KV、Exact-V FP16 PV、DFLASH 和 HiCache，禁用混合组批及 Prefill CUDA Graph。客户端验证 88 次请求均为冷前缀并生成 32 token。突发负载共 10 对，先跑 4096 和先跑 8192 各 5 对。8192 的第二组在同一进程完成长请求后采集，进程历史有差异。长请求共 4 对，启动顺序为 4096 后 8192。此前有未排空请求混入的试跑已剔除。[观测切片](../../experiments/qwen/data/p0_serving.jsonl)
+在 RTX 5090 D 的隔离 SGLang 服务上切换 `chunked_prefill_size`，两端使用相同的合成输入。准入上限为 2，保留 FP4 KV、Exact-V FP16 PV、DFLASH 和 HiCache，禁用混合组批及 Prefill CUDA Graph。客户端验证 88 次请求均为冷前缀并生成 32 token。突发负载共 10 对，先跑 4096 和先跑 8192 各 5 对。8192 的第二组在同一进程完成长请求后采集，进程历史有差异。长请求共 4 对，启动顺序为 4096 后 8192。此前有未排空请求混入的试跑已剔除。[观测切片](../../../experiments/qwen/data/p0_serving.jsonl)
 
 | 负载 | 每配置有效运行数 | 4096 完工中位数 | 8192 完工中位数 | 配对完工比 8192 / 4096 |
 |---|---:|---:|---:|---|
@@ -131,17 +131,17 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 
 - **突发负载。** 4096 赢了 10/10 对。两种启动顺序下 8192 分别慢 28.7% 和 11.5%（各组配对比的中位数）。4096 / 8192 的逐请求 TTFT 中位数为 1.285 / 1.642 s，客户端 TPOT 近似中位数为 14.19 / 9.68 ms，按前文门槛统计的 Goodput 近似中位数为 1.042 / 0.344 请求每秒。按输入对齐后，36/40 条生成序列完全一致，4 条存在差异。TPOT 近似包含尾部响应和客户端开销。
 - **128K。** 两种配置各赢两对，4/4 条生成序列一致。服务端首轮报告的 Prefill 耗时为 54.41 / 63.41 s。之后 8192 的三次 Prefill 都在 6.70–6.74 s，其中两次从客户端首个 SSE 事件到响应结束仍花了 31.65 s 和 39.02 s。波动出现在不同时间窗口，具体依赖或物理原因仍待识别。
-- **实机批次。** 按服务 PID、客户端串行运行顺序和新 token 总数核对日志，突发负载的 4096 / 8192 分别有 10–11 / 6–7 个 Prefill 批，128K 为 32 / 16 批。切片保留了每批新增序列数与 token 数。日志缺少请求级身份及 CUDA 关联，能核对批次组成，无法还原主机提交与设备工作重叠。[批次切片](../../experiments/qwen/data/p0_serving_batches.json)
-- **轨迹与时钟。** 每种分块各采了一次独立插桩突发负载，记录到 11 / 7 个 Prefill 范围。按 CUDA runtime 与 driver 关联检查，4096 的 103,229 个 kernel 中未发现完成早于关联宿主调用开始的情况，8192 的 96,019 个 kernel 中有 15,181 个违反该顺序。8192 的跨 CPU/GPU 比较因而无效。名义 1 秒的设备轮询也出现了 50.09 / 58.54 秒的采样间隔，无法据此做时钟归一化。[轨迹摘要](../../experiments/qwen/data/p0_serving_trace.json) · [遥测覆盖](../../experiments/qwen/data/p0_serving_telemetry.json)
-- **仿真对照。** 仿真用总 token 预算，4096/8192 在突发负载下有 12/6 步含 Prefill，其中 8/2 步混合 Decode。实机使用分块上限，`max_prefill_tokens=16384` 且禁用混合组批。当前仿真预测突发负载下 8192 完工更早，与两组启动顺序下的实测方向相反。批次约束、实机接受长度和运行状态均可能影响差值，每多一步 Prefill 的关键路径主机增量仍待辨识。8.15 和 11.07 ms 仍是仿真条件下的边界。[仿真批次探针](../../experiments/qwen/p0_reference.py)
+- **实机批次。** 按服务 PID、客户端串行运行顺序和新 token 总数核对日志，突发负载的 4096 / 8192 分别有 10–11 / 6–7 个 Prefill 批，128K 为 32 / 16 批。切片保留了每批新增序列数与 token 数。日志缺少请求级身份及 CUDA 关联，能核对批次组成，无法还原主机提交与设备工作重叠。[批次切片](../../../experiments/qwen/data/p0_serving_batches.json)
+- **轨迹与时钟。** 每种分块各采了一次独立插桩突发负载，记录到 11 / 7 个 Prefill 范围。按 CUDA runtime 与 driver 关联检查，4096 的 103,229 个 kernel 中未发现完成早于关联宿主调用开始的情况，8192 的 96,019 个 kernel 中有 15,181 个违反该顺序。8192 的跨 CPU/GPU 比较因而无效。名义 1 秒的设备轮询也出现了 50.09 / 58.54 秒的采样间隔，无法据此做时钟归一化。[轨迹摘要](../../../experiments/qwen/data/p0_serving_trace.json) · [遥测覆盖](../../../experiments/qwen/data/p0_serving_telemetry.json)
+- **仿真对照。** 仿真用总 token 预算，4096/8192 在突发负载下有 12/6 步含 Prefill，其中 8/2 步混合 Decode。实机使用分块上限，`max_prefill_tokens=16384` 且禁用混合组批。当前仿真预测突发负载下 8192 完工更早，与两组启动顺序下的实测方向相反。批次约束、实机接受长度和运行状态均可能影响差值，每多一步 Prefill 的关键路径主机增量仍待辨识。8.15 和 11.07 ms 仍是仿真条件下的边界。[仿真批次探针](../../../experiments/qwen/p0_reference.py)
 
-用 `python -m review.p0_serving_score experiments/qwen/data/p0_serving.jsonl` 重跑配对和逐请求评分。采集记录保留了服务启动条件、源码身份的核查边界和目标机恢复方式。[采集记录](../../review/p0_serving_live_preflight.md)
+用 `python -m review.p0_serving_score experiments/qwen/data/p0_serving.jsonl` 重跑配对和逐请求评分。采集记录保留了服务启动条件、源码身份的核查边界和目标机恢复方式。[采集记录](../../../review/p0_serving_live_preflight.md)
 
 <a id="host-backpressure"></a>
 
 ### 非混合组批对齐与主机命令队列背压消融
 
-为消除混合组批契约偏差与单一 `15 ms` 串行主机假设，运行库已为四个 batcher 补充可选参数 `allow_mixed_batch`（默认 `True` 保持旧快照兼容；`False` 强制纯 Prefill / 纯 Decode 批），并将有限深度 Host–GPU 命令队列正式沉淀为标准执行积木 `command_ring_buffer@1`（[command_queue.py](../../infrarig/components/execution/command_queue.py)）。[host_backpressure.py](../../experiments/qwen/host_backpressure.py) 直接复用 `command_ring_buffer@1` 与守恒 GPU 段适配器重放同一 `v3_burst.json`（零 MFU/MBU 拟合）：
+为消除混合组批契约偏差与单一 `15 ms` 串行主机假设，运行库已为四个 batcher 补充可选参数 `allow_mixed_batch`（默认 `True` 保持旧快照兼容；`False` 强制纯 Prefill / 纯 Decode 批），并将有限深度 Host–GPU 命令队列正式沉淀为标准执行积木 `command_ring_buffer@1`（[command_queue.py](../../../infrarig/components/execution/command_queue.py)）。[host_backpressure.py](../../../experiments/qwen/host_backpressure.py) 直接复用 `command_ring_buffer@1` 与守恒 GPU 段适配器重放同一 `v3_burst.json`（零 MFU/MBU 拟合）：
 
 | 变体（4 × 10K 突发，`cap=2`） | 4096 完工 ms（步数） | 8192 完工 ms（步数） | 8192 / 4096 | 暴露主机 ms | 同步等待 ms | 队列背压 ms |
 |---|---:|---:|---:|---:|---:|---:|
@@ -152,13 +152,13 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 | 非混合 + `cmd_ring`（`spec≈1.2`，开启同步） | 2381.46（10p/0m） | 2366.00（6p/0m） | 0.9935 | 161.16 / 147.72 | 1386.6 / 1384.8 | 0.0 / 0.0 |
 | 实机中位数（`p0_serving.jsonl`，按 `max(req.wall_s)`） | 2383.9（10–11p/0m） | 2898.8（6–7p/0m） | 1.216 | — | — | — |
 
-- **批次结构对齐。** `allow_mixed_batch=False, policy="prefill_first"` 将突发负载修正为 `10–11 / 6–7` 个纯 Prefill 步（`0` 混合步），与 [p0_serving_batches.json](../../experiments/qwen/data/p0_serving_batches.json) 及 `p0_serving_trace.json` 一致；128K 长请求保持 `32 / 16` 个纯 Prefill 步（`cmd_ring` `D=4` 开启/关闭同步分别得 `6906.40/6840.45 ms` 与 `6860.03/6817.26 ms`，比值 `0.9905 / 0.9938`，`sync_wait` 从 `4538.7/4527.7 ms` 转移为 `ring_backpressure` `2984.6/2997.9 ms`）。
+- **批次结构对齐。** `allow_mixed_batch=False, policy="prefill_first"` 将突发负载修正为 `10–11 / 6–7` 个纯 Prefill 步（`0` 混合步），与 [p0_serving_batches.json](../../../experiments/qwen/data/p0_serving_batches.json) 及 `p0_serving_trace.json` 一致；128K 长请求保持 `32 / 16` 个纯 Prefill 步（`cmd_ring` `D=4` 开启/关闭同步分别得 `6906.40/6840.45 ms` 与 `6860.03/6817.26 ms`，比值 `0.9905 / 0.9938`，`sync_wait` 从 `4538.7/4527.7 ms` 转移为 `ring_backpressure` `2984.6/2997.9 ms`）。
 - **QSA 等待转移复现。** 在 `4096` 突发下关闭每段显式同步后，`sync_wait` 从 `1396.3 ms` 降为 `0`，但 `ring_backpressure` 从 `0` 升至 `916.6 ms`（`D=1/2/4/8` 分别为 `1396.3 / 1226.9 / 916.6 / 296.0 ms`），端到端真实缩短仅 `16.03 ms`（恰好等于消失的暴露主机空泡），与实机轨迹中“流同步消失、等待转移到下游 Launch/Memcpy”的现象一致。
 - **消除伪偏好并隔离真实缺口。** 静态 `15 ms` 人为制造了 `8192` 快 `67–101 ms` 的伪结论；替换为拆分主机开销与 `CommandRingBuffer` 后，`8192 / 4096` 收敛至 `0.992–0.996`（3% 并列带内）。代入实测接受长度 `≈1.2` 后，`4096` 仿真为 `2381.46 ms`（实测 `2383.9 ms`），而 `8192` 仍差 **`+532.8 ms`**（实测单步 Prefill `466–600 ms` 约为 `4096` `165 ms` 的 2.8×，而非 2.0×）。这一缺口被干净隔离到 `8192` 单步 GPU/运行时非线性执行代价上，未做任何事后参数拟合。外部体系结构与分布式仿真器的源码参照边界见 [SIMULATOR_SURVEY.md](SIMULATOR_SURVEY.md)。
 
-## 研究三 · 独立候选已隔离，尚未冻结
+## 研究三 · 独立留出候选与预注册规则
 
-P0 登记了历史暴露范围，包括原 T6、36 点诊断、CTA 计数、既往服务实验与本轮 4096/8192 组合。V3 预留相同任务下的向量化加载实现，V2 预留固定 N/K 下的两组新专家负载分布，服务级预留三个不同长度请求的冷前缀混合负载。记录了候选身份、允许证据、历史检索边界和冻结条件。新颖性仍需在冻结前核对实际候选来源与既往运行记录。[候选清单](../../experiments/validation/holdout_manifest.json)
+P0 登记了历史暴露范围，包括原 T6、36 点诊断、CTA 计数、既往服务实验与本轮 4096/8192 组合。V3 预留相同任务下的向量化加载实现，V2 预留固定 N/K 下的两组新专家负载分布，服务级预留三个不同长度请求的冷前缀混合负载。记录了候选身份、允许证据、历史检索边界和冻结条件。新颖性仍需在冻结前核对实际候选来源与既往运行记录。[候选清单](../../../experiments/validation/holdout_manifest.json)
 
 **先隔离留出集，再开发局部模型。** 研究二确定决定排序的调用、形状、依赖和误差预算。研究一对这些真实执行计划比较成本模型，将预测接回服务图重放。研究三分别检验以下两层，禁止用 T6 FP32 的误差倍数直接调整 Qwen4 NVFP4。
 
@@ -169,9 +169,9 @@ P0 登记了历史暴露范围，包括原 T6、36 点诊断、CTA 计数、既�
 
 <a id="targets"></a>
 
-### 建议目标，待盲测协议确定
+### 盲测通用参考门限
 
-| 任务 | 讨论起点 |
+| 任务 | 参考门限 |
 |---|---|
 | 算子时间与收益方向 | MAPE ≤20%，超过预定噪声和并列范围的方向判断准确率 ≥80%，同时报告可判断对数 |
 | 唯一推荐 | 覆盖率 ≥60%，已推荐方案最大损失 ≤10% |
@@ -179,13 +179,13 @@ P0 登记了历史暴露范围，包括原 T6、36 点诊断、CTA 计数、既�
 | 服务级选择 | 在质量与服务约束下选型损失 ≤5% |
 | 研究成本 | 分列建模、求解和保留候选复测成本，与全量实测及简单策略比较 |
 
-各任务分别验收。应按测量噪声、风险与样本量预定适用门槛、统计口径和计算预算。上述数字尚未冻结，当前 3% 并列带只用于诊断。
+各任务分别验收，具体阈值、统计口径与计算预算由各独立盲测协议在冻结前明确锁定。
 
 <a id="direction-c-live"></a>
 
 ### 方向 C · 活体 SGLang 混部、非线性争用、QoS 闭环与故障剖面实机校验（RTX 5090 D）
 
-在 `campus-target`（RTX 5090 D 32 GB，WSL2 `Ubuntu-Qwen4`）上复用未修改的既有 `/opt/qwen4/run_qwen4.sh`（SGLang `Qwen4-35B-A3B-NVFP4` + DFLASH + HiCache，端口 `10061`，常驻显存 `29645 / 32607 MiB`），完成四组随机交错实机测量，原始数据归档至 `experiments/colocation/data/`，离线 Schema v1 DES 校验入口为 [direction_c_live.py](../../experiments/colocation/direction_c_live.py)：
+在 `campus-target`（RTX 5090 D 32 GB，WSL2 `Ubuntu-Qwen4`）上复用未修改的既有 `/opt/qwen4/run_qwen4.sh`（SGLang `Qwen4-35B-A3B-NVFP4` + DFLASH + HiCache，端口 `10061`，常驻显存 `29645 / 32607 MiB`），完成四组随机交错实机测量，原始数据归档至 `experiments/colocation/data/`，离线 Schema v1 DES 校验入口为 [direction_c_live.py](../../../experiments/colocation/direction_c_live.py)：
 
 - **C1 · `ResourcePolicy`（`shared` / `fatpipe` / `nonlinear`）**：
   - *消费卡 PCIe 单 Copy Engine 检验（C1a）*：64 MiB 双向 `H2D + D2H` 并发实测 `45.28 GB/s`（`2.964 ms`），`sharing='shared'` 预测 `44.75 GB/s`（误差 **`1.16%`**），而理想数据中心 `sharing='fatpipe'` 高估 **`+68.54%`**（`76.31 GB/s`），证实硬件策略需显式区分单/双拷贝引擎。
@@ -200,17 +200,17 @@ P0 登记了历史暴露范围，包括原 T6、36 点诊断、CTA 计数、既�
 
 <a id="phase3-gates"></a>
 
-## 阶段 3 三道事前盲测闸门收口结果（M1–M4）
+## 独立留出盲测汇总结果
 
-四项独立任务（M1、M2a、M2b、M3a/M3b）已全部完成并经离线哈希与双后端复核；所有冻结文件及锁定的源代码均未事后改动，RTX 5090 D 已恢复 `0 MiB, 0 %` 空闲：
+以下算子、诊断、混合轨迹回放与服务/混部事前留出盲测均已完成冻结、独立实机揭晓与离线哈希/双后端复核；所有冻结文件及锁定的源代码均未事后改动：
 
-| 闸门 | 候选 / 交付 | 关键实测与预测指标 | 门禁判定 |
+| 验证项 | 候选 / 交付 | 关键实测与预测指标 | 结论 |
 |---|---|---|---|
-| **3.1 · 算子未见形状** | `V2-new-shapes`（RTX 4070 Laptop，`v2_graded=[113,89,59,39]`、`v2_extreme=[281,9,7,3]`） | 最大 rel MAD `0.357%`；方向 **`4/4 (100%)`**；3% 筛选集 `["16"]` 最大损失 **`0.00%`**；包络 `6/6`；求解 `0.043–0.164 s`；**中心 6 点 MAPE `27.79%`**（相对 `physical` `73.46%` 降 `-45.67 pp`，相对 `pipeline` `55.92%` 降 `-28.13 pp`）；共识弃权（`fast` 情景 `M=8/16` 并列） | **部分通过 / 诚实记录**（MAPE 超 `20%` 门限 `+7.79 pp`；事后诊断见 `v2_extreme` 在 `r=3` 触发 SM `1980→2475 MHz` 升频）。[报告](../../experiments/grouped/V2_SHAPES_RESULTS.md) |
-| **3.2a · `8192` 根因隔离** | RTX 5090 D 4 份干净 `nsys 2026.1.3` 轨迹 + `2×2` 因果干预 | 全 4 份轨迹 **`0` 跨时钟域违例**；仅将 `--max-total-tokens 524288→131072`（释放 `2.28 GiB`），`8192` 突发完工 **`3140.5→2220.1 ms`（`-920.4 ms`，快于 `4096`）**，证实 `+532.8 ms` 根因为 **Windows WDDM/WSL2 隐性显存溢页/驻留驱逐**（`MOE_GG` 奇/偶 + `qsa_q_prep` 解释 `100.1%` 增量，峰值功耗反降 `-83.4 W`）。零拟合 SimGrid 风格溢出项（`V_cap=0.90×32607 MiB`）保留 `4096=2381.5 ms` 并解释 **`111.1%`** 残差（`8192=2958.2 ms`） | **PASS**。[诊断](PREFILL_8192_DIAGNOSIS.md) |
-| **3.2b · `v0.2B` 混合回放** | [hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py) | 精确校验 `p0-trace4096.gz`（`0` 违例），精确拒绝 `p0-trace8192.gz`（`15,181` 违例）；Schema v1 `Heap/SimPy` 等价、DAG `depends_on`、误差守恒最早分歧定位与 L1 Perfetto 导出全部通过；交叉核验 M2a 干净轨迹消除 `8192_mt524288` `+592.16 ms`（`74.4%`）`step_service_delta`（`strict_0.89` 达 `-1.11 ms / 0` 分歧步） | **PASS**。[单测](../../tests/integration/test_hybrid_trace_replay.py) |
-| **3.3a · 混合冷前缀服务盲测** | `service-mixed-cold`（`[6144, 9216, 14336]`，`cap=2`，`max_total_tokens=524288`，`chunk ∈ {2048,4096,8192}`，`6` 随机区组 `18/18` 有效、`54/54` 冷前缀） | 实测 `2048=1473.7 ms`（Goodput `1.357 rps`）< `4096=1894.0 ms`（`+28.52%`）< `8192=1964.7 ms`（`+33.31%`）；Triton `<1 GiB` 警告 `0/6→3/6→6/6`、峰值功耗 `485.9→397.9→391.5 W` 再次印证 WDDM 溢页。冻结模型：`strict_0.89` 命中 **`3/3`（`100%`）排序、`0.0%` Regret**（选 `2048`）；`central_0.90` MAPE `16.65%`、排序 `2/3`；`optimistic_0.95`（忽略溢页）排序 **`0/3`**；跨情景共识诚实弃权且一致排除 `8192`（避免 `+33.31%` makespan / `+6.83%` goodput 损失） | **PASS（溢页机制验证 / 共识弃权）**。[报告](../../experiments/qwen/SERVICE_MIXED_COLD_RESULTS.md) |
-| **3.3b · 混部 QoS 盲测** | `coloc-qos-unseen`（24 s 双峰潮汐 × 6 点 QoS 网格，`3` 随机区组 `24/24` 有效，最大 rel MAD `6.05%`） | 主联合 SLO（`severe<=25%` 且 `p95<=13 ms`）：`central` 与 `pessimistic` 分类准确率均达 **`100.0% (6/6)`** 且均命中实测唯一最优 **`h9.5_s6500`（`0.0%` Regret）**；`pessimistic` 的 `p95 MAE=0.184 ms`、`BE MAPE=8.96%`、`severe MAE=6.03 pp`；`h9.5` vs `h11.0` 锁低悬崖 **3/3 区组**复现（实测 BE 跳升 `11.40×` vs 预测 `9.74×`）；共识因 `optimistic` 差异诚实弃权 | **PASS（SLO 100% / 悬崖复现 / 共识弃权）**。[报告](../../experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md) |
+| **算子未见形状** | `V2-new-shapes`（RTX 4070 Laptop，`v2_graded=[113,89,59,39]`、`v2_extreme=[281,9,7,3]`） | 最大 rel MAD `0.357%`；方向 **`4/4 (100%)`**；3% 筛选集 `["16"]` 最大损失 **`0.00%`**；包络 `6/6`；求解 `0.043–0.164 s`；**中心 6 点 MAPE `27.79%`**（相对 `physical` `73.46%` 降 `-45.67 pp`，相对 `pipeline` `55.92%` 降 `-28.13 pp`）；共识弃权（`fast` 情景 `M=8/16` 并列） | **部分通过 / 诚实记录**（MAPE 超 `20%` 门限 `+7.79 pp`；事后诊断见 `v2_extreme` 在 `r=3` 触发 SM `1980→2475 MHz` 升频）。[报告](../../../experiments/grouped/V2_SHAPES_RESULTS.md) |
+| **`8192` 根因隔离** | RTX 5090 D 4 份干净 `nsys 2026.1.3` 轨迹 + `2×2` 因果干预 | 全 4 份轨迹 **`0` 跨时钟域违例**；仅将 `--max-total-tokens 524288→131072`（释放 `2.28 GiB`），`8192` 突发完工 **`3140.5→2220.1 ms`（`-920.4 ms`，快于 `4096`）**，证实 `+532.8 ms` 根因为 **Windows WDDM/WSL2 隐性显存溢页/驻留驱逐**（`MOE_GG` 奇/偶 + `qsa_q_prep` 解释 `100.1%` 增量，峰值功耗反降 `-83.4 W`）。零拟合 SimGrid 风格溢出项（`V_cap=0.90×32607 MiB`）保留 `4096=2381.5 ms` 并解释 **`111.1%`** 残差（`8192=2958.2 ms`） | **PASS**。[诊断](PREFILL_8192_DIAGNOSIS.md) |
+| **`v0.2B` 混合回放** | [hybrid_replay.py](../../../infrarig/analysis/hybrid_replay.py) | 精确校验 `p0-trace4096.gz`（`0` 违例），精确拒绝 `p0-trace8192.gz`（`15,181` 违例）；Schema v1 `Heap/SimPy` 等价、DAG `depends_on`、误差守恒最早分歧定位与 L1 Perfetto 导出全部通过；交叉核验干净轨迹消除 `8192_mt524288` `+592.16 ms`（`74.4%`）`step_service_delta`（`strict_0.89` 达 `-1.11 ms / 0` 分歧步） | **PASS**。[单测](../../../tests/integration/test_hybrid_trace_replay.py) |
+| **混合冷前缀服务盲测** | `service-mixed-cold`（`[6144, 9216, 14336]`，`cap=2`，`max_total_tokens=524288`，`chunk ∈ {2048,4096,8192}`，`6` 随机区组 `18/18` 有效、`54/54` 冷前缀） | 实测 `2048=1473.7 ms`（Goodput `1.357 rps`）< `4096=1894.0 ms`（`+28.52%`）< `8192=1964.7 ms`（`+33.31%`）；Triton `<1 GiB` 警告 `0/6→3/6→6/6`、峰值功耗 `485.9→397.9→391.5 W` 再次印证 WDDM 溢页。冻结模型：`strict_0.89` 命中 **`3/3`（`100%`）排序、`0.0%` Regret**（选 `2048`）；`central_0.90` MAPE `16.65%`、排序 `2/3`；`optimistic_0.95`（忽略溢页）排序 **`0/3`**；跨情景共识诚实弃权且一致排除 `8192`（避免 `+33.31%` makespan / `+6.83%` goodput 损失） | **PASS（溢页机制验证 / 共识弃权）**。[报告](../../../experiments/qwen/SERVICE_MIXED_COLD_RESULTS.md) |
+| **混部 QoS 盲测** | `coloc-qos-unseen`（24 s 双峰潮汐 × 6 点 QoS 网格，`3` 随机区组 `24/24` 有效，最大 rel MAD `6.05%`） | 主联合 SLO（`severe<=25%` 且 `p95<=13 ms`）：`central` 与 `pessimistic` 分类准确率均达 **`100.0% (6/6)`** 且均命中实测唯一最优 **`h9.5_s6500`（`0.0%` Regret）**；`pessimistic` 的 `p95 MAE=0.184 ms`、`BE MAPE=8.96%`、`severe MAE=6.03 pp`；`h9.5` vs `h11.0` 锁低悬崖 **3/3 区组**复现（实测 BE 跳升 `11.40×` vs 预测 `9.74×`）；共识因 `optimistic` 差异诚实弃权 | **PASS（SLO 100% / 悬崖复现 / 共识弃权）**。[报告](../../../experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md) |
 
 **剩余未验证与边界说明**：
 1. **RTX 4070 Laptop 锁频复测与 `M=4/8/16` 扁平化差异**：`V2-new-shapes` 未改冻结预测，其中心 MAPE `27.79%` 仍超 `20%` 门限（`v2_graded` 名义 `1980 MHz` 下实测 `22.16/22.21/21.31 μs` 较预测更平），需后续另立锁频新协议诊断。

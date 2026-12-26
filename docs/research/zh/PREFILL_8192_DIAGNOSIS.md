@@ -1,6 +1,6 @@
 # Qwen4 `chunked_prefill_size=8192` 异常慢速诊断报告（Gate 3.2）
 
-> 证据边界：本文所有实测数据来自 `campus-target` RTX 5090 D（`32,607 MiB` GDDR7，WSL2 `Ubuntu-Qwen4` / Windows WDDM，`nsys 2026.1.3` + CUDA 13.0 + PyTorch `2.14.1+cu130`），归档切片见 [p0_8192_clean_trace.json](../../experiments/qwen/data/p0_8192_clean_trace.json)，离线复现脚本见 [prefill_8192_diagnosis.py](../../experiments/qwen/prefill_8192_diagnosis.py)。`/opt/qwen4/run_qwen4.sh` 与仓库核心层均未改动。
+> 证据边界：本文所有实测数据来自 `campus-target` RTX 5090 D（`32,607 MiB` GDDR7，WSL2 `Ubuntu-Qwen4` / Windows WDDM，`nsys 2026.1.3` + CUDA 13.0 + PyTorch `2.14.1+cu130`），归档切片见 [p0_8192_clean_trace.json](../../../experiments/qwen/data/p0_8192_clean_trace.json)，离线复现脚本见 [prefill_8192_diagnosis.py](../../../experiments/qwen/prefill_8192_diagnosis.py)。`/opt/qwen4/run_qwen4.sh` 与仓库核心层均未改动。
 
 ## 一、核心结论（一句话）
 
@@ -91,7 +91,7 @@
 
 ## 五、外部标杆仿真器结构不变量映射
 
-按 [CONTRIBUTING.md](CONTRIBUTING.md#优先参考业界标杆仿真器实现) 与 [SIMULATOR_SURVEY.md](SIMULATOR_SURVEY.md)：
+按 [CONTRIBUTING.md](../../zh/CONTRIBUTING.md#优先参考业界标杆仿真器实现) 与 [SIMULATOR_SURVEY.md](SIMULATOR_SURVEY.md)：
 
 | 机制维度 | 上游标杆实现 | 抽离的轻量结构不变量 |
 |---|---|---|

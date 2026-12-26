@@ -1,12 +1,12 @@
 [中文](../zh/SUFFICIENCY.md)
 
-# Model sufficiency · First comparisons and joint selection
+# Model sufficiency · Ablations, mechanism checks & blind holdouts
 
-The first two [studies](ROADMAP.md#sufficiency) distinguish retrospective scores, simulated thresholds and device observations. Study three has no frozen candidates, thresholds or forecasts yet. The original [T6 reveal](T4_T6_RESULTS.md) retains its six-point MAPE of 73.53%.
+This document summarizes the three sufficiency [studies](../../en/ROADMAP.md#sufficiency), strictly separating retrospective diagnostics, simulated sensitivity boundaries, and prospectively frozen blind hardware evaluations (see [Prospective Blind Holdout Summary](#phase3-gates)). The original [T6 reveal](T4_T6_RESULTS.md) retains its archived six-point MAPE of 73.53%.
 
 ## 1. Distinguishing implementations
 
-The [ablation](../../experiments/grouped/sufficiency.py) averages the two warm window medians from [T6 diagnostics](T6_DIAGNOSIS.md). Two devices, two loads and three implementations yield 12 choices among M=4/8/16. Predictions within 3% of the fastest tie. Only a unique selection has regret, computed as measured time divided by the measured minimum minus one.
+The [ablation](../../../experiments/grouped/sufficiency.py) averages the two warm window medians from [T6 diagnostics](T6_DIAGNOSIS.md). Two devices, two loads and three implementations yield 12 choices among M=4/8/16. Predictions within 3% of the fastest tie. Only a unique selection has regret, computed as measured time divided by the measured minimum minus one.
 
 | Model | MAPE over 36 points | Selected | Worst regret among selections |
 |---|---:|---:|---:|
@@ -15,7 +15,7 @@ The [ablation](../../experiments/grouped/sufficiency.py) averages the two warm w
 | Add load dependencies, outstanding limits and synchronization | 39.53% | 4/12 | 0% |
 | Allow prefetch overlap at 15 transitions | 40.04% | 4/12 | 0% |
 
-Both zeroes cover the original implementation only. The two detailed models abstain on all eight other cases. Frozen and fixed-efficiency controls are rescored separately against warm 4070 observations. The [TileSight grouped adapter](../../infrarig/library/tile_grouped.py) currently requires H200 FP16 and one N strip. These FP32 SIMT multi-strip cases lack a matched comparison.
+Both zeroes cover the original implementation only. The two detailed models abstain on all eight other cases. Frozen and fixed-efficiency controls are rescored separately against warm 4070 observations. The [TileSight grouped adapter](../../../infrarig/library/tile_grouped.py) currently requires H200 FP16 and one N strip. These FP32 SIMT multi-strip cases lack a matched comparison.
 
 Diagnostic assumptions include 1 μs dispatch, 36 SMs at 1.98 GHz or 170 at 2.4 GHz, with otherwise common rates. Original loads serialize by assumption. Staging and prefetch allow four outstanding loads at 256 cycles per round. Sweep latency over 64/128/256/512 cycles and width over 1/2/4/8. The reported CPU timing covers formula evaluation only.
 
@@ -46,7 +46,7 @@ A fixed Prefetch M8 choice identified after reveal also had just 3.94% worst reg
 
 ### P0 joint scoring
 
-The evaluator scores tile selection within one implementation, implementation selection at a fixed tile size, and joint selection. Pipeline retained multiple candidates in all four joint decisions under the 3% prediction band, so unique recommendation coverage was 0/4. Of 144 candidate pairs, 17 had measured gaps within 3%. Pipeline gave 106 correct directions, 12 incorrect directions, and 9 abstentions across the other 127 pairs. The 3% band is a diagnostic convention pending an independent noise estimate. [Evaluator](../../experiments/grouped/evaluation.py)
+The evaluator scores tile selection within one implementation, implementation selection at a fixed tile size, and joint selection. Pipeline retained multiple candidates in all four joint decisions under the 3% prediction band, so unique recommendation coverage was 0/4. Of 144 candidate pairs, 17 had measured gaps within 3%. Pipeline gave 106 correct directions, 12 incorrect directions, and 9 abstentions across the other 127 pairs. The 3% band is a diagnostic convention pending an independent noise estimate. [Evaluator](../../../experiments/grouped/evaluation.py)
 
 | Device and load | Matched K | Pipeline regret after retest | Work-and-wave baseline regret after retest | Expected uniform random K regret after retest |
 |---|---:|---:|---:|---:|
@@ -61,7 +61,7 @@ Retest regret uses the measured fastest option within the shortlist. The work-an
 
 ### Direction B · Sub-core CTA barrier hiding & static SASS scoreboard model
 
-Extracting structural invariants from GPGPU-Sim (`shader.cc` sub-core `i % 4` warp distribution and `barrier_set_t` CTA-scoped barriers, `scoreboard.cc` `checkCollision`, and `abstract_hardware_model.cc` unified `ldst_unit` wavefront counting) and Accel-Sim ([SIMULATOR_SURVEY.md](../zh/SIMULATOR_SURVEY.md)), [subcore_model.py](../../experiments/grouped/subcore_model.py) evaluates all 36 T6 points and 12 V3 points with **zero runtime fitting** (keeping frozen `36 SM / 1.98 GHz`, `170 SM / 2.40 GHz`, `32 B/SM/cycle` L2, `256`-cycle load latency, and static occupancy `24/12/6` from `v3_frozen.json`, at `~4.2 μs/point`):
+Extracting structural invariants from GPGPU-Sim (`shader.cc` sub-core `i % 4` warp distribution and `barrier_set_t` CTA-scoped barriers, `scoreboard.cc` `checkCollision`, and `abstract_hardware_model.cc` unified `ldst_unit` wavefront counting) and Accel-Sim ([SIMULATOR_SURVEY.md](../zh/SIMULATOR_SURVEY.md)), [subcore_model.py](../../../experiments/grouped/subcore_model.py) evaluates all 36 T6 points and 12 V3 points with **zero runtime fitting** (keeping frozen `36 SM / 1.98 GHz`, `170 SM / 2.40 GHz`, `32 B/SM/cycle` L2, `256`-cycle load latency, and static occupancy `24/12/6` from `v3_frozen.json`, at `~4.2 μs/point`):
 
 | Metric | Prior baseline (`pipeline` / V3 `physical`) | `subcore` (zero-fit) | Delta |
 |---|---:|---:|---|
@@ -78,7 +78,7 @@ Extracting structural invariants from GPGPU-Sim (`shader.cc` sub-core `i % 4` wa
 
 ## 2. Service decisions under error
 
-The [Qwen4 study](../../experiments/qwen/sensitivity.py) replays the [v3 export](../../experiments/qwen/data/v3_burst.json) with source and config matching the [T5 hashes](../../experiments/qwen/data/pv.json). Four simultaneous 10240-token requests or one 131072-token request each generate 32 tokens. Sweep total token budgets 2048/4096/8192 including decode and admission caps 1/2 for bursts, 2 for long. Keep graph coverage at two sequences and seed 42.
+The [Qwen4 study](../../../experiments/qwen/sensitivity.py) replays the [v3 export](../../../experiments/qwen/data/v3_burst.json) with source and config matching the [T5 hashes](../../../experiments/qwen/data/pv.json). Four simultaneous 10240-token requests or one 131072-token request each generate 32 tokens. Sweep total token budgets 2048/4096/8192 including decode and admission caps 1/2 for bursts, 2 for long. Keep graph coverage at two sequences and seed 42.
 
 Perturb effective GPU Flow work by ±5/10/20/50% with fixed external arrivals. Applying the same perturbation across designs retains 8192/2 as fastest. Applied to 8192 alone, the estimated slowdown crossing against 4096 at cap two depends on extra host time per prefill step. The program retains measured simulation gaps and interpolation brackets.
 
@@ -93,7 +93,7 @@ Without the extra host term, both budgets already tie within 3%. Crossings measu
 
 At 2048/2 burst clients finish at 2412.19 ms and the simulation drains at 2413.36 ms. Illustrative goodput counts requests meeting TTFT of 2 s for bursts or 8 s for long and TPOT of 20 ms, divided by seconds until the last client finishes. With all operators 20% slower, 8192/2 finishes the burst fastest but passes only two requests versus three for 4096/2.
 
-The [Strata control](../../experiments/strata/sensitivity.py) uses the calibrated v1 no-fault-wait scenario. Compute finishes last in 62 of 1560 layer windows. Reducing compute or the entire prefetch branch by 20% saves 0.082 or 6.245 ms per token respectively under a serial-layer fork/join assumption.
+The [Strata control](../../../experiments/strata/sensitivity.py) uses the calibrated v1 no-fault-wait scenario. Compute finishes last in 62 of 1560 layer windows. Reducing compute or the entire prefetch branch by 20% saves 0.082 or 6.245 ms per token respectively under a serial-layer fork/join assumption.
 
 <a id="host"></a>
 
@@ -108,7 +108,7 @@ With admission capped at two, let $h$ be extra serial milliseconds before each f
 
 Solve $T_{4096}=1.03T_{8192}$, checked at 8/9 and 11/12 ms. Below these thresholds the budgets tie. The earlier operator slowdown experiment instead measures a strict order reversal. Replay each budget separately if exposed host time or overlap differs. Measure the incremental critical path cost of one more prefill step.
 
-The [QSA control](../zh/PREFILL_CTA_DIAGNOSIS.md) used 2048-token chunks. Each of 100 baseline ranges included a 4 B copy and a stream synchronization. The alternative launched a device conversion kernel and removed synchronization in those ranges. Other APIs still showed long waits. Grouping [untraced pairs](../../experiments/qwen/data/qsa_toggle_interleaved.json) by `first` gives these medians of `ttft_delta_s` (candidate minus baseline).
+The [QSA control](../zh/PREFILL_CTA_DIAGNOSIS.md) used 2048-token chunks. Each of 100 baseline ranges included a 4 B copy and a stream synchronization. The alternative launched a device conversion kernel and removed synchronization in those ranges. Other APIs still showed long waits. Grouping [untraced pairs](../../../experiments/qwen/data/qsa_toggle_interleaved.json) by `first` gives these medians of `ttft_delta_s` (candidate minus baseline).
 
 | Order | Candidate faster | Median paired TTFT difference |
 |---|---:|---:|
@@ -122,7 +122,7 @@ Only five pairs per order, different inputs, incomplete clock records and within
 
 ### P0 device comparison for 4096 and 8192
 
-An isolated SGLang service on RTX 5090 D changed `chunked_prefill_size` across matched synthetic inputs. Admission was capped at two. Both settings used FP4 KV, Exact-V FP16 PV, DFLASH, and HiCache with mixed batching and prefill CUDA Graphs disabled. All 88 accepted requests had cold prefixes and generated 32 tokens. Bursts had ten pairs, five in each configuration order. The second group ran 8192 after long requests in the same process, so the process histories differed. Long requests had four pairs in 4096-first order. Earlier runs that overlapped an undrained request were excluded. [Observation slice](../../experiments/qwen/data/p0_serving.jsonl)
+An isolated SGLang service on RTX 5090 D changed `chunked_prefill_size` across matched synthetic inputs. Admission was capped at two. Both settings used FP4 KV, Exact-V FP16 PV, DFLASH, and HiCache with mixed batching and prefill CUDA Graphs disabled. All 88 accepted requests had cold prefixes and generated 32 tokens. Bursts had ten pairs, five in each configuration order. The second group ran 8192 after long requests in the same process, so the process histories differed. Long requests had four pairs in 4096-first order. Earlier runs that overlapped an undrained request were excluded. [Observation slice](../../../experiments/qwen/data/p0_serving.jsonl)
 
 | Workload | Valid runs per setting | Median 4096 wall | Median 8192 wall | Paired wall ratio 8192 / 4096 |
 |---|---:|---:|---:|---|
@@ -131,17 +131,17 @@ An isolated SGLang service on RTX 5090 D changed `chunked_prefill_size` across m
 
 - **Burst.** 4096 won all ten pairs. 8192 was 28.7% and 11.5% slower by the median paired ratio in the two configuration orders. For 4096 / 8192, median per-request TTFT was 1.285 / 1.642 s, median client TPOT proxy was 14.19 / 9.68 ms, and median goodput proxy under the earlier SLO was 1.042 / 0.344 requests/s. Generated token sequences matched in 36 of 40 corresponding requests. The TPOT proxy includes response tail and client overhead.
 - **128K.** Each setting won two pairs and all four generated sequences matched. Server-reported prefill took 54.41 / 63.41 s on the first pair. The other three 8192 prefills took 6.70–6.74 s. Two responses took another 31.65 s and 39.02 s after the first client SSE event. Variability occurs in separate windows. Dependency and device-level causes remain unidentified.
-- **Observed batches.** Scheduler PID, serial client run order, and new-token totals yield 10–11 / 6–7 prefill batches at 4096 / 8192 for the burst, and 32 / 16 for 128K. The slice preserves new sequence and token counts per batch. Measuring submission and device overlap requires request identity and CUDA correlations beyond the batch logs. [Batch slice](../../experiments/qwen/data/p0_serving_batches.json)
-- **Traces and clocks.** One separate instrumented burst per setting recorded 11 / 7 prefill scopes. Matching CUDA runtime and driver events showed zero of 103,229 kernels ending before the associated host call began at 4096. At 8192, 15,181 of 96,019 kernels violated that order, invalidating its cross-domain timing. The nominally one-second GPU polling also had gaps of 50.09 / 58.54 seconds, so clock-normalized comparison remains unavailable. [Trace summary](../../experiments/qwen/data/p0_serving_trace.json) · [Telemetry coverage](../../experiments/qwen/data/p0_serving_telemetry.json)
-- **Simulation comparison.** The simulator uses a total token budget. The 4096/8192 burst runs have 12/6 prefill-containing steps, including 8/2 mixed steps. The real service uses a chunk limit, `max_prefill_tokens=16384`, and no mixed batches. The simulator predicted faster burst completion at 8192, opposite to both measured configuration orders. The observed gap may include scheduling, speculative acceptance, and runtime state. The exposed critical-path host increment per additional step remains unidentified. The 8.15 and 11.07 ms thresholds remain conditional simulation results. [Simulation batch probe](../../experiments/qwen/p0_reference.py)
+- **Observed batches.** Scheduler PID, serial client run order, and new-token totals yield 10–11 / 6–7 prefill batches at 4096 / 8192 for the burst, and 32 / 16 for 128K. The slice preserves new sequence and token counts per batch. Measuring submission and device overlap requires request identity and CUDA correlations beyond the batch logs. [Batch slice](../../../experiments/qwen/data/p0_serving_batches.json)
+- **Traces and clocks.** One separate instrumented burst per setting recorded 11 / 7 prefill scopes. Matching CUDA runtime and driver events showed zero of 103,229 kernels ending before the associated host call began at 4096. At 8192, 15,181 of 96,019 kernels violated that order, invalidating its cross-domain timing. The nominally one-second GPU polling also had gaps of 50.09 / 58.54 seconds, so clock-normalized comparison remains unavailable. [Trace summary](../../../experiments/qwen/data/p0_serving_trace.json) · [Telemetry coverage](../../../experiments/qwen/data/p0_serving_telemetry.json)
+- **Simulation comparison.** The simulator uses a total token budget. The 4096/8192 burst runs have 12/6 prefill-containing steps, including 8/2 mixed steps. The real service uses a chunk limit, `max_prefill_tokens=16384`, and no mixed batches. The simulator predicted faster burst completion at 8192, opposite to both measured configuration orders. The observed gap may include scheduling, speculative acceptance, and runtime state. The exposed critical-path host increment per additional step remains unidentified. The 8.15 and 11.07 ms thresholds remain conditional simulation results. [Simulation batch probe](../../../experiments/qwen/p0_reference.py)
 
-Run `python -m review.p0_serving_score experiments/qwen/data/p0_serving.jsonl` to replay the paired and per-request scores. The acquisition record documents launch conditions, provenance limits, and target restoration. [Acquisition record](../../review/p0_serving_live_preflight.md)
+Run `python -m review.p0_serving_score experiments/qwen/data/p0_serving.jsonl` to replay the paired and per-request scores. The acquisition record documents launch conditions, provenance limits, and target restoration. [Acquisition record](../../../review/p0_serving_live_preflight.md)
 
 <a id="host-backpressure"></a>
 
 ### Non-hybrid batching alignment and command-queue backpressure ablation
 
-To fix the mixed-batch contract mismatch and replace the monolithic `15 ms` serial host term, all four batchers now expose optional `allow_mixed_batch` (default `True` for backward compatibility; `False` enforces phase-pure prefill or decode steps), and the bounded Host–GPU submission ring buffer is promoted into the standard execution catalog as `command_ring_buffer@1` ([command_queue.py](../../infrarig/components/execution/command_queue.py)). [host_backpressure.py](../../experiments/qwen/host_backpressure.py) directly instantiates `command_ring_buffer@1` with a work-conserving GPU segment adapter to replay `v3_burst.json` (zero MFU/MBU fitting):
+To fix the mixed-batch contract mismatch and replace the monolithic `15 ms` serial host term, all four batchers now expose optional `allow_mixed_batch` (default `True` for backward compatibility; `False` enforces phase-pure prefill or decode steps), and the bounded Host–GPU submission ring buffer is promoted into the standard execution catalog as `command_ring_buffer@1` ([command_queue.py](../../../infrarig/components/execution/command_queue.py)). [host_backpressure.py](../../../experiments/qwen/host_backpressure.py) directly instantiates `command_ring_buffer@1` with a work-conserving GPU segment adapter to replay `v3_burst.json` (zero MFU/MBU fitting):
 
 | Variant (4 × 10K burst, `cap=2`) | 4096 wall ms (steps) | 8192 wall ms (steps) | 8192 / 4096 | Exposed host ms | Sync wait ms | Ring backpressure ms |
 |---|---:|---:|---:|---:|---:|---:|
@@ -152,13 +152,13 @@ To fix the mixed-batch contract mismatch and replace the monolithic `15 ms` seri
 | Non-hybrid + `cmd_ring` (`spec≈1.2`, sync on) | 2381.46 (10p/0m) | 2366.00 (6p/0m) | 0.9935 | 161.16 / 147.72 | 1386.6 / 1384.8 | 0.0 / 0.0 |
 | Live median (`p0_serving.jsonl`, `max(req.wall_s)`) | 2383.9 (10–11p/0m) | 2898.8 (6–7p/0m) | 1.216 | — | — | — |
 
-- **Batch contract alignment.** `allow_mixed_batch=False, policy="prefill_first"` aligns the burst to `10–11 / 6–7` pure prefill steps (`0` mixed steps), matching [p0_serving_batches.json](../../experiments/qwen/data/p0_serving_batches.json) and `p0_serving_trace.json`; `128K` stays at `32 / 16` pure prefill steps (`cmd_ring` `D=4` sync on/off gives `6906.40/6840.45 ms` and `6860.03/6817.26 ms`, ratios `0.9905 / 0.9938`, shifting `sync_wait` `4538.7/4527.7 ms` into `ring_backpressure` `2984.6/2997.9 ms`).
+- **Batch contract alignment.** `allow_mixed_batch=False, policy="prefill_first"` aligns the burst to `10–11 / 6–7` pure prefill steps (`0` mixed steps), matching [p0_serving_batches.json](../../../experiments/qwen/data/p0_serving_batches.json) and `p0_serving_trace.json`; `128K` stays at `32 / 16` pure prefill steps (`cmd_ring` `D=4` sync on/off gives `6906.40/6840.45 ms` and `6860.03/6817.26 ms`, ratios `0.9905 / 0.9938`, shifting `sync_wait` `4538.7/4527.7 ms` into `ring_backpressure` `2984.6/2997.9 ms`).
 - **QSA wait-shifting.** Disabling per-segment explicit sync at `4096` drops `sync_wait` from `1396.3 ms` to `0`, shifts waiting into `ring_backpressure` (`1396.3 / 1226.9 / 916.6 / 296.0 ms` across `D=1/2/4/8`), and reduces wall time by only `16.03 ms` (matching the eliminated exposed host bubble)—reproducing the live trace pattern where stream sync disappears while waits move to downstream Launch/Memcpy APIs.
 - **False bias removed; residual isolated.** The static `15 ms` assumption artificially favored `8192` by `67–101 ms`. Replacing it brings `8192 / 4096` into the 3% tie band (`0.992–0.996`). With observed acceptance length `≈1.2`, `4096` lands at `2381.46 ms` (live `2383.9 ms`), leaving a **`+532.8 ms`** residual on `8192` (live per-step prefill `466–600 ms` is ~2.8× of `4096`'s `165 ms`, rather than 2.0×). That gap is cleanly isolated to per-step `8192` GPU/runtime nonlinear cost without post-hoc fitting. See [SIMULATOR_SURVEY.md](../zh/SIMULATOR_SURVEY.md) for the external simulator source-code survey and remaining reusable mechanisms.
 
-## 3. Independent candidates reserved, pending preregistration
+## 3. Independent holdout candidates & preregistration rules
 
-The P0 audit registers T6, the 36 diagnostic cases, CTA counters, prior service experiments, and this round's 4096/8192 comparisons as exposed. V3 reserves a vectorized-load implementation on the same task. V2 reserves two new expert row distributions at fixed N and K. Serving reserves a mixed-length, three-request workload with cold prefixes. The manifest records candidate identities, permitted evidence, search scope, and prerequisites for preregistration. Confirm novelty against the candidate sources and prior run records before freezing. [Holdout manifest](../../experiments/validation/holdout_manifest.json)
+The P0 audit registers T6, the 36 diagnostic cases, CTA counters, prior service experiments, and this round's 4096/8192 comparisons as exposed. V3 reserves a vectorized-load implementation on the same task. V2 reserves two new expert row distributions at fixed N and K. Serving reserves a mixed-length, three-request workload with cold prefixes. The manifest records candidate identities, permitted evidence, search scope, and prerequisites for preregistration. Confirm novelty against the candidate sources and prior run records before freezing. [Holdout manifest](../../../experiments/validation/holdout_manifest.json)
 
 **Reserve holdouts before developing local models.** Study two identifies sensitive calls, shapes, dependencies and error budgets. Study one compares costs for these plans and feeds predictions back into serving replay. Study three evaluates two levels independently. Keep FP32 T6 error ratios out of Qwen4 NVFP4.
 
@@ -169,9 +169,9 @@ Before reveal, commit candidate and source digests, permitted evidence, controls
 
 <a id="targets"></a>
 
-### Proposed goals pending preregistration
+### Reference acceptance thresholds for blind protocols
 
-| Task | Starting point for discussion |
+| Task | Reference bar |
 |---|---|
 | Operator timing and gain direction | MAPE ≤20%, direction accuracy ≥80% outside predefined noise and tie bands, with counts of comparable pairs |
 | Unique recommendation | Coverage ≥60%, worst regret among selections ≤10% |
@@ -179,13 +179,13 @@ Before reveal, commit candidate and source digests, permitted evidence, controls
 | Serving | Regret ≤5% under quality and service constraints |
 | Research cost | Separate modeling, solving and retesting costs. Compare with exhaustive measurement and simple policies |
 
-Evaluate tasks separately. Choose thresholds, aggregation and compute budgets in advance based on noise, risk and sample size. These values remain provisional. The 3% band applies to these diagnostics only.
+Evaluate tasks separately; exact thresholds, aggregation rules, and compute budgets are locked in each independent blind protocol prior to freezing.
 
 <a id="direction-c-live"></a>
 
 ### Direction C · Live SGLang colocation, nonlinear contention, QoS control loop, and fault profile validation (RTX 5090 D)
 
-On `campus-target` (RTX 5090 D 32 GB, WSL2 `Ubuntu-Qwen4`), reusing the unmodified `/opt/qwen4/run_qwen4.sh` service (SGLang `Qwen4-35B-A3B-NVFP4` + DFLASH + HiCache, port `10061`, resident VRAM `29645 / 32607 MiB`), four randomized interleaved hardware experiments were archived under `experiments/colocation/data/` and replayed offline as Schema v1 DES models via [direction_c_live.py](../../experiments/colocation/direction_c_live.py):
+On `campus-target` (RTX 5090 D 32 GB, WSL2 `Ubuntu-Qwen4`), reusing the unmodified `/opt/qwen4/run_qwen4.sh` service (SGLang `Qwen4-35B-A3B-NVFP4` + DFLASH + HiCache, port `10061`, resident VRAM `29645 / 32607 MiB`), four randomized interleaved hardware experiments were archived under `experiments/colocation/data/` and replayed offline as Schema v1 DES models via [direction_c_live.py](../../../experiments/colocation/direction_c_live.py):
 
 - **C1 · `ResourcePolicy` (`shared` / `fatpipe` / `nonlinear`)**:
   - *Consumer single Copy Engine PCIe duplex check (C1a)*: 64 MiB concurrent `H2D + D2H` measured `45.28 GB/s` (`2.964 ms`); `sharing='shared'` predicts `44.75 GB/s` (**`1.16%`** error), whereas datacenter-style `sharing='fatpipe'` overpredicts by **`+68.54%`** (`76.31 GB/s`), confirming that single- vs dual-CE hardware policies must be modeled explicitly.
@@ -200,17 +200,17 @@ On `campus-target` (RTX 5090 D 32 GB, WSL2 `Ubuntu-Qwen4`), reusing the unmodifi
 
 <a id="phase3-gates"></a>
 
-## Phase 3 Prospective Blind-Test Exit Gates (M1–M4)
+## Prospective Blind Holdout Summary
 
-All four workstreams (M1, M2a, M2b, M3a/M3b) completed with verified hashes, zero post-hoc edits to frozen files, and RTX 5090 D returned to `0 MiB, 0 %` idle:
+All operator, diagnostic, hybrid-replay, and serving/colocation blind holdouts below were prospectively frozen, revealed on live hardware, and verified offline with intact SHA-256 digests and dual-backend parity:
 
-| Gate | Candidate / Deliverable | Key Measured & Predicted Metrics | Verdict |
+| Study | Candidate / Deliverable | Key Measured & Predicted Metrics | Verdict |
 |---|---|---|---|
-| **3.1 · Unseen operator shapes** | `V2-new-shapes` (RTX 4070 Laptop, `v2_graded=[113,89,59,39]`, `v2_extreme=[281,9,7,3]`) | Max rel MAD `0.357%`; direction **`4/4 (100%)`**; 3% screening set `["16"]` max regret **`0.00%`**; envelope `6/6`; solve `0.043–0.164 s`; **central 6-pt MAPE `27.79%`** (`-45.67 pp` vs `physical` `73.46%`, `-28.13 pp` vs `pipeline` `55.92%`); consensus abstained (`fast` M=8/16 tie) | **Partial / Honest Record** (MAPE `+7.79 pp` above `20%` gate; post-hoc note: SM boost `1980→2475 MHz` at `v2_extreme` `r=3`). [Results](../../experiments/grouped/V2_SHAPES_RESULTS.md) |
-| **3.2a · `8192` root cause** | RTX 5090 D 4 clean `nsys 2026.1.3` traces + `2×2` causal intervention | **`0` cross-domain violations** across all 4 traces; lowering only `--max-total-tokens 524288→131072` (`+2.28 GiB` free VRAM) dropped `8192` burst **`3140.5→2220.1 ms` (`-920.4 ms`, faster than `4096`)**, proving silent **Windows WDDM/WSL2 VRAM spill / residency eviction** (`MOE_GG` odd/even + `qsa_q_prep` explain `100.1%` delta; peak power dropped `-83.4 W`). Zero-fit SimGrid-style overflow (`V_cap=0.90×32607 MiB`) preserves `4096=2381.5 ms` and explains **`111.1%`** residual (`8192=2958.2 ms`) | **PASS**. [Diagnosis (zh)](../zh/PREFILL_8192_DIAGNOSIS.md) |
-| **3.2b · `v0.2B` hybrid replay** | [hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py) | Accepts `p0-trace4096.gz` (`0` violations) and rejects `p0-trace8192.gz` (`15,181` violations); Schema v1 `Heap/SimPy` parity, DAG `depends_on`, exact-conservation earliest divergence, and L1 Perfetto comparison; cross-checking M2a resolves `+592.16 ms` (`74.4%`) of `8192_mt524288` `step_service_delta` (`strict_0.89`: `-1.11 ms / 0` divergent steps) | **PASS**. [Tests](../../tests/integration/test_hybrid_trace_replay.py) |
-| **3.3a · Mixed-length cold serving** | `service-mixed-cold` (`[6144, 9216, 14336]`, `cap=2`, `max_total_tokens=524288`, `chunk ∈ {2048,4096,8192}`, `6` blocks `18/18` valid, `54/54` cold) | Measured `2048=1473.7 ms` (Goodput `1.357 rps`) < `4096=1894.0 ms` (`+28.52%`) < `8192=1964.7 ms` (`+33.31%`); Triton `<1 GiB` warnings `0/6→3/6→6/6` and peak power `485.9→397.9→391.5 W` re-confirm WDDM spill. Frozen: `strict_0.89` hits **`3/3 (100%)` ordering & `0.0%` regret** (`2048`); `central_0.90` MAPE `16.65%` (`2/3` ordering); `optimistic_0.95` (no spill) hits **`0/3`**; consensus abstained while unanimously excluding `8192` (saving `+33.31%` makespan / `+6.83%` goodput regret) | **PASS (spill verified / consensus abstain)**. [Results](../../experiments/qwen/SERVICE_MIXED_COLD_RESULTS.md) |
-| **3.3b · Colocation QoS holdout** | `coloc-qos-unseen` (24 s bimodal tidal × 6-pt QoS grid, `3` blocks `24/24` valid, max rel MAD `6.05%`) | Primary joint SLO (`severe<=25%` & `p95<=13 ms`): both `central` and `pessimistic` hit **`100.0% (6/6)`** classification accuracy and pick true winner **`h9.5_s6500` (`0.0%` regret)**; `pessimistic` achieves `p95 MAE=0.184 ms`, `BE MAPE=8.96%`, `severe MAE=6.03 pp`; `h9.5` vs `h11.0` latch-down cliff reproduced `3/3` blocks (`11.40×` obs vs `9.74×` pred); consensus abstained due to `optimistic` disagreement | **PASS (SLO 100% / cliff confirmed / consensus abstain)**. [Results](../../experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md) |
+| **Unseen operator shapes** | `V2-new-shapes` (RTX 4070 Laptop, `v2_graded=[113,89,59,39]`, `v2_extreme=[281,9,7,3]`) | Max rel MAD `0.357%`; direction **`4/4 (100%)`**; 3% screening set `["16"]` max regret **`0.00%`**; envelope `6/6`; solve `0.043–0.164 s`; **central 6-pt MAPE `27.79%`** (`-45.67 pp` vs `physical` `73.46%`, `-28.13 pp` vs `pipeline` `55.92%`); consensus abstained (`fast` M=8/16 tie) | **Partial / Honest Record** (MAPE `+7.79 pp` above `20%` gate; post-hoc note: SM boost `1980→2475 MHz` at `v2_extreme` `r=3`). [Results](../../../experiments/grouped/V2_SHAPES_RESULTS.md) |
+| **`8192` root cause** | RTX 5090 D 4 clean `nsys 2026.1.3` traces + `2×2` causal intervention | **`0` cross-domain violations** across all 4 traces; lowering only `--max-total-tokens 524288→131072` (`+2.28 GiB` free VRAM) dropped `8192` burst **`3140.5→2220.1 ms` (`-920.4 ms`, faster than `4096`)**, proving silent **Windows WDDM/WSL2 VRAM spill / residency eviction** (`MOE_GG` odd/even + `qsa_q_prep` explain `100.1%` delta; peak power dropped `-83.4 W`). Zero-fit SimGrid-style overflow (`V_cap=0.90×32607 MiB`) preserves `4096=2381.5 ms` and explains **`111.1%`** residual (`8192=2958.2 ms`) | **PASS**. [Diagnosis (zh)](../zh/PREFILL_8192_DIAGNOSIS.md) |
+| **`v0.2B` hybrid replay** | [hybrid_replay.py](../../../infrarig/analysis/hybrid_replay.py) | Accepts `p0-trace4096.gz` (`0` violations) and rejects `p0-trace8192.gz` (`15,181` violations); Schema v1 `Heap/SimPy` parity, DAG `depends_on`, exact-conservation earliest divergence, and L1 Perfetto comparison; cross-checking clean traces resolves `+592.16 ms` (`74.4%`) of `8192_mt524288` `step_service_delta` (`strict_0.89`: `-1.11 ms / 0` divergent steps) | **PASS**. [Tests](../../../tests/integration/test_hybrid_trace_replay.py) |
+| **Mixed-length cold serving** | `service-mixed-cold` (`[6144, 9216, 14336]`, `cap=2`, `max_total_tokens=524288`, `chunk ∈ {2048,4096,8192}`, `6` blocks `18/18` valid, `54/54` cold) | Measured `2048=1473.7 ms` (Goodput `1.357 rps`) < `4096=1894.0 ms` (`+28.52%`) < `8192=1964.7 ms` (`+33.31%`); Triton `<1 GiB` warnings `0/6→3/6→6/6` and peak power `485.9→397.9→391.5 W` re-confirm WDDM spill. Frozen: `strict_0.89` hits **`3/3 (100%)` ordering & `0.0%` regret** (`2048`); `central_0.90` MAPE `16.65%` (`2/3` ordering); `optimistic_0.95` (no spill) hits **`0/3`**; consensus abstained while unanimously excluding `8192` (saving `+33.31%` makespan / `+6.83%` goodput regret) | **PASS (spill verified / consensus abstain)**. [Results](../../../experiments/qwen/SERVICE_MIXED_COLD_RESULTS.md) |
+| **Colocation QoS holdout** | `coloc-qos-unseen` (24 s bimodal tidal × 6-pt QoS grid, `3` blocks `24/24` valid, max rel MAD `6.05%`) | Primary joint SLO (`severe<=25%` & `p95<=13 ms`): both `central` and `pessimistic` hit **`100.0% (6/6)`** classification accuracy and pick true winner **`h9.5_s6500` (`0.0%` regret)**; `pessimistic` achieves `p95 MAE=0.184 ms`, `BE MAPE=8.96%`, `severe MAE=6.03 pp`; `h9.5` vs `h11.0` latch-down cliff reproduced `3/3` blocks (`11.40×` obs vs `9.74×` pred); consensus abstained due to `optimistic` disagreement | **PASS (SLO 100% / cliff confirmed / consensus abstain)**. [Results](../../../experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md) |
 
 **Remaining unverified boundaries**:
 1. **RTX 4070 Laptop clock-locked rerun & flat `M=4/8/16` scaling**: `V2-new-shapes` remains untouched; central MAPE `27.79%` exceeds `20%` (`v2_graded` at nominal `1980 MHz` measured `22.16/22.21/21.31 μs`, flatter than predicted) and needs a separate clock-locked protocol.

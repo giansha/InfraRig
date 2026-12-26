@@ -6,11 +6,11 @@
 
 # InfraRig v0.2A 解析性能模型与设备执行契约
 
-**0.2.0.dev6** 已落地[两层公共 IR](#ir-boundary)的矩阵任务子集和[可选 TileSight 适配](#tilesight)。[T4–T6 首轮结果](T4_T6_RESULTS.md)包括未通过精度预期的 V2 盲测。
+**0.2.0.dev6** 已落地[两层公共 IR](#ir-boundary)的矩阵任务子集和[可选 TileSight 适配](#tilesight)。[T4–T6 首轮结果](../research/zh/T4_T6_RESULTS.md)包括未通过精度预期的 V2 盲测。
 
 **要回答的问题**是，在目标机器尚不可用、候选实现甚至还没写完时，能否预测优化在什么条件下有效、哪项成本可能逆转选择，以及细化模型是否值得。以固定效率 Roofline 为基线，先冻结预测，再用独立条件检验。
 
-[研究原则](INFERENCE_SIMULATION_PRINCIPLES.md) · [版本范围](ROADMAP.md#predictive-track) · [模型库验证规范](MODEL_LIBRARY.md#prediction-evidence) · [v0.1 执行契约](ARCHITECTURE_V01.md) · [讨论记录](TRANSCRIPT_V02A.md)
+[研究原则](INFERENCE_SIMULATION_PRINCIPLES.md) · [版本范围](ROADMAP.md#predictive-track) · [模型库验证规范](MODEL_LIBRARY.md#prediction-evidence) · [v0.1 执行契约](ARCHITECTURE_V01.md) · [历史讨论归档](../archive/TRANSCRIPT_V02A.md)
 
 <a id="reference"></a>
 
@@ -285,7 +285,7 @@ $$
 | T2 Split | 复核[上游 FlashMLA](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/examples/flashmla_decode.py)，H200 微基准预设，Split 1/2/4/8/16 | 上游程序显示值依次为 36.706、27.734、23.017、25.902、38.930 μs，含每次 2 μs 启动。复现排序和主核/归并分项。此为上游回归，不能用作纯解析精度证据 |
 | T2w 暖 L2 对照 | 同 T2，对 Split 4、8 仅覆盖归并的 `load_partial` 和 `load_lse`。显存读置零、L2 命中设为 1，保留 L2 请求、写流量和其他通道 | 归并显存读分别从 4,202,496 和 8,404,992 B 降至 0。该版本仍为 23.017 和 25.902 μs，`l1_5` 服务主导这两项加载。核对流量和排序，不能从容量充足推定命中或强求反转 |
 | T4 MoE | 四位专家各 64 个分片，对照 253/1/1/1。固定 M 块 64，尾块执行完整。每 M 块引用该专家同一份大小为 S 的权重，初始冷，排除其他流量 | 有效工作相同，M 块数 4 与 7。全未命中时权重外存读为 4S 与 7S，首次读取后完全复用时均为 4S。不能直接推论耗时增加 75% |
-| T5 已知优化 | 复核[交接记录](TRANSCRIPT_V02A.md)中的 Exact-V 与 FP4 PV，独立列重排、量化与额外 MMA | 报告能否解释历史减速、哪些条件反转、哪些项未辨识。禁止把目标耗时作为输入再声称 V3 成功 |
+| T5 已知优化 | 复核[历史讨论归档](../archive/TRANSCRIPT_V02A.md)中的 Exact-V 与 FP4 PV，独立列重排、量化与额外 MMA | 报告能否解释历史减速、哪些条件反转、哪些项未辨识。禁止把目标耗时作为输入再声称 V3 成功 |
 | T6 盲测 | 在尚未揭晓的配置或实现上，先提交预测清单，后独立运行 | 按第 8.2 节评分。如缺独立实测，保持“待验证” |
 
 ### 8.1 T3 必过的竞争反例

@@ -26,13 +26,13 @@ Profiler 标注的五次 `scheduler.get_next_batch_to_run` 为 3.210、1.858、1
 
 预取版 M=4/8/16 的静态 LDG 指令数分别为 18/12/9，LDS 均为 40，FFMA 均为 32。静态数量包含展开和分支，不等于动态执行量。不能将 M=4 更快简单解释为静态指令更少。实际动态行为应对同一编译产物另测。
 
-[既有 5090 D NCU 数据](../../experiments/grouped/diagnosis.json)是之前的 Windows 原生采集，非这次 WSL 编译二进制的新计数器。均衡预取 M=4/8/16 的 issue-active 为 18.43%/16.61%/16.29%，eligible warp 为 0.21/0.18/0.22，long-scoreboard 为 29.63%/37.65%/30.10%。每配置单样本，重放可能改变状态，不能单独证明吞吐排序的根因。三种 M 预取的共享读取 wavefront 总数分别为 473088/479232/491520。不能将它们按静态指令线性折算耗时。
+[既有 5090 D NCU 数据](../../../experiments/grouped/diagnosis.json)是之前的 Windows 原生采集，非这次 WSL 编译二进制的新计数器。均衡预取 M=4/8/16 的 issue-active 为 18.43%/16.61%/16.29%，eligible warp 为 0.21/0.18/0.22，long-scoreboard 为 29.63%/37.65%/30.10%。每配置单样本，重放可能改变状态，不能单独证明吞吐排序的根因。三种 M 预取的共享读取 wavefront 总数分别为 473088/479232/491520。不能将它们按静态指令线性折算耗时。
 
 后续应在不更改服务负载的前提下取得能验证统一时钟与关联范围的 CUDA runtime/driver 轨迹，对同一 WSL 二进制做逐 M 的重复计数器对照。运行时速率、缓存、发射与频率需要实测或明确情景，源码、编译参数、静态寄存器和布局可以从实现及编译产物获得。
 
 ## 2026-12-20 · Nsight 关联与同步对照
 
-采用同一脏工作树和隔离服务配置，使用 Nsight Systems 2026.1.3 Linux 版。向隔离进程注入[轻量 NVTX 适配](../../review/nvtx_shim/nvtx.py)，启用 SGLang 已有 scheduler 标记。两次 10240 Token 请求均为冷前缀，分别产生五个 2048 Token Prefill 块。开启 CPU 采样的复测另外包含两次冷请求。只统计第一批五个 Prefill，Decode 单列。
+采用同一脏工作树和隔离服务配置，使用 Nsight Systems 2026.1.3 Linux 版。向隔离进程注入[轻量 NVTX 适配](../../../review/nvtx_shim/nvtx.py)，启用 SGLang 已有 scheduler 标记。两次 10240 Token 请求均为冷前缀，分别产生五个 2048 Token Prefill 块。开启 CPU 采样的复测另外包含两次冷请求。只统计第一批五个 Prefill，Decode 单列。
 
 三个 SQLite 中，按 CUDA correlation ID **和进程身份**匹配分别得到 33118、34480、33214 个 Kernel。它们均未早于对应 API 的进入时间。少数 Kernel 开始早于 API 退出，这是异步调用允许的情况。另在独立合成程序中用 NVTX 标记 CUDA 操作并显式同步，15/15 个 Kernel 均位于对应的 CPU 标记内。此控制支持本次 Nsight 口径，不能证明所有轨迹或事件都准确。
 
@@ -44,27 +44,27 @@ Profiler 标注的五次 `scheduler.get_next_batch_to_run` 为 3.210、1.858、1
 
 CPU 采样中两个约 75 ms 的长同步，调度线程分别约 75.0、74.0 ms 处于 on-CPU，采样主要落在 WSL `libcuda.so` 的未解析地址。采样和调度记录有自身覆盖限制，不能由此判定内部等待机制。同期无已记录 Kernel、memcpy 或 memset 的区间接近 75 ms，不代表 GPU 物理空闲。其他长同步期间 GPU Kernel 仍有活动，例如 131.8 ms 的同步几乎全程有已记录设备活动，不能把整段同步计为额外主机成本。
 
-在旧 PyTorch CPU 栈中，[提取脚本](../../review/torch_qsa_trace.py)找到 QSA `_forward_extend` 内 50 次 `torch.tensor`，各自包含一次 `cudaStreamSynchronize`。其中四次为 67.46～73.60 ms。实际工作树中该函数用 CPU `sequence_lens` 创建 `torch.tensor(..., device=q.device)`。源码表明存在构造和依赖，具体是否阻塞及阻塞多少取决于运行时。
+在旧 PyTorch CPU 栈中，[提取脚本](../../../review/torch_qsa_trace.py)找到 QSA `_forward_extend` 内 50 次 `torch.tensor`，各自包含一次 `cudaStreamSynchronize`。其中四次为 67.46～73.60 ms。实际工作树中该函数用 CPU `sequence_lens` 创建 `torch.tensor(..., device=q.device)`。源码表明存在构造和依赖，具体是否阻塞及阻塞多少取决于运行时。
 
-为区分机制，在独立工作树重放原有四个未提交修改，仅将上述构造改为 `forward_batch.seq_lens.to(device=q.device, dtype=torch.int32)`。准备方式见[脚本](../../review/qsa_ab_prepare.sh)，原工作树没有改动。候选路径的长 StreamSynchronize 消失，但两个 `cudaLaunchKernelExC` 仍分别耗 66.05、38.55 ms，另有两个 `cudaMemcpyAsync` 超过 20 ms。等待位置发生变化，不能声称所有等待已消失，也不能把原同步时间全部归因于长度 Tensor 的复制。
+为区分机制，在独立工作树重放原有四个未提交修改，仅将上述构造改为 `forward_batch.seq_lens.to(device=q.device, dtype=torch.int32)`。准备方式见[脚本](../../../review/qsa_ab_prepare.sh)，原工作树没有改动。候选路径的长 StreamSynchronize 消失，但两个 `cudaLaunchKernelExC` 仍分别耗 66.05、38.55 ms，另有两个 `cudaMemcpyAsync` 超过 20 ms。等待位置发生变化，不能声称所有等待已消失，也不能把原同步时间全部归因于长度 Tensor 的复制。
 
 在两组各 5 个 Prefill 块中，原始路径的每块 `cudaStreamSynchronize` 次数为 15/13/13/13/13，候选均为 5/3/3/3/3。两组都减少 10 次每块，与该模型的 10 个 QSA 层和前述逐层 Tensor 构造相符。原始路径各块总同步时长为 279.68/0.12/75.16/0.15/0.14 ms 与 0.18/0.16/74.18/0.17/0.14 ms，候选为 1.25/0.05/0.04/0.04/0.04 ms 与 0.09/0.04/0.02/0.07/0.03 ms。原始路径记录了 CPU 采样，候选追踪虽请求 CPU 采样，但导出的 SQLite 不含采样或调度表，只能比较其 NVTX 和 CUDA 事件。这是本次采集下的函数调用数量和时长，不是长时间收益的统计分布。
 
-四组相同合成输入、各 10240 Token、缓存命中均为零，基线 TTFT 为 985.2/649.0/620.4/543.9 ms，候选为 525.2/447.5/511.6/434.0 ms。四组各 16 个生成 Token ID 相同，属于有限的功能核验。两组按不同服务启动顺序执行，未随机交错且预热历史不同，样本不足以确定稳定收益或证明全部模式正确，**不能直接部署此候选**。[去敏数值](../../experiments/qwen/data/qsa_seq_lens_ab.json)保留配对与来源摘要。
+四组相同合成输入、各 10240 Token、缓存命中均为零，基线 TTFT 为 985.2/649.0/620.4/543.9 ms，候选为 525.2/447.5/511.6/434.0 ms。四组各 16 个生成 Token ID 相同，属于有限的功能核验。两组按不同服务启动顺序执行，未随机交错且预热历史不同，样本不足以确定稳定收益或证明全部模式正确，**不能直接部署此候选**。[去敏数值](../../../experiments/qwen/data/qsa_seq_lens_ab.json)保留配对与来源摘要。
 
 为控制服务重启和请求顺序，随后在同一个隔离进程中用信号在两种路径间切换，均通过相同的 NVTX 包装，每次请求前成功清理该隔离服务的缓存。10 对相同 10240 Token 合成输入中，基线先执行和候选先执行各 5 对，缓存命中均为零。未主动采集 Nsight 的情况下，候选减基线的配对 TTFT 中位数为 −192.9 ms，6 对为负、4 对为正，范围为 −1928.1～+1092.3 ms。请求前后 `nvidia-smi` 是边界采样，20 个请求中有 11 个请求后的读数缺失，其余读数也不能代表请求期间的频率。相同进程减少了启动差异，但波动过大，不能据此确定稳定的收益。
 
-输出检查也限制了性能结论。10 对中 9 对的 16 个 Token ID 相同，1 对不同。对该输入分别重复基线和候选各 4 次，两种路径各自都出现了相同的两种输出序列，频数为 1/3 与 3/1。由此不能把单次差异直接归因于候选，也不能据此证明候选数值等价。数据见[交错样本](../../experiments/qwen/data/qsa_toggle_interleaved.json)与[同路径重复样本](../../experiments/qwen/data/qsa_toggle_repeat.json)。
+输出检查也限制了性能结论。10 对中 9 对的 16 个 Token ID 相同，1 对不同。对该输入分别重复基线和候选各 4 次，两种路径各自都出现了相同的两种输出序列，频数为 1/3 与 3/1。由此不能把单次差异直接归因于候选，也不能据此证明候选数值等价。数据见[交错样本](../../../experiments/qwen/data/qsa_toggle_interleaved.json)与[同路径重复样本](../../../experiments/qwen/data/qsa_toggle_repeat.json)。
 
-在同一进程中，另对各两次冷请求采集 Nsight。隔离工作树对原始和候选操作均添加了同样的 `infrarig.qsa.*` NVTX 范围。[关联摘要](../../experiments/qwen/data/qsa_toggle_trace.json)显示，原始的 100 个范围含 100 次 `cudaMemcpyAsync`，每次关联 4 字节设备拷贝，并含 100 次 `cudaStreamSynchronize`，累计 171.79 ms，其中两次约 74 ms。候选的 100 个范围内没有流同步，改为 100 次 `cudaLaunchKernel` 及 100 个 `unrolled_elementwise_kernel`，设备 Kernel 时长累计 0.106 ms。实际代码中设备 `seq_lens` 为 int64，候选需转为 int32，因此不能把转换工作当作零成本。异步 Kernel 的设备时间可能与其他工作重叠，不能直接和 CPU 同步时间相减。
+在同一进程中，另对各两次冷请求采集 Nsight。隔离工作树对原始和候选操作均添加了同样的 `infrarig.qsa.*` NVTX 范围。[关联摘要](../../../experiments/qwen/data/qsa_toggle_trace.json)显示，原始的 100 个范围含 100 次 `cudaMemcpyAsync`，每次关联 4 字节设备拷贝，并含 100 次 `cudaStreamSynchronize`，累计 171.79 ms，其中两次约 74 ms。候选的 100 个范围内没有流同步，改为 100 次 `cudaLaunchKernel` 及 100 个 `unrolled_elementwise_kernel`，设备 Kernel 时长累计 0.106 ms。实际代码中设备 `seq_lens` 为 int64，候选需转为 int32，因此不能把转换工作当作零成本。异步 Kernel 的设备时间可能与其他工作重叠，不能直接和 CPU 同步时间相减。
 
 这些同进程证据更明确地表明，每层长度 Tensor 的构造方式改变了 CUDA 调用与依赖。候选在本次追踪中避免了标记范围内的同步，但真实加速、数值等价、不同并发与缓存状态仍未证实。受控工具和候选均只用于研究。目标机实验工作树已恢复到单一候选版本，原始工作树未改。
 
-研究模型中的 15 ms 属于每个 Prefill 前的固定串行假设。本次数据支持将批次选择、前向内同步与其他提交等待分别建模，并将变化集中在会改变决策的场景。它不支持把 15 ms 简单替换为某个样本均值。后续的拆分主机开销与有限深度命令队列背压离线原型（复现同步等待向 `ring_backpressure` 转移，并消除 `15 ms` 对 `8192` 的伪偏好）见 [host_backpressure.py](../../experiments/qwen/host_backpressure.py) 与 [模型充分性研究](SUFFICIENCY.md#host-backpressure)。
+研究模型中的 15 ms 属于每个 Prefill 前的固定串行假设。本次数据支持将批次选择、前向内同步与其他提交等待分别建模，并将变化集中在会改变决策的场景。它不支持把 15 ms 简单替换为某个样本均值。后续的拆分主机开销与有限深度命令队列背压离线原型（复现同步等待向 `ring_backpressure` 转移，并消除 `15 ms` 对 `8192` 的伪偏好）见 [host_backpressure.py](../../../experiments/qwen/host_backpressure.py) 与 [模型充分性研究](SUFFICIENCY.md#host-backpressure)。
 
 ## 2026-12-20 · CTA 重复采集
 
-WSL 运行 Linux 版 NCU 返回 `ERR_NVGPUCTRPERM`，未修改驱动权限。改在 Windows 对原有 `diagnostic2.exe` 追加三轮采集，二进制 SHA-256 为 `abe4e848ff855d0b0c31f163748d46e443dfa6099b08f5f8ebaa31dd3e97e98c`，与 13.0 编译的 WSL ELF 是不同产物。每种配置一轮中采一个 NCU replay，关闭缓存刷新与锁频。三次各配置的计数器样本和摘要见[数据](../../experiments/grouped/data/cta_ncu_repeat.json)。
+WSL 运行 Linux 版 NCU 返回 `ERR_NVGPUCTRPERM`，未修改驱动权限。改在 Windows 对原有 `diagnostic2.exe` 追加三轮采集，二进制 SHA-256 为 `abe4e848ff855d0b0c31f163748d46e443dfa6099b08f5f8ebaa31dd3e97e98c`，与 13.0 编译的 WSL ELF 是不同产物。每种配置一轮中采一个 NCU replay，关闭缓存刷新与锁频。三次各配置的计数器样本和摘要见[数据](../../../experiments/grouped/data/cta_ncu_repeat.json)。
 
 | 均衡、预取 | M=4 | M=8 | M=16 |
 |---|---:|---:|---:|
@@ -78,9 +78,9 @@ WSL 运行 Linux 版 NCU 返回 `ERR_NVGPUCTRPERM`，未修改驱动权限。改
 | 共享读取 wavefront 总数 | 473088 | 479232 | 491520 |
 | NCU 内 Kernel 时长中位数，μs | 5.376 | 5.408 | 4.896 |
 
-同一 Windows 二进制在无 NCU 的三次独立进程复跑中，两个热窗口中位数的均值分别稳定为 4.064/4.224/4.320 μs，输出、时钟探针与样本见[摘要](../../experiments/grouped/data/cta_retime_repeat.json)。因此第一组 NCU 指标中的计时改变了排序，不能直接用于断言未插桩耗时。
+同一 Windows 二进制在无 NCU 的三次独立进程复跑中，两个热窗口中位数的均值分别稳定为 4.064/4.224/4.320 μs，输出、时钟探针与样本见[摘要](../../../experiments/grouped/data/cta_retime_repeat.json)。因此第一组 NCU 指标中的计时改变了排序，不能直接用于断言未插桩耗时。
 
-另以相同 NCU 设置、同一二进制采集三次 SM 级指标，结果见[逐次数据](../../experiments/grouped/data/cta_ncu_placement.json)。M=4 每个 SM 接到 3～4 个 CTA，M=8 为 1～2 个，M=16 为 0～1 个。设备有 170 SM，M=16 的 160 个 CTA 在这次 replay 中分布于 160 个 SM。三者的 SM throughput 中位数约 52.00%/45.16%/42.12%。此套指标下的 NCU 时间中位数为 4.736/4.800/4.896 μs，与无 NCU 排序一致。两套 NCU 指标的计时排序不同，说明采集方式会影响短核的绝对耗时与排序。
+另以相同 NCU 设置、同一二进制采集三次 SM 级指标，结果见[逐次数据](../../../experiments/grouped/data/cta_ncu_placement.json)。M=4 每个 SM 接到 3～4 个 CTA，M=8 为 1～2 个，M=16 为 0～1 个。设备有 170 SM，M=16 的 160 个 CTA 在这次 replay 中分布于 160 个 SM。三者的 SM throughput 中位数约 52.00%/45.16%/42.12%。此套指标下的 NCU 时间中位数为 4.736/4.800/4.896 μs，与无 NCU 排序一致。两套 NCU 指标的计时排序不同，说明采集方式会影响短核的绝对耗时与排序。
 
 三个配置的读取 wavefront 除以 CTA 数、Warp 数和 16 个 K 块后均为 24。M=16 的空间覆盖受限已在 replay 中观察到，M=4 的 issue-active 和 SM throughput 更高也被反复观察到。这些证据支持空间覆盖与发射利用率是竞争解释，无法从相关性单独分配哪一项造成了时长反转。
 

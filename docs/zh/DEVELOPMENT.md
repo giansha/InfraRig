@@ -21,13 +21,14 @@
 | [experiments](../../experiments) | 特定系统的离线研究、采样口径、代价假设、实测切片与留出验证 | 仅通过公共接口调用仿真能力；原始大文件留在来源端，离线运行不依赖 GPU 或外部服务 |
 | [examples](../../examples) 和 [review](../../review) | 可复制的独立工作区示例、小规模基准与核验脚本 | 不作为运行库的隐式依赖 |
 | [tests](../../tests) | 各层单元测试、跨层验收、实测切片一致性 | `integration/` 验证公共行为，`research/` 仅使用小型切片或合成数据；分层检查见 [test_boundaries.py](../../tests/test_boundaries.py) |
+| [docs](../../docs) | 分角色文档：`zh/` 与 `en/`（面向用户的指南、架构契约与开发规范，中英 1:1 对应）、`research/`（外部源码调研、模型充分性与诊断报告）、`archive/`（历史讨论与兼容归档） | `README.md` / `README_en.md` 保持纯用户视角；研发阶段与实证记录统一留在 `ROADMAP.md` 与 `docs/research/` |
 
 ## 新增一个系统
 
 个人工作区可在仓库外单个 Python 文件维护，参考[工作区指南](WORKSPACE.md)。若要将带观测与评分的研究纳入本仓库，按如下分工组织：
 
 1. 在 `experiments/<system>/` 下添加独立包。`extract.py` 只做只读采集、字段校验、单位换算和去敏，保留原始路径、摘要、配置和计时口径，输出 `data/observations.json`。
-2. 先用 `python -m infrarig.library` 与 `--templates` 查组件和资源模板，并对照[贡献指南 · 标杆仿真器参照](CONTRIBUTING.md#优先参考业界标杆仿真器实现)与[外部仿真器源码调研](SIMULATOR_SURVEY.md)确认是否已有成熟机制可抽离复用。在 `graph.py` 中用 `Workspace` 与 `@subsystem` 组装系统；需要新运行时行为时在 `model.py` 实现并通过 `Workspace(extra=...)` 显式传入，单个系统的参数、策略或缓存语义留在实验目录内。
+2. 先用 `python -m infrarig.library` 与 `--templates` 查组件和资源模板，并对照[贡献指南 · 标杆仿真器参照](CONTRIBUTING.md#优先参考业界标杆仿真器实现)与[外部仿真器源码调研](../research/zh/SIMULATOR_SURVEY.md)确认是否已有成熟机制可抽离复用。在 `graph.py` 中用 `Workspace` 与 `@subsystem` 组装系统；需要新运行时行为时在 `model.py` 实现并通过 `Workspace(extra=...)` 显式传入，单个系统的参数、策略或缓存语义留在实验目录内。
 3. 在 `study.py` 明确划分校准、诊断与留出集合，分别计算预测与误差。变更留出目标值时，模型预测必须保持不变，同时核对总耗时与关键轨迹分解。
 4. 在两个系统或独立反例中核实共性后再提取为运行库组件。若需扩展内核语义，须同时给出当前原语无法维持的不变量与最小反例。
 
@@ -42,6 +43,7 @@
 | 底层状态机与缓存原语 | `from infrarig.components import SlotCache, StreamQueue, admission, staging, compute` |
 | 工作区构图与分层积木 | `from infrarig.library import Workspace, subsystem, GPU, NPU, TPU, NodeSpec, DType, QuantPolicy, ModelArch, derive_layer_params` 及 `infrarig.library.blocks` |
 | 算子微基准标定规划与读取 | `from infrarig.library import CalibrationStore, BenchPlan, build_bench_plan, run_microbench` |
+| 混合轨迹回放与最早分歧定位（`v0.2B`） | `from infrarig.analysis.hybrid_replay import TraceSpan, HybridSpanOverride, check_trace_clock_domain, run_hybrid_replay, localize_earliest_divergence` |
 | 原生约束 DSE（层 1 内核与层 2 编排） | `from infrarig.analysis.dse import ObjectiveSpec, ConstraintSpec, EvaluationRecord, pareto_frontier, select_shortlist, scan_reversal_boundaries, scan_2d_phase_diagram, export_dse_markdown, export_dse_svg`、`from infrarig.library.dse import DesignAxis, DesignSpace, extract_bottleneck, detect_bottleneck_shifts, run_workspace_dse` |
 | 离线真实系统研究 | `experiments.strata`、`experiments.qwen`、`experiments.grouped`、`experiments.colocation`（CLI 入口 `python -m experiments`） |
 

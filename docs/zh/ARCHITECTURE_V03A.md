@@ -6,9 +6,9 @@
 
 # InfraRig v0.3A 原生约束设计空间探索（DSE）架构与契约
 
-**状态：`D0–D3` 全部完成并通过验收（`v0.3A` 收口，正式解锁 `v0.3B`）。** 本规格回归 [INFERENCE_SIMULATION_PRINCIPLES.md](INFERENCE_SIMULATION_PRINCIPLES.md) 定义的仿真器原生设计空间探索目标，建立不依赖 Agent、直接驱动 `Workspace` / Schema v1 `Model` 的双层约束 DSE 架构。
+**状态：已实现并通过离线跨结构基准与 RTX 5090 D 3D 前瞻盲测验收。** 本规格实现 [INFERENCE_SIMULATION_PRINCIPLES.md](INFERENCE_SIMULATION_PRINCIPLES.md) 定义的仿真器原生设计空间探索目标，提供不依赖 Agent、直接驱动 `Workspace` / Schema v1 `Model` 的双层约束 DSE 架构。
 
-[研究原则](INFERENCE_SIMULATION_PRINCIPLES.md) · [v0.1 核心契约](ARCHITECTURE_V01.md) · [v0.2A 解析架构](ARCHITECTURE_V02A.md) · [阶段 3 盲测结果](SUFFICIENCY.md#phase3-gates) · [路线图](ROADMAP.md) · [工程组织](DEVELOPMENT.md)
+[研究原则](INFERENCE_SIMULATION_PRINCIPLES.md) · [v0.1 核心契约](ARCHITECTURE_V01.md) · [v0.2A 解析架构](ARCHITECTURE_V02A.md) · [阶段 3 盲测结果](../research/zh/SUFFICIENCY.md#phase3-gates) · [路线图](ROADMAP.md) · [工程组织](DEVELOPMENT.md)
 
 ---
 
@@ -16,7 +16,7 @@
 
 ### 1.1 为什么阶段 3 盲测直接定义了 `v0.3A`
 
-阶段 3 三组事前盲测（[SUFFICIENCY.md#phase3-gates](SUFFICIENCY.md#phase3-gates)）暴露了两类现有工具无法表达的工程需求：
+阶段 3 三组事前盲测（[SUFFICIENCY.md#phase3-gates](../research/zh/SUFFICIENCY.md#phase3-gates)）暴露了两类现有工具无法表达的工程需求：
 
 1. **严一致 `K=1` 弃权掩盖了可执行缩减收益**：在 `V2-new-shapes`（`4/4` 方向命中、3% 筛选集损失 `0.00%`）、`service-mixed-cold`（一致排除最差 `8192`，避免 `+33.31%` makespan / `+6.83%` goodput 损失）与 `coloc-qos-unseen`（`central`/`pessimistic` 联合 SLO **`100% (6/6)`**、命中唯一最优 `h9.5_s6500` 损失 `0.0%`）三组测试中，单点 `K=1` 严一致规则均输出 `consensus: null`，工程师无法直接获得“哪些方案可安全排除”“给 `K=2` 复测预算应优先测哪两项”以及“最坏预测 Regret 是多少”。
 2. **非线性悬崖与反转边界决定决策成败**：WDDM `V_cap` 软溢页悬崖（`mt524288` 下 `8192` 劣化 `+920.4 ms`）、QoS `h9.5` vs `h11.0` 锁低悬崖（BE 吞吐跳升 `11.40×`）、DFLASH 冷前缀接受长度漂移（`1.2 → 5.49–6.40`）以及 RTX 4070 DVFS 升频（`1980 → 2475 MHz`）表明，稀疏的 3 个离散情景点无法回答“到底在什么临界值发生反转”。工程师需要连续参数上的**精确反转阈值扫描**与**瓶颈转移归因**。
@@ -235,20 +235,20 @@ L1 静态导出（零前端依赖，继续延后 L2/L3 Web 画布）：
 
 ---
 
-## 7. 分阶段实现路线（`D0–D3`）
+## 7. 模块清单与验收入口
 
-| 里程碑 | 交付内容 | 验收入口 | 状态 |
-|---|---|---|---|
-| **D0** | 纯决策与边界内核 [infrarig/analysis/dse.py](../../infrarig/analysis/dse.py) + [tests/analysis/test_dse.py](../../tests/analysis/test_dse.py)（保留 `first_trial.py` 零改动） | `pytest tests/analysis/test_dse.py tests/test_boundaries.py` | **已实现并通过** |
-| **D1** | 原生编排器 [infrarig/library/dse.py](../../infrarig/library/dse.py)（`DesignSpace`、`run_workspace_dse`、`model_sha256` 缓存、两阶段筛选、瓶颈转移、SimPy 抽检）+ [tests/library/test_workspace_dse.py](../../tests/library/test_workspace_dse.py) | `pytest tests/library/test_workspace_dse.py`（含 Heap/SimPy 等价） | **已实现并通过** |
-| **D2** | 阶段 3 三组已归档数据离线跨结构验证 [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) + 独立可复制示例 [constrained_dse_v03a.py](../../examples/constrained_dse_v03a.py) | `python -m experiments.validation.dse_v03a_benchmarks`、`python -m examples.constrained_dse_v03a` | **已实现并通过** |
-| **D3** | 12 候选 3D 服务空间（`chunk × admission_cap × max_total_tokens`）RTX 5090 D 事前冻结与实机盲测揭晓（[协议](../../experiments/qwen/D3_MULTI_DIM_DSE_PROTOCOL.md) · [报告](../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md)） | `d3_multi_dim_dse_study --verify` + `--score`（`5/5` 出口闸门全部通过） | **已通过并解锁 `v0.3B`** |
+| 层级 / 产物 | 核心实现与文档 | 验收入口 |
+|---|---|---|
+| **层 1 · 纯决策与边界内核** | [infrarig/analysis/dse.py](../../infrarig/analysis/dse.py) + [tests/analysis/test_dse.py](../../tests/analysis/test_dse.py) | `pytest tests/analysis/test_dse.py tests/test_boundaries.py` |
+| **层 2 · 原生编排器** | [infrarig/library/dse.py](../../infrarig/library/dse.py)（`DesignSpace`、`run_workspace_dse`、`model_sha256` 缓存、两阶段筛选、瓶颈转移、SimPy 抽检）+ [tests/library/test_workspace_dse.py](../../tests/library/test_workspace_dse.py) | `pytest tests/library/test_workspace_dse.py`（含 Heap/SimPy 等价） |
+| **离线跨结构基准与独立示例** | [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) + [constrained_dse_v03a.py](../../examples/constrained_dse_v03a.py) | `python -m experiments.validation.dse_v03a_benchmarks`、`python -m examples.constrained_dse_v03a` |
+| **3D 服务前瞻盲测（RTX 5090 D）** | 12 候选空间（`chunk × admission_cap × max_total_tokens`）事前冻结与实机揭晓（[协议](../../experiments/qwen/D3_MULTI_DIM_DSE_PROTOCOL.md) · [报告](../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md)） | `python -m experiments.qwen.d3_multi_dim_dse_study --verify` + `--score` |
 
 ---
 
-## 8. D2 离线跨结构基准实测表（与 `[Post-hoc]` 边界扫描分离）
+## 8. 离线跨结构基准结果（与 `[Post-hoc]` 边界扫描分离）
 
-> 以下结果由 [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) 只读消费已归档阶段 3 工件生成（总 CPU 耗时 **`0.932 s`**，严格 `allow_nan=False` JSON `175,290 B`）。严格区分**已归档实测/盲测对照**与 **`[Post-hoc]` 1D 解析/闭环边界扫描**；**D3 新多维 RTX 5090 D 前瞻盲测结果见第 9 节**。
+> 以下结果由 [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) 只读消费已归档数据集生成（总 CPU 耗时 **`0.932 s`**，严格 `allow_nan=False` JSON `175,290 B`）。严格区分**已归档实测/盲测对照**与 **`[Post-hoc]` 1D 解析/闭环边界扫描**；**RTX 5090 D 3D 服务前瞻盲测结果见第 9 节**。
 
 | 数据集（证据类型 · 耗时） | 一致排除与共识 | DSE 短名单缩减与实测 Regret | 随机-K / 固定基线对照 | `[Post-hoc]` 1D 反转与悬崖扫描 |
 |---|---|---|---|---|
@@ -261,7 +261,7 @@ L1 静态导出（零前端依赖，继续延后 L2/L3 Web 画布）：
 
 ---
 
-## 9. D3 前瞻多维盲测 DSE 验收结果（RTX 5090 D，`5/5` 全通过）
+## 9. 前瞻多维盲测 DSE 验收结果（RTX 5090 D，`5/5` 全通过）
 
 直接调用原生 `run_workspace_dse(..., budget_k=2, verify_simpy_sample=4)` 对未见 4 并发异长冷前缀负载 `[4096, 8192, 12288, 16384]`（`output=32`）× 12 候选 3D 空间（`chunk ∈ {2048,4096,8192} × cap ∈ {1,2} × max_total_tokens ∈ {131072,524288}`）完成事前冻结（SHA-256 `b57b0f31...`，`simpy_parity=passed`）与 72 轮（`288/288` 冷请求、`0` 失效）随机交错实机揭晓（[D3_MULTI_DIM_DSE_RESULTS.md](../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md)）：
 

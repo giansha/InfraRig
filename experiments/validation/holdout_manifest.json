@@ -42,7 +42,7 @@
         "experiments/grouped/HOLDOUT.md",
         "experiments/grouped/PROTOCOL.md",
         "experiments/grouped/observed.json",
-        "docs/zh/T4_T6_RESULTS.md"
+        "docs/research/zh/T4_T6_RESULTS.md"
       ],
       "history": [
         "63a6356 isolation",
@@ -86,8 +86,8 @@
       },
       "reason": "2 devices x 2 loads x 3 implementations x 3 tiles; all post-reveal diagnostic evidence.",
       "sources": [
-        "docs/zh/SUFFICIENCY.md",
-        "docs/zh/T6_DIAGNOSIS.md",
+        "docs/research/zh/SUFFICIENCY.md",
+        "docs/research/zh/T6_DIAGNOSIS.md",
         "experiments/grouped/sufficiency.py",
         "experiments/grouped/data/interleaved_4070.csv",
         "experiments/grouped/data/interleaved_5090d.csv"
@@ -98,7 +98,7 @@
       "identity": "5090 D, balanced prefetch M=4/8/16, CUDA/NCU repeats and SM placement; separate WSL and Windows binaries",
       "reason": "Post-reveal timing and counter evidence, not held out. Counters and spatial placement are diagnostics, not prediction inputs.",
       "sources": [
-        "docs/zh/PREFILL_CTA_DIAGNOSIS.md",
+        "docs/research/zh/PREFILL_CTA_DIAGNOSIS.md",
         "experiments/grouped/data/cta_ncu_repeat.json",
         "experiments/grouped/data/cta_ncu_placement.json",
         "experiments/grouped/data/cta_retime_repeat.json"
@@ -128,7 +128,7 @@
       "reason": "Required P0 same-workload comparison and existing sensitivity replay; reserve both budgets and all four workload/config combinations from independent service scoring. Exact real-world exposure and token content not fully established.",
       "sources": [
         "docs/zh/ROADMAP.md",
-        "docs/zh/SUFFICIENCY.md",
+        "docs/research/zh/SUFFICIENCY.md",
         "experiments/qwen/sensitivity.py",
         "experiments/qwen/data/v3_burst.json"
       ]
@@ -138,7 +138,7 @@
       "identity": "Qwen4-35B-A3B / SGLang / RTX 5090 D; FP4 KV, FP16 Exact-V PV, DFLASH, HiCache, 2048 prefill; 10240-token trace and QSA toggle, including cold and cached requests; earlier cold PV 90K and 216K calibration",
       "reason": "Existing retrospective traces, configuration variants and source snapshots are development evidence. Exclude exact prior request identities even if other fields differ.",
       "sources": [
-        "docs/zh/PREFILL_CTA_DIAGNOSIS.md",
+        "docs/research/zh/PREFILL_CTA_DIAGNOSIS.md",
         "experiments/qwen/data/observations.json",
         "experiments/qwen/data/qsa_toggle_interleaved.json"
       ]
@@ -150,7 +150,7 @@
       "sources": [
         "experiments/strata/data/observations.json",
         "experiments/strata/sensitivity.py",
-        "docs/zh/SUFFICIENCY.md"
+        "docs/research/zh/SUFFICIENCY.md"
       ]
     }
   ],

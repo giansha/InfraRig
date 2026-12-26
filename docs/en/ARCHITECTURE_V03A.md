@@ -6,9 +6,9 @@
 
 # InfraRig v0.3A Native Constrained Design Space Exploration (DSE) Architecture
 
-**Status: `D0–D3` COMPLETE & VERIFIED (`v0.3A` closed, unlocking `v0.3B`).** This specification returns to the simulator-native DSE goal defined in [INFERENCE_SIMULATION_PRINCIPLES.md](INFERENCE_SIMULATION_PRINCIPLES.md), establishing an agent-free, two-layer constrained DSE architecture driven directly by `Workspace` and Schema v1 `Model` instances.
+**Status: Implemented and validated across offline cross-structure benchmarks and a prospective 3D serving blind holdout on RTX 5090 D.** This specification implements the simulator-native DSE goal defined in [INFERENCE_SIMULATION_PRINCIPLES.md](INFERENCE_SIMULATION_PRINCIPLES.md), providing an agent-free, two-layer constrained DSE architecture driven directly by `Workspace` and Schema v1 `Model` instances.
 
-[Principles](INFERENCE_SIMULATION_PRINCIPLES.md) · [v0.1 Contract](ARCHITECTURE_V01.md) · [v0.2A Analytical Architecture](ARCHITECTURE_V02A.md) · [Phase 3 Gate Results](SUFFICIENCY.md#phase3-gates) · [Roadmap](ROADMAP.md) · [Development](DEVELOPMENT.md)
+[Principles](INFERENCE_SIMULATION_PRINCIPLES.md) · [v0.1 Contract](ARCHITECTURE_V01.md) · [v0.2A Analytical Architecture](ARCHITECTURE_V02A.md) · [Phase 3 Gate Results](../research/en/SUFFICIENCY.md#phase3-gates) · [Roadmap](ROADMAP.md) · [Development](DEVELOPMENT.md)
 
 ---
 
@@ -16,7 +16,7 @@
 
 ### 1.1 How Phase 3 Blind Tests Shape `v0.3A`
 
-The three Phase 3 prospective blind tests ([SUFFICIENCY.md#phase3-gates](SUFFICIENCY.md#phase3-gates)) surfaced two requirements beyond single-point comparison:
+The three Phase 3 prospective blind tests ([SUFFICIENCY.md#phase3-gates](../research/en/SUFFICIENCY.md#phase3-gates)) surfaced two requirements beyond single-point comparison:
 
 1. **Strict `K=1` unanimous abstention hides actionable pruning:** Across `V2-new-shapes` (`4/4` directional hits, `0.00%` regret inside the 3% screening set), `service-mixed-cold` (unanimously excluding `8192`, saving `+33.31%` makespan / `+6.83%` goodput regret), and `coloc-qos-unseen` (`100% (6/6)` joint SLO classification under `central`/`pessimistic`, `0.0%` regret picking `h9.5_s6500`), strict `K=1` unanimity returned `consensus: null`. Engineers need explicit unanimous-exclusion lists, `K`-shot shortlists, and worst-case regret bounds.
 2. **Nonlinear cliffs decide optimal choices:** The WDDM `V_cap` soft spill cliff (`-920.4 ms` on `8192` at `mt131072`), QoS `h9.5` vs `h11.0` latch-down cliff (`11.40×` BE jump), DFLASH cold acceptance shift (`1.2 → 5.49–6.40`), and RTX 4070 DVFS boost (`1980 → 2475 MHz`) show that three coarse scenario points cannot pinpoint exact regime transitions. Engineers need continuous **reversal-boundary bisection** and **bottleneck-shift attribution**.
@@ -232,20 +232,20 @@ L1 static exports (zero frontend dependency; L2/L3 web UI remains deferred):
 
 ---
 
-## 7. Staged Implementation Roadmap (`D0–D3`)
+## 7. Module Map & Verification Entries
 
-| Milestone | Deliverable | Verification Entry | Status |
-|---|---|---|---|
-| **D0** | Pure kernel [infrarig/analysis/dse.py](../../infrarig/analysis/dse.py) + [tests/analysis/test_dse.py](../../tests/analysis/test_dse.py) (`first_trial.py` untouched) | `pytest tests/analysis/test_dse.py tests/test_boundaries.py` | **Implemented & passing** |
-| **D1** | Native orchestrator [infrarig/library/dse.py](../../infrarig/library/dse.py) (`DesignSpace`, `run_workspace_dse`, `model_sha256` memoization, coarse screening, bottleneck shifts, SimPy parity) + [tests/library/test_workspace_dse.py](../../tests/library/test_workspace_dse.py) | `pytest tests/library/test_workspace_dse.py` (with Heap/SimPy parity) | **Implemented & passing** |
-| **D2** | Offline validation across all 3 archived Phase 3 datasets [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) + standalone [constrained_dse_v03a.py](../../examples/constrained_dse_v03a.py) | `python -m experiments.validation.dse_v03a_benchmarks`, `python -m examples.constrained_dse_v03a` | **Implemented & passing** |
-| **D3** | Prospective 12-candidate 3D serving blind DSE (`chunk × admission_cap × max_total_tokens`) on RTX 5090 D ([Protocol](../../experiments/qwen/D3_MULTI_DIM_DSE_PROTOCOL.md) · [Results](../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md)) | `d3_multi_dim_dse_study --verify` + `--score` (`5/5` exit gates passed) | **Passed (unlocks `v0.3B`)** |
+| Layer / Artifact | Implementation & Docs | Verification Entry |
+|---|---|---|
+| **Layer 1 · Pure decision & boundary kernel** | [infrarig/analysis/dse.py](../../infrarig/analysis/dse.py) + [tests/analysis/test_dse.py](../../tests/analysis/test_dse.py) | `pytest tests/analysis/test_dse.py tests/test_boundaries.py` |
+| **Layer 2 · Native orchestrator** | [infrarig/library/dse.py](../../infrarig/library/dse.py) (`DesignSpace`, `run_workspace_dse`, `model_sha256` memoization, coarse screening, bottleneck shifts, SimPy parity) + [tests/library/test_workspace_dse.py](../../tests/library/test_workspace_dse.py) | `pytest tests/library/test_workspace_dse.py` (with Heap/SimPy parity) |
+| **Offline benchmarks & standalone example** | [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) + [constrained_dse_v03a.py](../../examples/constrained_dse_v03a.py) | `python -m experiments.validation.dse_v03a_benchmarks`, `python -m examples.constrained_dse_v03a` |
+| **Prospective 3D serving blind holdout (RTX 5090 D)** | 12-candidate space (`chunk × admission_cap × max_total_tokens`) freeze & live reveal ([Protocol](../../experiments/qwen/D3_MULTI_DIM_DSE_PROTOCOL.md) · [Results](../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md)) | `python -m experiments.qwen.d3_multi_dim_dse_study --verify` + `--score` |
 
 ---
 
-## 8. Verified D2 Offline Cross-Structure Benchmark Results (Separated from `[Post-hoc]` Scans)
+## 8. Offline Cross-Structure Benchmark Results (Separated from `[Post-hoc]` Scans)
 
-> Generated read-only from archived Phase 3 artifacts by [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) (total CPU wall **`0.932 s`**, strict `allow_nan=False` JSON `175,290 B`). Archived blind/retrospective measurements are strictly separated from **`[Post-hoc]` 1D analytical/closed-loop boundary scans**; **prospective D3 RTX 5090 D blind results appear in Section 9**.
+> Generated read-only from archived datasets by [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) (total CPU wall **`0.932 s`**, strict `allow_nan=False` JSON `175,290 B`). Archived blind/retrospective measurements are strictly separated from **`[Post-hoc]` 1D analytical/closed-loop boundary scans**; **prospective 3D RTX 5090 D blind results appear in Section 9**.
 
 | Dataset (Evidence · Wall) | Exclusions & Consensus | DSE Shortlist Reduction & Observed Regret | Random-K / Fixed Baselines | `[Post-hoc]` 1D Reversal & Cliff Scans |
 |---|---|---|---|---|
@@ -258,7 +258,7 @@ The standalone copyable example [examples/constrained_dse_v03a.py](../../example
 
 ---
 
-## 9. D3 Prospective Multi-Dimensional Blind DSE Results (RTX 5090 D, `5/5` Exit Gates Passed)
+## 9. Prospective Multi-Dimensional Blind DSE Results (RTX 5090 D, `5/5` Exit Gates Passed)
 
 Driving native `run_workspace_dse(..., budget_k=2, verify_simpy_sample=4)` prospectively on the unseen 4-request heterogeneous cold workload `[4096, 8192, 12288, 16384]` (`output=32`) across 12 3D candidates (`chunk ∈ {2048,4096,8192} × cap ∈ {1,2} × max_total_tokens ∈ {131072,524288}`), frozen with SHA-256 `b57b0f31...` (`simpy_parity=passed`) and revealed across 72 valid rounds (`288/288` cold requests, `0` invalidated) on RTX 5090 D ([D3_MULTI_DIM_DSE_RESULTS.md](../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md)):
 

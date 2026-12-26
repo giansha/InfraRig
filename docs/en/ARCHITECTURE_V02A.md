@@ -6,11 +6,11 @@
 
 # InfraRig v0.2A analytical performance and device execution contract
 
-**0.2.0.dev6** implements a matrix subset of the [two public IRs](#ir-boundary) with [optional TileSight](#tilesight). [First T4–T6 results](T4_T6_RESULTS.md) include a V2 holdout with poor predictive accuracy.
+**0.2.0.dev6** implements a matrix subset of the [two public IRs](#ir-boundary) with [optional TileSight](#tilesight). [First T4–T6 results](../research/en/T4_T6_RESULTS.md) include a V2 holdout with poor predictive accuracy.
 
 **Research question.** Can we predict when a proposed optimization will pay off before the target machine or implementation exists? Which costs can reverse that decision, and when is refinement worth its simulation cost? Freeze predictions against a fixed-efficiency Roofline baseline before evaluating independent cases.
 
-[Principles](INFERENCE_SIMULATION_PRINCIPLES.md) · [Roadmap](ROADMAP.md#predictive-track) · [Evidence rules](MODEL_LIBRARY.md#prediction-evidence) · [v0.1 contract](ARCHITECTURE_V01.md) · [Discussion in Chinese](../zh/TRANSCRIPT_V02A.md)
+[Principles](INFERENCE_SIMULATION_PRINCIPLES.md) · [Roadmap](ROADMAP.md#predictive-track) · [Evidence rules](MODEL_LIBRARY.md#prediction-evidence) · [v0.1 contract](ARCHITECTURE_V01.md) · [Archived discussion (zh)](../archive/TRANSCRIPT_V02A.md)
 
 <a id="reference"></a>
 
@@ -285,7 +285,7 @@ These are synthetic expectations or identified regression references. They do no
 | T2 Split | [Upstream FlashMLA](https://github.com/tile-ai/TileSight/blob/75428c41b7a1127497151a3db4316a1223d342cf/examples/flashmla_decode.py), H200 microbenchmark preset, splits 1/2/4/8/16 | Displayed totals 36.706/27.734/23.017/25.902/38.930 μs including 2 μs per launch. Match ordering and main/combine components. This is upstream regression only |
 | T2w Warm L2 | T2 splits 4 and 8. Override only combine `load_partial` and `load_lse` with zero external reads and L2 hit rate 1. Preserve L2 requests, writes and other channels | Combine external reads fall from 4,202,496 and 8,404,992 B to zero. Times remain 23.017 and 25.902 μs under this preset. The modeled `l1_5` service dominates both loads. Check traffic and ranking without assuming capacity guarantees hits or forcing a reversal |
 | T4 MoE | Four experts with 64 assignments each versus 253/1/1/1. M tile 64 with full tails. Each M tile references the same S bytes of weights for its expert. Start cold and isolate weights | Same useful work, 4 and 7 tiles. Weight reads from device memory are 4S and 7S with all misses, both 4S with perfect reuse after first access. No implied 75% latency increase |
-| T5 Known optimization | Revisit Exact-V and FP4 PV from the [handoff](../zh/TRANSCRIPT_V02A.md), separating repacking, quantization and extra MMA | Report whether the slowdown is explained, reversal conditions and unresolved terms. No V3 claim from known timings |
+| T5 Known optimization | Revisit Exact-V and FP4 PV from the [archived discussion](../archive/TRANSCRIPT_V02A.md), separating repacking, quantization and extra MMA | Report whether the slowdown is explained, reversal conditions and unresolved terms. No V3 claim from known timings |
 | T6 Blind test | Commit forecasts before uncovering a configuration or implementation | Score under section 8.2. Keep unmeasured claims pending |
 
 ### 8.1 Required T3 contention counterexamples
