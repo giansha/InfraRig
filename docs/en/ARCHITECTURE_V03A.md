@@ -6,7 +6,7 @@
 
 # InfraRig v0.3A Native Constrained Design Space Exploration (DSE) Architecture
 
-**Status: Formal Design Specification (Phase 4 top priority; pending implementation D0–D3).** This specification returns to the simulator-native DSE goal defined in [INFERENCE_SIMULATION_PRINCIPLES.md](INFERENCE_SIMULATION_PRINCIPLES.md), establishing an agent-free, two-layer constrained DSE architecture driven directly by `Workspace` and Schema v1 `Model` instances.
+**Status: `D0–D2` implemented & offline-verified; `D3` prospective RTX 5090 D blind DSE pending.** This specification returns to the simulator-native DSE goal defined in [INFERENCE_SIMULATION_PRINCIPLES.md](INFERENCE_SIMULATION_PRINCIPLES.md), establishing an agent-free, two-layer constrained DSE architecture driven directly by `Workspace` and Schema v1 `Model` instances.
 
 [Principles](INFERENCE_SIMULATION_PRINCIPLES.md) · [v0.1 Contract](ARCHITECTURE_V01.md) · [v0.2A Analytical Architecture](ARCHITECTURE_V02A.md) · [Phase 3 Gate Results](SUFFICIENCY.md#phase3-gates) · [Roadmap](ROADMAP.md) · [Development](DEVELOPMENT.md)
 
@@ -234,9 +234,24 @@ L1 static exports (zero frontend dependency; L2/L3 web UI remains deferred):
 
 ## 7. Staged Implementation Roadmap (`D0–D3`)
 
-| Milestone | Deliverable | Verification Entry |
-|---|---|---|
-| **D0** | Pure kernel `infrarig/analysis/dse.py` + `tests/analysis/test_dse.py` (`first_trial.py` untouched) | `pytest tests/analysis/test_dse.py tests/test_boundaries.py` |
-| **D1** | Native orchestrator `infrarig/library/dse.py` (`DesignSpace`, `run_workspace_dse`, `model_sha256` memoization, coarse screening, bottleneck shifts, SimPy parity) + `tests/library/test_workspace_dse.py` | `pytest tests/library/test_workspace_dse.py` (with Heap/SimPy parity) |
-| **D2** | Offline validation across all 3 archived Phase 3 datasets + standalone `examples/constrained_dse_v03a.py` | `python -m examples.constrained_dse_v03a` and offline benchmark summary |
-| **D3** | Freeze and reveal one prospective multi-dimensional RTX 5090 D blind DSE trial, unlocking `v0.3B` | Frozen SHA-256 + live reveal report |
+| Milestone | Deliverable | Verification Entry | Status |
+|---|---|---|---|
+| **D0** | Pure kernel [infrarig/analysis/dse.py](../../infrarig/analysis/dse.py) + [tests/analysis/test_dse.py](../../tests/analysis/test_dse.py) (`first_trial.py` untouched) | `pytest tests/analysis/test_dse.py tests/test_boundaries.py` | **Implemented & passing** |
+| **D1** | Native orchestrator [infrarig/library/dse.py](../../infrarig/library/dse.py) (`DesignSpace`, `run_workspace_dse`, `model_sha256` memoization, coarse screening, bottleneck shifts, SimPy parity) + [tests/library/test_workspace_dse.py](../../tests/library/test_workspace_dse.py) | `pytest tests/library/test_workspace_dse.py` (with Heap/SimPy parity) | **Implemented & passing** |
+| **D2** | Offline validation across all 3 archived Phase 3 datasets [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) + standalone [constrained_dse_v03a.py](../../examples/constrained_dse_v03a.py) | `python -m experiments.validation.dse_v03a_benchmarks`, `python -m examples.constrained_dse_v03a` | **Implemented & passing** |
+| **D3** | Freeze and reveal one prospective multi-dimensional RTX 5090 D blind DSE trial, unlocking `v0.3B` | Frozen SHA-256 + live reveal report | **Pending** |
+
+---
+
+## 8. Verified D2 Offline Cross-Structure Benchmark Results (Separated from `[Post-hoc]` Scans)
+
+> Generated read-only from archived Phase 3 artifacts by [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) (total CPU wall **`0.932 s`**, strict `allow_nan=False` JSON `175,290 B`). Archived blind/retrospective measurements are strictly separated from **`[Post-hoc]` 1D analytical/closed-loop boundary scans**; **D3 prospective RTX 5090 D blind DSE remains pending**.
+
+| Dataset (Evidence · Wall) | Exclusions & Consensus | DSE Shortlist Reduction & Observed Regret | Random-K / Fixed Baselines | `[Post-hoc]` 1D Reversal & Cliff Scans |
+|---|---|---|---|---|
+| **Grouped GEMM · T6 36-pt** (retro · `mem_lat={128,256,512}` · in `0.032 s`) | Excluded `6/9` (4070), `8/9` (5090 D) | `K=2` (**`77.8%` reduction**, `2/9`): mean **`1.39%`**, max **`3.94%`** (`4070/even=0.75%`, `4070/skew=0.86%`, `5090d/even=3.94%`, `5090d/skew=0.00%`) | Random `K=1/2/3` mean `24.47% / 8.47% / 4.51%`; `original:4` `98.22%`; `prefetch:8` `1.39%` | — |
+| **Grouped GEMM · V2 6-pt** (blind · `v2_graded` / `v2_extreme` · in `0.032 s`) | `K=1` abstains (`tie_in_scenario`) | `K=2` shortlist `['16', '8']`: **`0.00%`** obs regret on both | Random `K=1/2` mean `3.18% / 1.52%` | — |
+| **Qwen4 `service-mixed-cold`** (Gate 3.3a blind · `mt524288_spill_bracket` · `0.704 s`) | Unanimous exclusion `['8192']` (avoids `33.31pp` makespan regret); `K=1` abstains (`scenario_disagreement`) | `K=2` shortlist `['2048', '4096']` (**`33.3%` reduction**): **`0.00%`** obs makespan & goodput regret | `always_max_8192` makespan `33.314%` / goodput `6.83%`; makespan random `K=1/2` `20.61% / 9.51%` | `V_cap ∈ [0.87, 0.96]`: `8192→2048 @ 0.87129` (`-3.19%`), `2048→4096 @ 0.89395` (`-0.67%`), `4096→8192 @ 0.92824` (`+3.14%`), DES parity `max_abs_threshold_diff=0.000025`; `spec_accept_length ∈ [1.0, 6.5]` TPOT `≤20 ms` cliffs: `4096 @ L=1.092`, `8192 @ L=1.436`, `2048 @ L=1.696` |
+| **Colocation `coloc-qos-unseen`** (Gate 3.3b blind · 6-pt grid · `0.195 s`) | Pareto `(be_units ↑, p95_itl_ms ↓)`: `central/pessimistic=['h9.5_s6500', 'h9.5_s3500']`, `optimistic=['h11.0_s3500', 'h9.5_s6500', 'h9.5_s3500']`; exclusions `['h11.0_s6500', 'h12.5_s3500', 'h12.5_s6500']`; `K=1` abstains (`scenario_disagreement`) | `K=2` shortlist `['h11.0_s3500', 'h9.5_s6500']` (**`66.7%` reduction**): **`0.00%`** obs regret | `coloc_uncontrolled` (infeasible, BE `18,269`, p95 `16.460 ms`, sev `98.58%`); `h12.5_s3500` (infeasible, BE `13,650`, p95 `14.310 ms`, sev `33.42%`); `h9.5_s3500` (feasible, regret `58.06%`); random `K=1` `33.3%` feas prob (cond regret `29.03%`), `K=2` `60.0%` (`25.81%`) | `itl_scale` closed-loop scan (`FlowNetwork` parity max diff `0.0`): `p95=13.0 ms` cliffs `h12.5_s3500` window `[0.92316, 0.94191]`, `h11.0_s6500 @ 0.93613`, `h11.0_s3500 @ 0.96559`; reversals `h11.0_s6500→h12.5_s3500 @ 0.92316`, `h12.5_s3500→h11.0_s3500 @ 0.94191`, `h11.0_s3500→h9.5_s6500 @ 0.96559` |
+
+The standalone copyable example [examples/constrained_dse_v03a.py](../../examples/constrained_dse_v03a.py) (`python -m examples.constrained_dse_v03a`) exercises a `chunk_size × cmd_ring_depth` 2D serving space with `static_pruned=1`, conservative Stage-1 `coarse_pruned=6` (`18` DES runs skipped), `model_sha256` memoization (`cache_hits=61`), scenario winner reversals across `no_spill`/`moderate_spill`/`heavy_spill`, continuous `vram_headroom_tokens` bisection (`2048→4096 @ 3921`, `4096→8192 @ 7971`), bottleneck-shift attribution, `SimPyScheduler` parity, and L1 Markdown/SVG exports.

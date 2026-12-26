@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Status-积极开发中-F59E0B?style=flat-square" alt="状态：积极开发中">
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/DES_Kernel-Exact_Rational-0EA5E9?style=flat-square" alt="Exact Rational DES Kernel">
-  <img src="https://img.shields.io/badge/Catalog-49_Blocks_%C2%B7_6_Layers-10B981?style=flat-square" alt="Catalog 49 Blocks">
+  <img src="https://img.shields.io/badge/Catalog-52_Blocks_%C2%B7_7_Layers-10B981?style=flat-square" alt="Catalog 52 Blocks">
   <img src="https://img.shields.io/badge/Backends-Heap_%7C_SimPy-6366F1?style=flat-square" alt="Heap and SimPy Backends">
   <img src="https://img.shields.io/badge/Exports-Perfetto_%7C_Mermaid_%7C_SVG-F59E0B?style=flat-square" alt="Trace and Topology Exports">
   <img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square" alt="Apache-2.0 License">
@@ -42,7 +42,7 @@
 
 **InfraRig** 面向推理基础设施工程师与 AI Agent。用 Python 组合硬件、模型、调度与通信，在给定假设下推演争用、缓存生命周期、流量突增和链路降级，并与实机轨迹对照。
 
-**当前进展 · 0.2.0.dev6** 已支持分组执行计划和独立重放。[首轮盲测](docs/zh/T4_T6_RESULTS.md)尚未达到可靠选型精度。[下一阶段](docs/zh/ROADMAP.md#sufficiency)将并行比较算子模型的预测能力与系统决策对误差的容忍范围。
+**当前进展 · 0.2.0.dev6（阶段 4 `v0.3A` D0–D2 已离线验证）** 已完成阶段 3 三道事前盲测闸门（[结果总表](docs/zh/SUFFICIENCY.md#phase3-gates)）、`v0.2B` 混合轨迹回放与最早分歧定位、`v0.5a` 单机混部与故障注入底座，以及无 Agent 的双层原生约束 DSE（[ARCHITECTURE_V03A.md](docs/zh/ARCHITECTURE_V03A.md)）。下一步将执行 D3（RTX 5090 D 多维前瞻盲测 DSE）以收口 `v0.3A` 并解锁 `v0.3B`。
 
 <a id="why-infrarig"></a>
 ## 🎯 为什么选择 InfraRig？
@@ -109,7 +109,7 @@ print("end_ns =", report["simulation_end_ns"], "overlap_ns =", report["global"][
 ### 3. 命令行查询目录、独立重放与可视化导出
 
 ```powershell
-# 查询 7 层标准目录与参数契约（共 49 个积木、7 个硬件/构图模板）
+# 查询 7 层标准目录与参数契约（共 52 个积木、7 个硬件/构图模板）
 python -m infrarig.library
 python -m infrarig.library --layer operator
 python -m infrarig.library grouped_moe_op@1
@@ -128,14 +128,14 @@ python -m infrarig examples/moe_ep.json `
 
 标准库按照推理系统的结构尺度统一分层，底层资源角色全部去厂商化（`compute` / `memory`），支持跨层级精确绑定同一物理硬件实例：
 
-| 结构层级 (`layer`) | 核心积木与抽象（目录共 **49** 个组件） | 负责刻画的物理机制与争用边界 |
+| 结构层级 (`layer`) | 核心积木与抽象（目录共 **52** 个组件） | 负责刻画的物理机制与争用边界 |
 |---|---|---|
 | **1. 算子级** (`operator`) | `gemm_op@1`、`gqa_attention_op@1`（含 `kv_budget`/`kv_stride`）、`linear_attn_op@1`、`grouped_moe_op@1`、`elementwise_op@1`、`attention_op@1`、`roofline_op@1`、`curve_op@1`、`expert_stage@1`、`expert_work@1`、`batch_join@1`、`step_finish@1` | 运算量与必经访存字节、精度倍率 `precision_mult`、MoE 激活专家膨胀与倾斜、`calib_points` 微基准标定 `Flow` |
-| **2. 线程与执行流** (`execution`) | `request_ingress@1`（HTTP/分词/IPC 主机流，`max_worker_rate` 单核封顶）、`launch_overhead_op@1`（Eager vs Graph + 分相主机固定开销）、`host_thread@1`、`fork_join@1`、`submit_tail@1`、`submit_burst@1`、`pair_sequence@1` | 流内 FIFO 顺序、并发在途窗口、图捕获批上限（`graph_max_tokens` / `graph_max_seqs`）与主机提交偏序 |
-| **3. 亚卡与卡级** (`device`) | 硬件抽象 `DeviceSpec`（`GPU` 共享算力 / `NPU` Cube+Vector 解耦 / `TPU` MXU+VPU）；调度与缓存 `continuous_batcher@1`、`serving_batcher@1`、`cached_serving_batcher@1`、`spec_serving_batcher@1`（独立 Draft+Verify）、`state_pool_gate@1`、`prefix_cache@1`、`tiered_cache@1`、`admission@1`、`staging@1`、`compute@1` | 分页 KV 容量租约、前缀命中跳过与 L2 回读、递归状态池并发准入、投机验证吞吐与驱动降级 |
+| **2. 线程与执行流** (`execution`) | `command_ring_buffer@1`（有限深度 Host–GPU 命令环与显式同步栅栏）、`request_ingress@1`（HTTP/分词/IPC 主机流，`max_worker_rate` 单核封顶）、`launch_overhead_op@1`（Eager vs Graph + 分相主机固定开销）、`host_thread@1`、`fork_join@1`、`submit_tail@1`、`submit_burst@1`、`pair_sequence@1` | 流内 FIFO 顺序、有界队列背压、图捕获批上限（`graph_max_tokens` / `graph_max_seqs`）与主机提交偏序 |
+| **3. 亚卡与卡级** (`device`) | 硬件抽象 `DeviceSpec`（`GPU` 共享算力 / `NPU` Cube+Vector 解耦 / `TPU` MXU+VPU）；调度与缓存 `continuous_batcher@1`、`serving_batcher@1`、`cached_serving_batcher@1`、`spec_serving_batcher@1`（独立 Draft+Verify，支持 `allow_mixed_batch`）、`state_pool_gate@1`、`prefix_cache@1`、`tiered_cache@1`、`admission@1`、`staging@1`、`compute@1` | 分页 KV 容量租约、前缀命中跳过与 L2 回读、递归状态池并发准入、投机验证吞吐与驱动降级 |
 | **4. 节点级** (`node@1` / `gpu_node@1`) | `NodeSpec`（支持同构及多架构异构设备混部）、`device@1`、`gpu@1` | 主机多核周期流 `host`、节点内高速互连 `local`、网卡发/收方向 `tx` / `rx` 物理边界 |
-| **5. 通信与集合** (`comm`) | `topk_router@1`、`barrier@1`、`loopback@1`、`p2p_link@1`、`rdma_path@1`、`rdma_compute_path@1`、`all_reduce@1`、`all_reduce_compute@1`、`kv_transfer@1`、`batch_transfer_op@1` | $\alpha$-$\beta$ 链路共享争用、通信内嵌归约算力与 GPU 算子争用（如 TBO 排名反转）、租约背压 |
-| **6. 网络与集群** (`cluster`) | `rate_control@1` | 运行中按精确时刻注入物理链路带宽降级或故障变化 |
+| **5. 通信与集合** (`comm`) | `hier_collective@1`（两级机内+跨机流水集合）、`topk_router@1`、`barrier@1`、`loopback@1`、`p2p_link@1`、`rdma_path@1`、`rdma_compute_path@1`、`all_reduce@1`、`all_reduce_compute@1`、`kv_transfer@1`、`batch_transfer_op@1` | $\alpha$-$\beta$ 链路共享争用、分层流水重叠、通信内嵌归约算力与 GPU 算子争用、租约背压 |
+| **6. 网络与集群** (`cluster`) | `qos_controller@1`（延迟遥测闭环压制）、`fault_profile@1`（定时降级/断流/恢复）、`rate_control@1` | 在线混部 QoS 闭环压制、延迟反馈过冲与精确时刻链路降级/故障注入 |
 | **7. 横切流量源** (`workload`) | `open_workload@1`、`closed_loop_source@1`、`request_source@1`、`operator_source@1`、`cache_driver@1`、`comm_driver@1` | 恒定/泊松/潮汐突发开环流量，以及带 `think_jitter_ns`、上下文累计截断与按会话超时统计的闭环多轮会话 |
 
 <a id="calibration"></a>
@@ -173,6 +173,8 @@ tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
 
 | 示例工作区 | 演示场景 | 运行命令 |
 |---|---|---|
+| [constrained_dse_v03a.py](examples/constrained_dse_v03a.py) | `v0.3A` 原生 2D 约束 DSE（粗筛剪枝、Pareto、Minimax-Regret 短名单、1D 反转扫描、瓶颈转移与 SVG） | `python -m examples.constrained_dse_v03a` |
+| [colocation_and_cluster_v05.py](examples/colocation_and_cluster_v05.py) | `v0.5a` 非线性混部争用、`qos_controller@1` 闭环压制、`fault_profile@1` 与 `hier_collective@1` | `python -m examples.colocation_and_cluster_v05` |
 | [hybrid_moe_serving.py](examples/hybrid_moe_serving.py) | 混合 GDN+GQA+MoE 跨 GPU/NPU/TPU 算子归因、图捕获与投机解码对比 | `python -m examples.hybrid_moe_serving` |
 | [closed_loop_serving.py](examples/closed_loop_serving.py) | 闭环多轮 Agent 与开环突发混部、`prefix_cache` 与投机接受长度仿真 | `python -m examples.closed_loop_serving` |
 | [continuous_batching.py](examples/continuous_batching.py) | 分块/非分块 Prefill、显存不足抢占与 `curve_op` 对比 | `python -m examples.continuous_batching` |
@@ -195,13 +197,13 @@ InfraRig/
 │   ├── core/          # 纯标准库内核：虚拟时钟、有理数流求解、容量租约、可见性、调度器
 │   ├── components/    # 分层状态机与回调（operators / execution / device / comm / workloads）
 │   ├── assembly/      # 端口契约校验、Model JSON Manifest 解析、@subsystem 展开与 expand
-│   ├── analysis/      # 只读区间/作用域统计，Perfetto JSON / Mermaid / DOT / SVG 导出
-│   ├── library/       # 异构 DeviceSpec、DType/QuantPolicy、ModelArch、CalibrationStore、Workspace 与 49 积木目录
+│   ├── analysis/      # 区间/作用域统计、`v0.2B` 混合轨迹回放、`v0.3A` 决策/边界内核，Perfetto / Mermaid / DOT / SVG 导出
+│   ├── library/       # 异构 DeviceSpec、DType/QuantPolicy、ModelArch、CalibrationStore、Workspace、原生 DSE 与 52 积木目录
 │   └── pipeline/      # 内置有界暂存模型重放与策略替换
 ├── docs/              # 中英双语文档（zh/ 与 en/）：项目原理、核心契约、模型库、工作区与开发规范（含 assets/）
 ├── examples/          # 独立可复制的 Python 工作区示例与 JSON 模型
 ├── experiments/       # 独立离线实验切片与研究核验包（不随运行库打包）
-├── tests/             # 单元测试、C1–C9 反例回归、依赖边界与研究切片测试
+├── tests/             # 单元测试、C1–C11 反例回归、依赖边界与研究切片测试
 └── AGENTS.md          # 面向工程协作者与 Coding Agent 的仓库入口指引
 ```
 
@@ -214,7 +216,10 @@ InfraRig/
 | [模型库规范](docs/zh/MODEL_LIBRARY.md) | 7 层标准组件、领域端口契约、算子参数语义与局部细化不变量 |
 | [解析性能参考实现](docs/zh/ARCHITECTURE_V02A.md#reference) | T0–T3 工作区、成本契约、TileSight 与 DES 重放 |
 | [解析实验与盲测结果](docs/zh/T4_T6_RESULTS.md) | T4 分组执行、T5 负优化回溯、T6 实机评分 |
-| [核心契约](docs/zh/ARCHITECTURE_V01.md) | 五阶段微步调度、租约与原地覆写规则、Schema v1 JSON 规范、C1–C9 最小反例 |
+| [原生约束 DSE 架构（v0.3A）](docs/zh/ARCHITECTURE_V03A.md) | 双层无 Agent 约束 DSE 契约、Minimax-Regret 短名单、1D/2D 反转扫描与离线跨结构验证 |
+| [模型充分性与阶段 3 盲测](docs/zh/SUFFICIENCY.md#phase3-gates) | 三道事前盲测闸门、WDDM 显存溢页诊断与混部闭环实测结果 |
+| [外部仿真器源码调研](docs/zh/SIMULATOR_SURVEY.md) | gem5 / GPGPU-Sim / SimGrid / ASTRA-sim / Vidur / 混部仿真器结构不变量映射 |
+| [核心契约](docs/zh/ARCHITECTURE_V01.md) | 五阶段微步调度、租约与原地覆写规则、Schema v1 JSON 规范、C1–C11 最小反例 |
 | [项目原理](docs/zh/INFERENCE_SIMULATION_PRINCIPLES.md) | 通用推理仿真理论框架、置信度与停止判据、跨架构迁移原理及参考文献 |
 | [工程组织](docs/zh/DEVELOPMENT.md) | 目录职责、依赖方向约束、新增离线研究规范与验证/构建命令 |
 | [路线图](docs/zh/ROADMAP.md) | 当前能力、模型充分性研究、独立验证与后续版本规划 |

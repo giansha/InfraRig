@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Status-Active_Development-F59E0B?style=flat-square" alt="Status: Active Development">
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/DES_Kernel-Exact_Rational-0EA5E9?style=flat-square" alt="Exact Rational DES Kernel">
-  <img src="https://img.shields.io/badge/Catalog-49_Blocks_%C2%B7_6_Layers-10B981?style=flat-square" alt="Catalog 49 Blocks">
+  <img src="https://img.shields.io/badge/Catalog-52_Blocks_%C2%B7_7_Layers-10B981?style=flat-square" alt="Catalog 52 Blocks">
   <img src="https://img.shields.io/badge/Backends-Heap_%7C_SimPy-6366F1?style=flat-square" alt="Heap and SimPy Backends">
   <img src="https://img.shields.io/badge/Exports-Perfetto_%7C_Mermaid_%7C_SVG-F59E0B?style=flat-square" alt="Trace and Topology Exports">
   <img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square" alt="Apache-2.0 License">
@@ -42,7 +42,7 @@
 
 **InfraRig** is a general-purpose discrete-event simulation (DES) and performance tuning workbench built for inference infrastructure engineers and AI agents. Before committing expensive multi-GPU or multi-node clusters to exhaustive benchmarking, compose hardware specs, model architectures, schedulers, and interconnect topologies in standard Python to analyze resource contention, cache lifecycles, traffic bursts, link degradation, and multi-granularity bottlenecks.
 
-**Current status · 0.2.0.dev6** supports grouped execution plans and standalone replay. The [first holdout](docs/en/T4_T6_RESULTS.md) did not establish reliable selection accuracy. The [next phase](docs/en/ROADMAP.md#sufficiency) compares achievable operator accuracy with the error that system decisions tolerate.
+**Current status · 0.2.0.dev6 (Phase 4 `v0.3A` D0–D2 offline-verified):** Completed all three Phase 3 prospective blind-test gates ([scorecard](docs/en/SUFFICIENCY.md#phase3-gates)), `v0.2B` hybrid trace replay & earliest divergence, `v0.5a` single-node colocation/fault blocks, and agent-free two-layer native constrained DSE ([ARCHITECTURE_V03A.md](docs/en/ARCHITECTURE_V03A.md)). Next step is D3 (prospective multi-dimensional RTX 5090 D blind DSE) to close `v0.3A` and unlock `v0.3B`.
 
 <a id="why-infrarig"></a>
 ## 🎯 Why InfraRig?
@@ -109,7 +109,7 @@ print("end_ns =", report["simulation_end_ns"], "overlap_ns =", report["global"][
 ### 3. Inspect Catalog, Replay JSON, and Export Diagnostics
 
 ```powershell
-# Inspect the 7-layer standard catalog and parameter contracts (49 blocks, 7 templates)
+# Inspect the 7-layer standard catalog and parameter contracts (52 blocks, 7 templates)
 python -m infrarig.library
 python -m infrarig.library --layer operator
 python -m infrarig.library grouped_moe_op@1
@@ -128,14 +128,14 @@ python -m infrarig examples/moe_ep.json `
 
 The standard catalog is organized across inference system scales with vendor-neutral hardware roles (`compute` / `memory`), letting subsystems across layers bind deterministically to the same physical hardware instance:
 
-| Structural Layer (`layer`) | Core Blocks & Abstractions (**49** Registered Blocks) | Physical Mechanisms & Contention Boundaries |
+| Structural Layer (`layer`) | Core Blocks & Abstractions (**52** Registered Blocks) | Physical Mechanisms & Contention Boundaries |
 |---|---|---|
 | **1. Operator** (`operator`) | `gemm_op@1`, `gqa_attention_op@1` (`kv_budget`/`kv_stride`), `linear_attn_op@1`, `grouped_moe_op@1`, `elementwise_op@1`, `attention_op@1`, `roofline_op@1`, `curve_op@1`, `expert_stage@1`, `expert_work@1`, `batch_join@1`, `step_finish@1` | FLOPs and required memory bytes, precision multiplier `precision_mult`, active-expert expansion and routing skew, microbenchmark `calib_points` calibrated `Flow` |
-| **2. Thread & Execution Stream** (`execution`) | `request_ingress@1` (HTTP/tokenizer/IPC host stream with `max_worker_rate` per-core cap), `launch_overhead_op@1` (Eager vs Graph + phase-specific host cost), `host_thread@1`, `fork_join@1`, `submit_tail@1`, `submit_burst@1`, `pair_sequence@1` | In-stream FIFO ordering, concurrent in-flight window, graph capture batch limits (`graph_max_tokens` / `graph_max_seqs`), and host submission partial order |
-| **3. Sub-Device & Device** (`device`) | `DeviceSpec` (`GPU` unified compute / `NPU` decoupled Cube+Vector / `TPU` MXU+VPU); schedulers & caches: `continuous_batcher@1`, `serving_batcher@1`, `cached_serving_batcher@1`, `spec_serving_batcher@1` (separate Draft+Verify), `state_pool_gate@1`, `prefix_cache@1`, `tiered_cache@1`, `admission@1`, `staging@1`, `compute@1` | Paged KV leases, prefix hit skip & L2 host reload, recurrent state-pool admission, speculative verification throughput, and driver throttling |
+| **2. Thread & Execution Stream** (`execution`) | `command_ring_buffer@1` (bounded Host–GPU command ring & explicit sync barrier), `request_ingress@1` (HTTP/tokenizer/IPC host stream with `max_worker_rate` per-core cap), `launch_overhead_op@1` (Eager vs Graph + phase-specific host cost), `host_thread@1`, `fork_join@1`, `submit_tail@1`, `submit_burst@1`, `pair_sequence@1` | In-stream FIFO ordering, bounded queue backpressure, graph capture batch limits (`graph_max_tokens` / `graph_max_seqs`), and host submission partial order |
+| **3. Sub-Device & Device** (`device`) | `DeviceSpec` (`GPU` unified compute / `NPU` decoupled Cube+Vector / `TPU` MXU+VPU); schedulers & caches: `continuous_batcher@1`, `serving_batcher@1`, `cached_serving_batcher@1`, `spec_serving_batcher@1` (separate Draft+Verify, `allow_mixed_batch`), `state_pool_gate@1`, `prefix_cache@1`, `tiered_cache@1`, `admission@1`, `staging@1`, `compute@1` | Paged KV leases, prefix hit skip & L2 host reload, recurrent state-pool admission, speculative verification throughput, and driver throttling |
 | **4. Node** (`node@1` / `gpu_node@1`) | `NodeSpec` (homogeneous & multi-arch heterogeneous multi-device nodes), `device@1`, `gpu@1` | Multi-core `host` cycles, intra-node `local` interconnect, unidirectional NIC `tx` / `rx` physical boundaries |
-| **5. Communication & Collectives** (`comm`) | `topk_router@1`, `barrier@1`, `loopback@1`, `p2p_link@1`, `rdma_path@1`, `rdma_compute_path@1`, `all_reduce@1`, `all_reduce_compute@1`, `kv_transfer@1`, `batch_transfer_op@1` | $\alpha$-$\beta$ link contention, reduction compute sharing with GPU operators (e.g., TBO ranking inversions), and KV lease backpressure |
-| **6. Network & Cluster** (`cluster`) | `rate_control@1` | Exact-timestamp runtime bandwidth degradation or fault injection on active physical links |
+| **5. Communication & Collectives** (`comm`) | `hier_collective@1` (two-tier intra/inter-node pipelined collective), `topk_router@1`, `barrier@1`, `loopback@1`, `p2p_link@1`, `rdma_path@1`, `rdma_compute_path@1`, `all_reduce@1`, `all_reduce_compute@1`, `kv_transfer@1`, `batch_transfer_op@1` | $\alpha$-$\beta$ link contention, hierarchical pipeline overlap, reduction compute sharing with GPU operators, and KV lease backpressure |
+| **6. Network & Cluster** (`cluster`) | `qos_controller@1` (delayed-telemetry closed-loop suppression), `fault_profile@1` (timed degradation/outage/recovery), `rate_control@1` | Online colocation QoS suppression, delayed-feedback overshoot, and exact-timestamp link brownout/fault injection |
 | **7. Cross-Cutting Workloads** (`workload`) | `open_workload@1`, `closed_loop_source@1`, `request_source@1`, `operator_source@1`, `cache_driver@1`, `comm_driver@1` | Constant / Poisson / multi-phase burst open traffic, plus closed-loop multi-turn conversations with `think_jitter_ns`, cumulative context truncation, and per-session SLO violation stats |
 
 <a id="calibration"></a>
@@ -173,6 +173,8 @@ Copy any example outside the repository into your own directory and freely custo
 
 | Example Workspace | Scenario Covered | Command |
 |---|---|---|
+| [constrained_dse_v03a.py](examples/constrained_dse_v03a.py) | `v0.3A` native 2D constrained DSE (coarse pruning, Pareto, minimax-regret shortlist, 1D reversal scan, bottleneck shifts & SVG) | `python -m examples.constrained_dse_v03a` |
+| [colocation_and_cluster_v05.py](examples/colocation_and_cluster_v05.py) | `v0.5a` nonlinear colocation contention, `qos_controller@1` closed-loop suppression, `fault_profile@1` & `hier_collective@1` | `python -m examples.colocation_and_cluster_v05` |
 | [hybrid_moe_serving.py](examples/hybrid_moe_serving.py) | Hybrid GDN+GQA+MoE across GPU/NPU/TPU: operator attribution, CUDA/device graph capture & speculative decoding | `python -m examples.hybrid_moe_serving` |
 | [closed_loop_serving.py](examples/closed_loop_serving.py) | Closed-loop multi-turn agents mixed with open bursts, `prefix_cache` & speculative acceptance length | `python -m examples.closed_loop_serving` |
 | [continuous_batching.py](examples/continuous_batching.py) | Chunked vs non-chunked prefill, OOM preemption, and `curve_op` baseline comparison | `python -m examples.continuous_batching` |
@@ -195,13 +197,13 @@ InfraRig/
 │   ├── core/          # Pure stdlib kernel: virtual clock, exact rational flow solver, capacity leases, views, schedulers
 │   ├── components/    # Layered state machines & callbacks (operators / execution / device / comm / workloads)
 │   ├── assembly/      # Port/contract checks, Schema v1 JSON loader, @subsystem expansion & graph expand
-│   ├── analysis/      # Read-only span/scope summarization, Perfetto JSON / Mermaid / DOT / SVG exporters
-│   ├── library/       # Heterogeneous DeviceSpec, DType/QuantPolicy, ModelArch, CalibrationStore, Workspace & 49-block catalog
+│   ├── analysis/      # Span/scope stats, `v0.2B` hybrid replay, `v0.3A` decision/boundary kernel, Perfetto / Mermaid / DOT / SVG exporters
+│   ├── library/       # Heterogeneous DeviceSpec, DType/QuantPolicy, ModelArch, CalibrationStore, Workspace, native DSE & 52-block catalog
 │   └── pipeline/      # Built-in bounded staging pipeline registry & policy swap runner
 ├── docs/              # Bilingual docs (zh/ & en/): principles, contracts, library spec, workspace & dev guides (+ assets/)
 ├── examples/          # Self-contained copyable Python example workspaces and JSON fixtures
 ├── experiments/       # Offline measurement slices and verification studies (excluded from wheel builds)
-├── tests/             # Unit tests, C1–C9 counterexample matrix, boundary enforcement, and research slice tests
+├── tests/             # Unit tests, C1–C11 counterexample matrix, boundary enforcement, and research slice tests
 └── AGENTS.md          # Engineering & coding-agent entry point
 ```
 
@@ -214,7 +216,10 @@ InfraRig/
 | [Model Library Spec](docs/en/MODEL_LIBRARY.md) | 7-layer standard blocks, domain port contracts, operator parameter semantics & local refinement invariants |
 | [Analytical reference](docs/en/ARCHITECTURE_V02A.md#reference) | T0–T3 workspaces, cost contract, TileSight and DES replay |
 | [Analytical experiments](docs/en/T4_T6_RESULTS.md) | T4 grouped execution, T5 retrospective, T6 independent scoring |
-| [Core Contract](docs/en/ARCHITECTURE_V01.md) | 5-phase microstep scheduling, leases & in-place overwrite semantics, Schema v1 JSON spec, C1–C9 counterexamples |
+| [Native Constrained DSE (v0.3A)](docs/en/ARCHITECTURE_V03A.md) | Two-layer agent-free DSE contract, minimax-regret shortlists, 1D/2D reversal bisection & offline benchmarks |
+| [Sufficiency & Phase 3 Gates](docs/en/SUFFICIENCY.md#phase3-gates) | Three prospective blind-test gates, WDDM VRAM spill diagnosis & live colocation validation |
+| [Simulator Source Survey (zh)](docs/zh/SIMULATOR_SURVEY.md) | Structural invariant mappings from gem5 / GPGPU-Sim / SimGrid / ASTRA-sim / Vidur / colocation simulators |
+| [Core Contract](docs/en/ARCHITECTURE_V01.md) | 5-phase microstep scheduling, leases & in-place overwrite semantics, Schema v1 JSON spec, C1–C11 counterexamples |
 | [Simulation Principles](docs/en/INFERENCE_SIMULATION_PRINCIPLES.md) | Research principles, confidence & stopping criteria, cross-architecture transfer & 24 references |
 | [Development Guide](docs/en/DEVELOPMENT.md) | Directory ownership, dependency boundaries, adding offline system studies, verification & packaging commands |
 | [Roadmap](docs/en/ROADMAP.md) | Current capabilities, model sufficiency, independent validation and planned releases |
