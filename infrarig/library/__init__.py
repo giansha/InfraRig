@@ -20,6 +20,13 @@ from .calibration import (
     run_microbench,
 )
 from .catalog import components, describe, refine
+from .dse import (
+    DesignAxis,
+    DesignSpace,
+    detect_bottleneck_shifts,
+    extract_bottleneck,
+    run_workspace_dse,
+)
 from .ep import TokenBatch
 from .hardware import (
     GPU,
@@ -89,6 +96,8 @@ __all__ = [
     "CalibrationStore",
     "ComputeUnitSpec",
     "DType",
+    "DesignAxis",
+    "DesignSpace",
     "DevicePorts",
     "DeviceSpec",
     "DispatchSpec",
@@ -118,8 +127,10 @@ __all__ = [
     "derive_layer_params",
     "derive_operator_specs",
     "describe",
+    "detect_bottleneck_shifts",
     "device",
     "estimate_memory_budget",
+    "extract_bottleneck",
     "gpu",
     "gpu_node",
     "make_pytorch_runner",
@@ -128,6 +139,7 @@ __all__ = [
     "refine",
     "replay",
     "run_microbench",
+    "run_workspace_dse",
     "subsystem",
     "templates",
 ]
