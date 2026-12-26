@@ -1,0 +1,3506 @@
+{
+  "acknowledged_risks": {},
+  "artifacts_sha256": {
+    "st_s128_c1024_nospec@nominal": "6993a45ef989150804d539724067d6cec6041e6157ece403e919e703ed93c32c",
+    "st_s128_c1024_nospec@optimistic": "18d28472b97bf925822461a42a718202ef2187f3070af1f7b715d734098bbb01",
+    "st_s128_c1024_nospec@pessimistic": "4761136b3fcdae8a3ec80ec96138c7ad7c7a7686744cdc144b1223f083a071ca",
+    "st_s160_c1024_spec3@nominal": "904d5d48fd1e5d9ae8218024862ab665cff1da0b6239dc1accf98477354e296b",
+    "st_s160_c1024_spec3@optimistic": "41e3a94337a64f6990fa12a89943057b99000964197e815ba83a2b67cb889e82",
+    "st_s160_c1024_spec3@pessimistic": "b93d5a3f213913079ec1262ba1bed04ea64274a901d559bb27f225a6588f4539",
+    "st_s176_c1024_nospec@nominal": "c5fcd30f58a844a78b2805eaa154674325e7bd5a819bc60a00f5e1e051dc612c",
+    "st_s176_c1024_nospec@optimistic": "55d2202e40bcecfe275838a34a47a2835792f92028c80df2010d00a00310d818",
+    "st_s176_c1024_nospec@pessimistic": "afe73d7f3aa98c0edd59cb7171a656a8351941101d0c2c88397130335f02469a",
+    "st_s176_c2048_nospec@nominal": "967d6abc2abd30827a692bc88fcf6f2917a72b1f15ac632d22d9b6d51eb9701f",
+    "st_s176_c2048_nospec@optimistic": "866d98bd3ccdfd76c167fd8f04eefb7c1c3a91dee1132899a08e4d5bd79467dc",
+    "st_s176_c2048_nospec@pessimistic": "dd18872486c5d60295c44ab80e58f318fe6ce0cbb6d60f11de6e5f021c68e602",
+    "st_s176_c256_nospec@nominal": "42ef35bbfaf790fec09b87b45766d9fccf59fdd7df5ee47590c9f42b5e0537a0",
+    "st_s176_c256_nospec@optimistic": "560e039ce461ed0e81a1079e8b7d676b1f13079ea7f46bc17d4c19a410343276",
+    "st_s176_c256_nospec@pessimistic": "5b3362962f39a7d03fed21dc58a2c7f66f115b0ecfee473f44f96c08a2865446",
+    "st_s256_c1024_nospec@nominal": "c0e6ffc28858521407b143ee7d74a6eb6b1c0d08876304b89de5897a7cd70062",
+    "st_s256_c1024_nospec@optimistic": "10c34943b26eea0ea55f5b8f26fbbc61e112f0e46e6815f8891230e066005bba",
+    "st_s256_c1024_nospec@pessimistic": "bd208b52d1cbfac2b386130fdf3c414873e8c06cbc05471ab18401cbb1740a3a",
+    "st_s64_c1024_nospec@nominal": "38b4fcb120a2cb6d088851a89a78f3de7aec913abd614473c546f36248804535",
+    "st_s64_c1024_nospec@optimistic": "32ec174990ca7351636deef2540239e857f9fed573b483d048b5f449259df6fc",
+    "st_s64_c1024_nospec@pessimistic": "eb74f6070dcb9a363f2da1cb085341b8c90f81806e78e1afe80bc0d252d53ee7"
+  },
+  "baseline_id": "st_s176_c1024_nospec",
+  "bottleneck_shifts": [],
+  "checklist_passed": true,
+  "constraints": [
+    {
+      "hard": true,
+      "limit": 30991,
+      "name": "predicted_vram_mib",
+      "op": "<=",
+      "unit": "MiB"
+    }
+  ],
+  "cost_accounting": {
+    "cache_hits": 0,
+    "exact_runs": 21,
+    "exact_wall_s": 2.0529288995312527,
+    "scenarios_count": 3,
+    "simpy_parity_status": "passed",
+    "total_pairs": 21,
+    "total_wall_s": 2.5772710000164807,
+    "unique_models": 21,
+    "variants_count": 7
+  },
+  "hypothesis_evaluation": null,
+  "metadata": {
+    "diff_scenario_id": "nominal",
+    "scenarios": {
+      "nominal": {
+        "decode_miss_rate_s176": 0.45,
+        "mtp_accept_length": 2.5,
+        "name": "nominal",
+        "pcie_h2d_bw_gbps": 32.0
+      },
+      "optimistic": {
+        "decode_miss_rate_s176": 0.15,
+        "mtp_accept_length": 4.0,
+        "name": "optimistic",
+        "pcie_h2d_bw_gbps": 52.0
+      },
+      "pessimistic": {
+        "decode_miss_rate_s176": 0.66,
+        "mtp_accept_length": 1.0,
+        "name": "pessimistic",
+        "pcie_h2d_bw_gbps": 12.0
+      }
+    }
+  },
+  "migration_audit": null,
+  "model_diffs": {
+    "st_s128_c1024_nospec": {
+      "base_label": "st_s176_c1024_nospec",
+      "base_sha256": "c5fcd30f58a844a78b2805eaa154674325e7bd5a819bc60a00f5e1e051dc612c",
+      "components": {
+        "added": {},
+        "changed": {
+          "h2d_decode": {
+            "base": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 1226244096,
+                "stage": "pcie_h2d_decode",
+                "streams": 1,
+                "token_mode": "decode_only"
+              },
+              "scope": "h2d_decode",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 1634992128,
+                "stage": "pcie_h2d_decode",
+                "streams": 1,
+                "token_mode": "decode_only"
+              },
+              "scope": "h2d_decode",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            }
+          },
+          "h2d_prefill": {
+            "base": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 61359272755,
+                "stage": "pcie_h2d_prefill",
+                "streams": 1,
+                "token_mode": "prefill_only"
+              },
+              "scope": "h2d_prefill",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 62288245555,
+                "stage": "pcie_h2d_prefill",
+                "streams": 1,
+                "token_mode": "prefill_only"
+              },
+              "scope": "h2d_prefill",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            }
+          }
+        },
+        "removed": {}
+      },
+      "costs": {
+        "added": {},
+        "changed": false,
+        "modified": {},
+        "removed": {}
+      },
+      "identical": false,
+      "inputs": {
+        "base_count": 1,
+        "changed": false,
+        "target_count": 1
+      },
+      "inputs_changed": false,
+      "links": {
+        "added": [],
+        "base_count": 20,
+        "removed": [],
+        "target_count": 20
+      },
+      "metadata_analysis": {
+        "base": {
+          "overlap": [
+            "gpu",
+            "pcie"
+          ],
+          "scopes": {
+            "client": "client",
+            "gpu_fwd/elementwise": "gpu0",
+            "gpu_fwd/full_proj": "gpu0",
+            "gpu_fwd/gqa": "gpu0",
+            "gpu_fwd/latent_down": "gpu0",
+            "gpu_fwd/latent_moe": "gpu0",
+            "gpu_fwd/latent_up": "gpu0",
+            "gpu_fwd/launch": "gpu0",
+            "gpu_fwd/lm_head": "gpu0",
+            "gpu_fwd/mamba2_ssm": "gpu0",
+            "gpu_fwd/shared_ffn": "gpu0",
+            "gpu_fwd/ssm_proj": "gpu0",
+            "h2d_decode": "pcie",
+            "h2d_prefill": "pcie",
+            "sched": "host",
+            "step_finish": "gpu0",
+            "step_fork": "gpu0",
+            "step_join": "gpu0"
+          },
+          "stages": [
+            "gpu",
+            "pcie"
+          ]
+        },
+        "changed": false,
+        "target": {
+          "overlap": [
+            "gpu",
+            "pcie"
+          ],
+          "scopes": {
+            "client": "client",
+            "gpu_fwd/elementwise": "gpu0",
+            "gpu_fwd/full_proj": "gpu0",
+            "gpu_fwd/gqa": "gpu0",
+            "gpu_fwd/latent_down": "gpu0",
+            "gpu_fwd/latent_moe": "gpu0",
+            "gpu_fwd/latent_up": "gpu0",
+            "gpu_fwd/launch": "gpu0",
+            "gpu_fwd/lm_head": "gpu0",
+            "gpu_fwd/mamba2_ssm": "gpu0",
+            "gpu_fwd/shared_ffn": "gpu0",
+            "gpu_fwd/ssm_proj": "gpu0",
+            "h2d_decode": "pcie",
+            "h2d_prefill": "pcie",
+            "sched": "host",
+            "step_finish": "gpu0",
+            "step_fork": "gpu0",
+            "step_join": "gpu0"
+          },
+          "stages": [
+            "gpu",
+            "pcie"
+          ]
+        }
+      },
+      "resources": {
+        "added": {},
+        "changed": {},
+        "removed": {}
+      },
+      "risk_flags": [],
+      "schema": 1,
+      "snapshots": {
+        "added": [],
+        "base_count": 0,
+        "changed": false,
+        "removed": [],
+        "target_count": 0
+      },
+      "subsystem_summary": {
+        "gpu0": {
+          "added_components": [],
+          "added_resources": [],
+          "changed_components": [],
+          "changed_resources": [],
+          "exposed_base_keys": [
+            "compute_units",
+            "memory_tiers"
+          ],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "compute_units",
+            "memory_tiers"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "unchanged"
+        },
+        "gpu_fwd": {
+          "added_components": [],
+          "added_resources": [],
+          "changed_components": [],
+          "changed_resources": [],
+          "exposed_base_keys": [
+            "next",
+            "work"
+          ],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "next",
+            "work"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "unchanged"
+        }
+      },
+      "summary_counts": {
+        "components_added": 0,
+        "components_changed": 2,
+        "components_removed": 0,
+        "links_added": 0,
+        "links_removed": 0,
+        "resources_added": 0,
+        "resources_changed": 0,
+        "resources_removed": 0,
+        "risk_flags_high": 0,
+        "risk_flags_low": 0,
+        "risk_flags_medium": 0,
+        "risk_flags_total": 0
+      },
+      "target_label": "st_s128_c1024_nospec",
+      "target_sha256": "6993a45ef989150804d539724067d6cec6041e6157ece403e919e703ed93c32c"
+    },
+    "st_s160_c1024_spec3": {
+      "base_label": "st_s176_c1024_nospec",
+      "base_sha256": "c5fcd30f58a844a78b2805eaa154674325e7bd5a819bc60a00f5e1e051dc612c",
+      "components": {
+        "added": {
+          "mtp_draft/mtp_entry": {
+            "bind": {},
+            "params": {
+              "branches": 1
+            },
+            "scope": "mtp_draft/mtp_entry",
+            "type": "batch_join@1"
+          },
+          "mtp_draft/mtp_finish": {
+            "bind": {},
+            "params": {
+              "branches": 1
+            },
+            "scope": "mtp_draft/mtp_finish",
+            "type": "step_finish@1"
+          },
+          "mtp_draft/mtp_h2d": {
+            "bind": {
+              "link": "pcie_h2d"
+            },
+            "params": {
+              "alpha_ns": 15000,
+              "bytes_per_seq": 0,
+              "bytes_per_token": 0,
+              "fixed_bytes": 97859050,
+              "stage": "pcie_h2d_mtp",
+              "streams": 1,
+              "token_mode": "decode_only"
+            },
+            "scope": "mtp_draft/mtp_h2d",
+            "type": "batch_transfer_op@1"
+          },
+          "mtp_draft/mtp_join": {
+            "bind": {},
+            "params": {
+              "branches": 2
+            },
+            "scope": "mtp_draft/mtp_join",
+            "type": "batch_join@1"
+          },
+          "mtp_draft/mtp_lat_down": {
+            "bind": {
+              "compute": "gpu0/compute",
+              "memory": "gpu0/memory"
+            },
+            "params": {
+              "act_bits": 16,
+              "in_features": 4096,
+              "layers": 1,
+              "matrices": 1,
+              "mbu_bps": 7500,
+              "mfu_bps": 5000,
+              "out_features": 1024,
+              "precision_mult": 1,
+              "stage": "mtp_draft",
+              "streams": 1,
+              "token_mode": "all",
+              "weight_bits": 16
+            },
+            "scope": "mtp_draft/mtp_lat_down",
+            "type": "gemm_op@1"
+          },
+          "mtp_draft/mtp_lat_up": {
+            "bind": {
+              "compute": "gpu0/compute",
+              "memory": "gpu0/memory"
+            },
+            "params": {
+              "act_bits": 16,
+              "in_features": 1024,
+              "layers": 1,
+              "matrices": 1,
+              "mbu_bps": 7500,
+              "mfu_bps": 5000,
+              "out_features": 4096,
+              "precision_mult": 1,
+              "stage": "mtp_draft",
+              "streams": 1,
+              "token_mode": "all",
+              "weight_bits": 16
+            },
+            "scope": "mtp_draft/mtp_lat_up",
+            "type": "gemm_op@1"
+          },
+          "mtp_draft/mtp_moe": {
+            "bind": {
+              "compute": "gpu0/compute",
+              "memory": "gpu0/memory"
+            },
+            "params": {
+              "act_bits": 16,
+              "hidden_size": 1024,
+              "layers": 1,
+              "matrices_per_expert": 2,
+              "mbu_bps": 7000,
+              "mfu_bps": 3500,
+              "moe_intermediate_size": 2688,
+              "num_experts": 512,
+              "precision_mult": "2375/419",
+              "routing_skew_bps": 0,
+              "shared_intermediate_size": 0,
+              "stage": "mtp_draft",
+              "streams": 1,
+              "top_k": 22,
+              "weight_bits": "9/2"
+            },
+            "scope": "mtp_draft/mtp_moe",
+            "type": "grouped_moe_op@1"
+          },
+          "radix": {
+            "bind": {
+              "l1_pool": "kv_pool"
+            },
+            "params": {},
+            "scope": "radix",
+            "type": "prefix_cache@1"
+          }
+        },
+        "changed": {
+          "gpu_fwd/launch": {
+            "base": {
+              "bind": {},
+              "controls": [],
+              "params": {
+                "decode_fixed_host_ns": 0,
+                "eager_per_kernel_ns": 5000,
+                "fixed_host_ns": 0,
+                "graph_max_seqs": 1,
+                "graph_max_tokens": 8,
+                "graph_prefill": false,
+                "graph_replay_ns": 2000,
+                "kernels_per_step": 442,
+                "prefill_fixed_host_ns": 0,
+                "stage": "launch"
+              },
+              "scope": "gpu_fwd/launch",
+              "sources": [],
+              "type": "launch_overhead_op@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {},
+              "controls": [],
+              "params": {
+                "decode_fixed_host_ns": 0,
+                "eager_per_kernel_ns": 5000,
+                "fixed_host_ns": 0,
+                "graph_max_seqs": 1,
+                "graph_max_tokens": 8,
+                "graph_prefill": false,
+                "graph_replay_ns": 2000,
+                "kernels_per_step": 447,
+                "prefill_fixed_host_ns": 0,
+                "stage": "launch"
+              },
+              "scope": "gpu_fwd/launch",
+              "sources": [],
+              "type": "launch_overhead_op@1"
+            }
+          },
+          "h2d_decode": {
+            "base": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 1226244096,
+                "stage": "pcie_h2d_decode",
+                "streams": 1,
+                "token_mode": "decode_only"
+              },
+              "scope": "h2d_decode",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 5108660188,
+                "stage": "pcie_h2d_decode",
+                "streams": 1,
+                "token_mode": "decode_only"
+              },
+              "scope": "h2d_decode",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            }
+          },
+          "h2d_prefill": {
+            "base": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 61359272755,
+                "stage": "pcie_h2d_prefill",
+                "streams": 1,
+                "token_mode": "prefill_only"
+              },
+              "scope": "h2d_prefill",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 61598328422,
+                "stage": "pcie_h2d_prefill",
+                "streams": 1,
+                "token_mode": "prefill_only"
+              },
+              "scope": "h2d_prefill",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            }
+          },
+          "sched": {
+            "base": {
+              "bind": {
+                "kv_pool": "kv_pool"
+              },
+              "controls": [],
+              "params": {
+                "allow_mixed_batch": false,
+                "chunked_prefill": true,
+                "max_num_batched_tokens": 1024,
+                "max_num_seqs": 1,
+                "page_size": 16,
+                "policy": "prefill_first",
+                "preemption": "recompute",
+                "seed": 0,
+                "spec_accept_weights": [],
+                "spec_draft_tokens": 0
+              },
+              "scope": "sched",
+              "sources": [],
+              "type": "serving_batcher@1"
+            },
+            "fields": [
+              "params",
+              "type"
+            ],
+            "target": {
+              "bind": {
+                "kv_pool": "kv_pool"
+              },
+              "controls": [],
+              "params": {
+                "allow_mixed_batch": false,
+                "cache_prefix_write": "on_complete",
+                "chunked_prefill": true,
+                "max_num_batched_tokens": 1024,
+                "max_num_seqs": 1,
+                "page_size": 16,
+                "policy": "prefill_first",
+                "preemption": "recompute",
+                "seed": 42,
+                "spec_accept_weights": [
+                  309,
+                  213,
+                  147,
+                  331
+                ],
+                "spec_draft_steps": 1,
+                "spec_draft_tokens": 3
+              },
+              "scope": "sched",
+              "sources": [],
+              "type": "spec_serving_batcher@1"
+            }
+          }
+        },
+        "removed": {}
+      },
+      "costs": {
+        "added": {
+          "mtp_draft/mtp_entry": [],
+          "mtp_draft/mtp_finish": [],
+          "mtp_draft/mtp_h2d": [
+            "transfer"
+          ],
+          "mtp_draft/mtp_join": [],
+          "mtp_draft/mtp_lat_down": [
+            "compute"
+          ],
+          "mtp_draft/mtp_lat_up": [
+            "compute"
+          ],
+          "mtp_draft/mtp_moe": [
+            "compute"
+          ],
+          "radix": [
+            "cache"
+          ]
+        },
+        "changed": true,
+        "modified": {},
+        "removed": {}
+      },
+      "identical": false,
+      "inputs": {
+        "base_count": 1,
+        "changed": false,
+        "target_count": 1
+      },
+      "inputs_changed": false,
+      "links": {
+        "added": [
+          {
+            "delay": 0,
+            "dst": "mtp_draft/mtp_h2d",
+            "dst_port": "work",
+            "src": "mtp_draft/mtp_entry",
+            "src_port": "next"
+          },
+          {
+            "delay": 0,
+            "dst": "mtp_draft/mtp_lat_down",
+            "dst_port": "work",
+            "src": "mtp_draft/mtp_entry",
+            "src_port": "next"
+          },
+          {
+            "delay": 0,
+            "dst": "sched",
+            "dst_port": "draft_done",
+            "src": "mtp_draft/mtp_finish",
+            "src_port": "done"
+          },
+          {
+            "delay": 0,
+            "dst": "mtp_draft/mtp_join",
+            "dst_port": "work",
+            "src": "mtp_draft/mtp_h2d",
+            "src_port": "next"
+          },
+          {
+            "delay": 0,
+            "dst": "mtp_draft/mtp_finish",
+            "dst_port": "work",
+            "src": "mtp_draft/mtp_join",
+            "src_port": "next"
+          },
+          {
+            "delay": 0,
+            "dst": "mtp_draft/mtp_moe",
+            "dst_port": "work",
+            "src": "mtp_draft/mtp_lat_down",
+            "src_port": "next"
+          },
+          {
+            "delay": 0,
+            "dst": "mtp_draft/mtp_join",
+            "dst_port": "work",
+            "src": "mtp_draft/mtp_lat_up",
+            "src_port": "next"
+          },
+          {
+            "delay": 0,
+            "dst": "mtp_draft/mtp_lat_up",
+            "dst_port": "work",
+            "src": "mtp_draft/mtp_moe",
+            "src_port": "next"
+          },
+          {
+            "delay": 0,
+            "dst": "sched",
+            "dst_port": "cache_res",
+            "src": "radix",
+            "src_port": "result"
+          },
+          {
+            "delay": 0,
+            "dst": "radix",
+            "dst_port": "request",
+            "src": "sched",
+            "src_port": "cache_req"
+          },
+          {
+            "delay": 0,
+            "dst": "mtp_draft/mtp_entry",
+            "dst_port": "work",
+            "src": "sched",
+            "src_port": "draft_dispatch"
+          }
+        ],
+        "base_count": 20,
+        "removed": [],
+        "target_count": 31
+      },
+      "metadata_analysis": {
+        "base": {
+          "overlap": [
+            "gpu",
+            "pcie"
+          ],
+          "scopes": {
+            "client": "client",
+            "gpu_fwd/elementwise": "gpu0",
+            "gpu_fwd/full_proj": "gpu0",
+            "gpu_fwd/gqa": "gpu0",
+            "gpu_fwd/latent_down": "gpu0",
+            "gpu_fwd/latent_moe": "gpu0",
+            "gpu_fwd/latent_up": "gpu0",
+            "gpu_fwd/launch": "gpu0",
+            "gpu_fwd/lm_head": "gpu0",
+            "gpu_fwd/mamba2_ssm": "gpu0",
+            "gpu_fwd/shared_ffn": "gpu0",
+            "gpu_fwd/ssm_proj": "gpu0",
+            "h2d_decode": "pcie",
+            "h2d_prefill": "pcie",
+            "sched": "host",
+            "step_finish": "gpu0",
+            "step_fork": "gpu0",
+            "step_join": "gpu0"
+          },
+          "stages": [
+            "gpu",
+            "pcie"
+          ]
+        },
+        "changed": true,
+        "target": {
+          "overlap": [
+            "gpu",
+            "pcie"
+          ],
+          "scopes": {
+            "client": "client",
+            "gpu_fwd/elementwise": "gpu0",
+            "gpu_fwd/full_proj": "gpu0",
+            "gpu_fwd/gqa": "gpu0",
+            "gpu_fwd/latent_down": "gpu0",
+            "gpu_fwd/latent_moe": "gpu0",
+            "gpu_fwd/latent_up": "gpu0",
+            "gpu_fwd/launch": "gpu0",
+            "gpu_fwd/lm_head": "gpu0",
+            "gpu_fwd/mamba2_ssm": "gpu0",
+            "gpu_fwd/shared_ffn": "gpu0",
+            "gpu_fwd/ssm_proj": "gpu0",
+            "h2d_decode": "pcie",
+            "h2d_prefill": "pcie",
+            "mtp_draft/mtp_entry": "gpu0",
+            "mtp_draft/mtp_finish": "gpu0",
+            "mtp_draft/mtp_h2d": "pcie",
+            "mtp_draft/mtp_join": "gpu0",
+            "mtp_draft/mtp_lat_down": "gpu0",
+            "mtp_draft/mtp_lat_up": "gpu0",
+            "mtp_draft/mtp_moe": "gpu0",
+            "radix": "gpu0",
+            "sched": "host",
+            "step_finish": "gpu0",
+            "step_fork": "gpu0",
+            "step_join": "gpu0"
+          },
+          "stages": [
+            "gpu",
+            "pcie"
+          ]
+        }
+      },
+      "resources": {
+        "added": {},
+        "changed": {},
+        "removed": {}
+      },
+      "risk_flags": [],
+      "schema": 1,
+      "snapshots": {
+        "added": [],
+        "base_count": 0,
+        "changed": false,
+        "removed": [],
+        "target_count": 0
+      },
+      "subsystem_summary": {
+        "gpu0": {
+          "added_components": [],
+          "added_resources": [],
+          "changed_components": [],
+          "changed_resources": [],
+          "exposed_base_keys": [
+            "compute_units",
+            "memory_tiers"
+          ],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "compute_units",
+            "memory_tiers"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "unchanged"
+        },
+        "gpu_fwd": {
+          "added_components": [],
+          "added_resources": [],
+          "changed_components": [
+            "gpu_fwd/launch"
+          ],
+          "changed_resources": [],
+          "exposed_base_keys": [
+            "next",
+            "work"
+          ],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "next",
+            "work"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "modified"
+        },
+        "mtp_draft": {
+          "added_components": [
+            "mtp_draft/mtp_entry",
+            "mtp_draft/mtp_finish",
+            "mtp_draft/mtp_h2d",
+            "mtp_draft/mtp_join",
+            "mtp_draft/mtp_lat_down",
+            "mtp_draft/mtp_lat_up",
+            "mtp_draft/mtp_moe"
+          ],
+          "added_resources": [],
+          "changed_components": [],
+          "changed_resources": [],
+          "exposed_base_keys": [],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "done",
+            "work"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "added"
+        }
+      },
+      "summary_counts": {
+        "components_added": 8,
+        "components_changed": 4,
+        "components_removed": 0,
+        "links_added": 11,
+        "links_removed": 0,
+        "resources_added": 0,
+        "resources_changed": 0,
+        "resources_removed": 0,
+        "risk_flags_high": 0,
+        "risk_flags_low": 0,
+        "risk_flags_medium": 0,
+        "risk_flags_total": 0
+      },
+      "target_label": "st_s160_c1024_spec3",
+      "target_sha256": "904d5d48fd1e5d9ae8218024862ab665cff1da0b6239dc1accf98477354e296b"
+    },
+    "st_s176_c2048_nospec": {
+      "base_label": "st_s176_c1024_nospec",
+      "base_sha256": "c5fcd30f58a844a78b2805eaa154674325e7bd5a819bc60a00f5e1e051dc612c",
+      "components": {
+        "added": {},
+        "changed": {
+          "h2d_prefill": {
+            "base": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 61359272755,
+                "stage": "pcie_h2d_prefill",
+                "streams": 1,
+                "token_mode": "prefill_only"
+              },
+              "scope": "h2d_prefill",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 63417876480,
+                "stage": "pcie_h2d_prefill",
+                "streams": 1,
+                "token_mode": "prefill_only"
+              },
+              "scope": "h2d_prefill",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            }
+          },
+          "sched": {
+            "base": {
+              "bind": {
+                "kv_pool": "kv_pool"
+              },
+              "controls": [],
+              "params": {
+                "allow_mixed_batch": false,
+                "chunked_prefill": true,
+                "max_num_batched_tokens": 1024,
+                "max_num_seqs": 1,
+                "page_size": 16,
+                "policy": "prefill_first",
+                "preemption": "recompute",
+                "seed": 0,
+                "spec_accept_weights": [],
+                "spec_draft_tokens": 0
+              },
+              "scope": "sched",
+              "sources": [],
+              "type": "serving_batcher@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {
+                "kv_pool": "kv_pool"
+              },
+              "controls": [],
+              "params": {
+                "allow_mixed_batch": false,
+                "chunked_prefill": true,
+                "max_num_batched_tokens": 2048,
+                "max_num_seqs": 1,
+                "page_size": 16,
+                "policy": "prefill_first",
+                "preemption": "recompute",
+                "seed": 0,
+                "spec_accept_weights": [],
+                "spec_draft_tokens": 0
+              },
+              "scope": "sched",
+              "sources": [],
+              "type": "serving_batcher@1"
+            }
+          }
+        },
+        "removed": {}
+      },
+      "costs": {
+        "added": {},
+        "changed": false,
+        "modified": {},
+        "removed": {}
+      },
+      "identical": false,
+      "inputs": {
+        "base_count": 1,
+        "changed": false,
+        "target_count": 1
+      },
+      "inputs_changed": false,
+      "links": {
+        "added": [],
+        "base_count": 20,
+        "removed": [],
+        "target_count": 20
+      },
+      "metadata_analysis": {
+        "base": {
+          "overlap": [
+            "gpu",
+            "pcie"
+          ],
+          "scopes": {
+            "client": "client",
+            "gpu_fwd/elementwise": "gpu0",
+            "gpu_fwd/full_proj": "gpu0",
+            "gpu_fwd/gqa": "gpu0",
+            "gpu_fwd/latent_down": "gpu0",
+            "gpu_fwd/latent_moe": "gpu0",
+            "gpu_fwd/latent_up": "gpu0",
+            "gpu_fwd/launch": "gpu0",
+            "gpu_fwd/lm_head": "gpu0",
+            "gpu_fwd/mamba2_ssm": "gpu0",
+            "gpu_fwd/shared_ffn": "gpu0",
+            "gpu_fwd/ssm_proj": "gpu0",
+            "h2d_decode": "pcie",
+            "h2d_prefill": "pcie",
+            "sched": "host",
+            "step_finish": "gpu0",
+            "step_fork": "gpu0",
+            "step_join": "gpu0"
+          },
+          "stages": [
+            "gpu",
+            "pcie"
+          ]
+        },
+        "changed": false,
+        "target": {
+          "overlap": [
+            "gpu",
+            "pcie"
+          ],
+          "scopes": {
+            "client": "client",
+            "gpu_fwd/elementwise": "gpu0",
+            "gpu_fwd/full_proj": "gpu0",
+            "gpu_fwd/gqa": "gpu0",
+            "gpu_fwd/latent_down": "gpu0",
+            "gpu_fwd/latent_moe": "gpu0",
+            "gpu_fwd/latent_up": "gpu0",
+            "gpu_fwd/launch": "gpu0",
+            "gpu_fwd/lm_head": "gpu0",
+            "gpu_fwd/mamba2_ssm": "gpu0",
+            "gpu_fwd/shared_ffn": "gpu0",
+            "gpu_fwd/ssm_proj": "gpu0",
+            "h2d_decode": "pcie",
+            "h2d_prefill": "pcie",
+            "sched": "host",
+            "step_finish": "gpu0",
+            "step_fork": "gpu0",
+            "step_join": "gpu0"
+          },
+          "stages": [
+            "gpu",
+            "pcie"
+          ]
+        }
+      },
+      "resources": {
+        "added": {},
+        "changed": {},
+        "removed": {}
+      },
+      "risk_flags": [],
+      "schema": 1,
+      "snapshots": {
+        "added": [],
+        "base_count": 0,
+        "changed": false,
+        "removed": [],
+        "target_count": 0
+      },
+      "subsystem_summary": {
+        "gpu0": {
+          "added_components": [],
+          "added_resources": [],
+          "changed_components": [],
+          "changed_resources": [],
+          "exposed_base_keys": [
+            "compute_units",
+            "memory_tiers"
+          ],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "compute_units",
+            "memory_tiers"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "unchanged"
+        },
+        "gpu_fwd": {
+          "added_components": [],
+          "added_resources": [],
+          "changed_components": [],
+          "changed_resources": [],
+          "exposed_base_keys": [
+            "next",
+            "work"
+          ],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "next",
+            "work"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "unchanged"
+        }
+      },
+      "summary_counts": {
+        "components_added": 0,
+        "components_changed": 2,
+        "components_removed": 0,
+        "links_added": 0,
+        "links_removed": 0,
+        "resources_added": 0,
+        "resources_changed": 0,
+        "resources_removed": 0,
+        "risk_flags_high": 0,
+        "risk_flags_low": 0,
+        "risk_flags_medium": 0,
+        "risk_flags_total": 0
+      },
+      "target_label": "st_s176_c2048_nospec",
+      "target_sha256": "967d6abc2abd30827a692bc88fcf6f2917a72b1f15ac632d22d9b6d51eb9701f"
+    },
+    "st_s176_c256_nospec": {
+      "base_label": "st_s176_c1024_nospec",
+      "base_sha256": "c5fcd30f58a844a78b2805eaa154674325e7bd5a819bc60a00f5e1e051dc612c",
+      "components": {
+        "added": {},
+        "changed": {
+          "h2d_prefill": {
+            "base": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 61359272755,
+                "stage": "pcie_h2d_prefill",
+                "streams": 1,
+                "token_mode": "prefill_only"
+              },
+              "scope": "h2d_prefill",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 59557065523,
+                "stage": "pcie_h2d_prefill",
+                "streams": 1,
+                "token_mode": "prefill_only"
+              },
+              "scope": "h2d_prefill",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            }
+          },
+          "sched": {
+            "base": {
+              "bind": {
+                "kv_pool": "kv_pool"
+              },
+              "controls": [],
+              "params": {
+                "allow_mixed_batch": false,
+                "chunked_prefill": true,
+                "max_num_batched_tokens": 1024,
+                "max_num_seqs": 1,
+                "page_size": 16,
+                "policy": "prefill_first",
+                "preemption": "recompute",
+                "seed": 0,
+                "spec_accept_weights": [],
+                "spec_draft_tokens": 0
+              },
+              "scope": "sched",
+              "sources": [],
+              "type": "serving_batcher@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {
+                "kv_pool": "kv_pool"
+              },
+              "controls": [],
+              "params": {
+                "allow_mixed_batch": false,
+                "chunked_prefill": true,
+                "max_num_batched_tokens": 256,
+                "max_num_seqs": 1,
+                "page_size": 16,
+                "policy": "prefill_first",
+                "preemption": "recompute",
+                "seed": 0,
+                "spec_accept_weights": [],
+                "spec_draft_tokens": 0
+              },
+              "scope": "sched",
+              "sources": [],
+              "type": "serving_batcher@1"
+            }
+          }
+        },
+        "removed": {}
+      },
+      "costs": {
+        "added": {},
+        "changed": false,
+        "modified": {},
+        "removed": {}
+      },
+      "identical": false,
+      "inputs": {
+        "base_count": 1,
+        "changed": false,
+        "target_count": 1
+      },
+      "inputs_changed": false,
+      "links": {
+        "added": [],
+        "base_count": 20,
+        "removed": [],
+        "target_count": 20
+      },
+      "metadata_analysis": {
+        "base": {
+          "overlap": [
+            "gpu",
+            "pcie"
+          ],
+          "scopes": {
+            "client": "client",
+            "gpu_fwd/elementwise": "gpu0",
+            "gpu_fwd/full_proj": "gpu0",
+            "gpu_fwd/gqa": "gpu0",
+            "gpu_fwd/latent_down": "gpu0",
+            "gpu_fwd/latent_moe": "gpu0",
+            "gpu_fwd/latent_up": "gpu0",
+            "gpu_fwd/launch": "gpu0",
+            "gpu_fwd/lm_head": "gpu0",
+            "gpu_fwd/mamba2_ssm": "gpu0",
+            "gpu_fwd/shared_ffn": "gpu0",
+            "gpu_fwd/ssm_proj": "gpu0",
+            "h2d_decode": "pcie",
+            "h2d_prefill": "pcie",
+            "sched": "host",
+            "step_finish": "gpu0",
+            "step_fork": "gpu0",
+            "step_join": "gpu0"
+          },
+          "stages": [
+            "gpu",
+            "pcie"
+          ]
+        },
+        "changed": false,
+        "target": {
+          "overlap": [
+            "gpu",
+            "pcie"
+          ],
+          "scopes": {
+            "client": "client",
+            "gpu_fwd/elementwise": "gpu0",
+            "gpu_fwd/full_proj": "gpu0",
+            "gpu_fwd/gqa": "gpu0",
+            "gpu_fwd/latent_down": "gpu0",
+            "gpu_fwd/latent_moe": "gpu0",
+            "gpu_fwd/latent_up": "gpu0",
+            "gpu_fwd/launch": "gpu0",
+            "gpu_fwd/lm_head": "gpu0",
+            "gpu_fwd/mamba2_ssm": "gpu0",
+            "gpu_fwd/shared_ffn": "gpu0",
+            "gpu_fwd/ssm_proj": "gpu0",
+            "h2d_decode": "pcie",
+            "h2d_prefill": "pcie",
+            "sched": "host",
+            "step_finish": "gpu0",
+            "step_fork": "gpu0",
+            "step_join": "gpu0"
+          },
+          "stages": [
+            "gpu",
+            "pcie"
+          ]
+        }
+      },
+      "resources": {
+        "added": {},
+        "changed": {},
+        "removed": {}
+      },
+      "risk_flags": [],
+      "schema": 1,
+      "snapshots": {
+        "added": [],
+        "base_count": 0,
+        "changed": false,
+        "removed": [],
+        "target_count": 0
+      },
+      "subsystem_summary": {
+        "gpu0": {
+          "added_components": [],
+          "added_resources": [],
+          "changed_components": [],
+          "changed_resources": [],
+          "exposed_base_keys": [
+            "compute_units",
+            "memory_tiers"
+          ],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "compute_units",
+            "memory_tiers"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "unchanged"
+        },
+        "gpu_fwd": {
+          "added_components": [],
+          "added_resources": [],
+          "changed_components": [],
+          "changed_resources": [],
+          "exposed_base_keys": [
+            "next",
+            "work"
+          ],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "next",
+            "work"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "unchanged"
+        }
+      },
+      "summary_counts": {
+        "components_added": 0,
+        "components_changed": 2,
+        "components_removed": 0,
+        "links_added": 0,
+        "links_removed": 0,
+        "resources_added": 0,
+        "resources_changed": 0,
+        "resources_removed": 0,
+        "risk_flags_high": 0,
+        "risk_flags_low": 0,
+        "risk_flags_medium": 0,
+        "risk_flags_total": 0
+      },
+      "target_label": "st_s176_c256_nospec",
+      "target_sha256": "42ef35bbfaf790fec09b87b45766d9fccf59fdd7df5ee47590c9f42b5e0537a0"
+    },
+    "st_s256_c1024_nospec": {
+      "base_label": "st_s176_c1024_nospec",
+      "base_sha256": "c5fcd30f58a844a78b2805eaa154674325e7bd5a819bc60a00f5e1e051dc612c",
+      "components": {
+        "added": {},
+        "changed": {
+          "h2d_decode": {
+            "base": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 1226244096,
+                "stage": "pcie_h2d_decode",
+                "streams": 1,
+                "token_mode": "decode_only"
+              },
+              "scope": "h2d_decode",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 544997376,
+                "stage": "pcie_h2d_decode",
+                "streams": 1,
+                "token_mode": "decode_only"
+              },
+              "scope": "h2d_decode",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            }
+          },
+          "h2d_prefill": {
+            "base": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 61359272755,
+                "stage": "pcie_h2d_prefill",
+                "streams": 1,
+                "token_mode": "prefill_only"
+              },
+              "scope": "h2d_prefill",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 58563683942,
+                "stage": "pcie_h2d_prefill",
+                "streams": 1,
+                "token_mode": "prefill_only"
+              },
+              "scope": "h2d_prefill",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            }
+          }
+        },
+        "removed": {}
+      },
+      "costs": {
+        "added": {},
+        "changed": false,
+        "modified": {},
+        "removed": {}
+      },
+      "identical": false,
+      "inputs": {
+        "base_count": 1,
+        "changed": false,
+        "target_count": 1
+      },
+      "inputs_changed": false,
+      "links": {
+        "added": [],
+        "base_count": 20,
+        "removed": [],
+        "target_count": 20
+      },
+      "metadata_analysis": {
+        "base": {
+          "overlap": [
+            "gpu",
+            "pcie"
+          ],
+          "scopes": {
+            "client": "client",
+            "gpu_fwd/elementwise": "gpu0",
+            "gpu_fwd/full_proj": "gpu0",
+            "gpu_fwd/gqa": "gpu0",
+            "gpu_fwd/latent_down": "gpu0",
+            "gpu_fwd/latent_moe": "gpu0",
+            "gpu_fwd/latent_up": "gpu0",
+            "gpu_fwd/launch": "gpu0",
+            "gpu_fwd/lm_head": "gpu0",
+            "gpu_fwd/mamba2_ssm": "gpu0",
+            "gpu_fwd/shared_ffn": "gpu0",
+            "gpu_fwd/ssm_proj": "gpu0",
+            "h2d_decode": "pcie",
+            "h2d_prefill": "pcie",
+            "sched": "host",
+            "step_finish": "gpu0",
+            "step_fork": "gpu0",
+            "step_join": "gpu0"
+          },
+          "stages": [
+            "gpu",
+            "pcie"
+          ]
+        },
+        "changed": false,
+        "target": {
+          "overlap": [
+            "gpu",
+            "pcie"
+          ],
+          "scopes": {
+            "client": "client",
+            "gpu_fwd/elementwise": "gpu0",
+            "gpu_fwd/full_proj": "gpu0",
+            "gpu_fwd/gqa": "gpu0",
+            "gpu_fwd/latent_down": "gpu0",
+            "gpu_fwd/latent_moe": "gpu0",
+            "gpu_fwd/latent_up": "gpu0",
+            "gpu_fwd/launch": "gpu0",
+            "gpu_fwd/lm_head": "gpu0",
+            "gpu_fwd/mamba2_ssm": "gpu0",
+            "gpu_fwd/shared_ffn": "gpu0",
+            "gpu_fwd/ssm_proj": "gpu0",
+            "h2d_decode": "pcie",
+            "h2d_prefill": "pcie",
+            "sched": "host",
+            "step_finish": "gpu0",
+            "step_fork": "gpu0",
+            "step_join": "gpu0"
+          },
+          "stages": [
+            "gpu",
+            "pcie"
+          ]
+        }
+      },
+      "resources": {
+        "added": {},
+        "changed": {},
+        "removed": {}
+      },
+      "risk_flags": [],
+      "schema": 1,
+      "snapshots": {
+        "added": [],
+        "base_count": 0,
+        "changed": false,
+        "removed": [],
+        "target_count": 0
+      },
+      "subsystem_summary": {
+        "gpu0": {
+          "added_components": [],
+          "added_resources": [],
+          "changed_components": [],
+          "changed_resources": [],
+          "exposed_base_keys": [
+            "compute_units",
+            "memory_tiers"
+          ],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "compute_units",
+            "memory_tiers"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "unchanged"
+        },
+        "gpu_fwd": {
+          "added_components": [],
+          "added_resources": [],
+          "changed_components": [],
+          "changed_resources": [],
+          "exposed_base_keys": [
+            "next",
+            "work"
+          ],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "next",
+            "work"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "unchanged"
+        }
+      },
+      "summary_counts": {
+        "components_added": 0,
+        "components_changed": 2,
+        "components_removed": 0,
+        "links_added": 0,
+        "links_removed": 0,
+        "resources_added": 0,
+        "resources_changed": 0,
+        "resources_removed": 0,
+        "risk_flags_high": 0,
+        "risk_flags_low": 0,
+        "risk_flags_medium": 0,
+        "risk_flags_total": 0
+      },
+      "target_label": "st_s256_c1024_nospec",
+      "target_sha256": "c0e6ffc28858521407b143ee7d74a6eb6b1c0d08876304b89de5897a7cd70062"
+    },
+    "st_s64_c1024_nospec": {
+      "base_label": "st_s176_c1024_nospec",
+      "base_sha256": "c5fcd30f58a844a78b2805eaa154674325e7bd5a819bc60a00f5e1e051dc612c",
+      "components": {
+        "added": {},
+        "changed": {
+          "h2d_decode": {
+            "base": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 1226244096,
+                "stage": "pcie_h2d_decode",
+                "streams": 1,
+                "token_mode": "decode_only"
+              },
+              "scope": "h2d_decode",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 2179989504,
+                "stage": "pcie_h2d_decode",
+                "streams": 1,
+                "token_mode": "decode_only"
+              },
+              "scope": "h2d_decode",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            }
+          },
+          "h2d_prefill": {
+            "base": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 61359272755,
+                "stage": "pcie_h2d_prefill",
+                "streams": 1,
+                "token_mode": "prefill_only"
+              },
+              "scope": "h2d_prefill",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            },
+            "fields": [
+              "params"
+            ],
+            "target": {
+              "bind": {
+                "link": "pcie_h2d"
+              },
+              "controls": [],
+              "params": {
+                "alpha_ns": 600000,
+                "bytes_per_seq": 0,
+                "bytes_per_token": 0,
+                "fixed_bytes": 63177582182,
+                "stage": "pcie_h2d_prefill",
+                "streams": 1,
+                "token_mode": "prefill_only"
+              },
+              "scope": "h2d_prefill",
+              "sources": [],
+              "type": "batch_transfer_op@1"
+            }
+          }
+        },
+        "removed": {}
+      },
+      "costs": {
+        "added": {},
+        "changed": false,
+        "modified": {},
+        "removed": {}
+      },
+      "identical": false,
+      "inputs": {
+        "base_count": 1,
+        "changed": false,
+        "target_count": 1
+      },
+      "inputs_changed": false,
+      "links": {
+        "added": [],
+        "base_count": 20,
+        "removed": [],
+        "target_count": 20
+      },
+      "metadata_analysis": {
+        "base": {
+          "overlap": [
+            "gpu",
+            "pcie"
+          ],
+          "scopes": {
+            "client": "client",
+            "gpu_fwd/elementwise": "gpu0",
+            "gpu_fwd/full_proj": "gpu0",
+            "gpu_fwd/gqa": "gpu0",
+            "gpu_fwd/latent_down": "gpu0",
+            "gpu_fwd/latent_moe": "gpu0",
+            "gpu_fwd/latent_up": "gpu0",
+            "gpu_fwd/launch": "gpu0",
+            "gpu_fwd/lm_head": "gpu0",
+            "gpu_fwd/mamba2_ssm": "gpu0",
+            "gpu_fwd/shared_ffn": "gpu0",
+            "gpu_fwd/ssm_proj": "gpu0",
+            "h2d_decode": "pcie",
+            "h2d_prefill": "pcie",
+            "sched": "host",
+            "step_finish": "gpu0",
+            "step_fork": "gpu0",
+            "step_join": "gpu0"
+          },
+          "stages": [
+            "gpu",
+            "pcie"
+          ]
+        },
+        "changed": false,
+        "target": {
+          "overlap": [
+            "gpu",
+            "pcie"
+          ],
+          "scopes": {
+            "client": "client",
+            "gpu_fwd/elementwise": "gpu0",
+            "gpu_fwd/full_proj": "gpu0",
+            "gpu_fwd/gqa": "gpu0",
+            "gpu_fwd/latent_down": "gpu0",
+            "gpu_fwd/latent_moe": "gpu0",
+            "gpu_fwd/latent_up": "gpu0",
+            "gpu_fwd/launch": "gpu0",
+            "gpu_fwd/lm_head": "gpu0",
+            "gpu_fwd/mamba2_ssm": "gpu0",
+            "gpu_fwd/shared_ffn": "gpu0",
+            "gpu_fwd/ssm_proj": "gpu0",
+            "h2d_decode": "pcie",
+            "h2d_prefill": "pcie",
+            "sched": "host",
+            "step_finish": "gpu0",
+            "step_fork": "gpu0",
+            "step_join": "gpu0"
+          },
+          "stages": [
+            "gpu",
+            "pcie"
+          ]
+        }
+      },
+      "resources": {
+        "added": {},
+        "changed": {},
+        "removed": {}
+      },
+      "risk_flags": [],
+      "schema": 1,
+      "snapshots": {
+        "added": [],
+        "base_count": 0,
+        "changed": false,
+        "removed": [],
+        "target_count": 0
+      },
+      "subsystem_summary": {
+        "gpu0": {
+          "added_components": [],
+          "added_resources": [],
+          "changed_components": [],
+          "changed_resources": [],
+          "exposed_base_keys": [
+            "compute_units",
+            "memory_tiers"
+          ],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "compute_units",
+            "memory_tiers"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "unchanged"
+        },
+        "gpu_fwd": {
+          "added_components": [],
+          "added_resources": [],
+          "changed_components": [],
+          "changed_resources": [],
+          "exposed_base_keys": [
+            "next",
+            "work"
+          ],
+          "exposed_changed": false,
+          "exposed_target_keys": [
+            "next",
+            "work"
+          ],
+          "external_boundary_changed": false,
+          "removed_components": [],
+          "removed_resources": [],
+          "status": "unchanged"
+        }
+      },
+      "summary_counts": {
+        "components_added": 0,
+        "components_changed": 2,
+        "components_removed": 0,
+        "links_added": 0,
+        "links_removed": 0,
+        "resources_added": 0,
+        "resources_changed": 0,
+        "resources_removed": 0,
+        "risk_flags_high": 0,
+        "risk_flags_low": 0,
+        "risk_flags_medium": 0,
+        "risk_flags_total": 0
+      },
+      "target_label": "st_s64_c1024_nospec",
+      "target_sha256": "38b4fcb120a2cb6d088851a89a78f3de7aec913abd614473c546f36248804535"
+    }
+  },
+  "objectives": [
+    {
+      "boundary": "end_to_end",
+      "direction": "lower",
+      "name": "total_ms",
+      "tie_fraction": 0.03,
+      "unit": "ms"
+    },
+    {
+      "boundary": "decode",
+      "direction": "lower",
+      "name": "tpot_ms",
+      "tie_fraction": 0.03,
+      "unit": "ms/tok"
+    },
+    {
+      "boundary": "prefill",
+      "direction": "lower",
+      "name": "prompt_ms",
+      "tie_fraction": 0.03,
+      "unit": "ms"
+    }
+  ],
+  "pareto_by_scenario": {
+    "nominal": {
+      "dominated": [
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 7150906099.1875,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s128_c1024_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.09807049995288253,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "6993a45ef989150804d539724067d6cec6041e6157ece403e919e703ed93c32c",
+          "objectives": {
+            "decode_ms": 3256.690752,
+            "prompt_ms": 3894.2153471875,
+            "total_ms": 7150.9060991875,
+            "tpot_ms": 51.693504
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 128,
+            "predicted_vram_mib": 22800.0,
+            "spec": 0,
+            "variant_id": "st_s128_c1024_nospec"
+          },
+          "scenario_id": "nominal",
+          "status": "feasible"
+        },
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 7934063681.0625,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s160_c1024_spec3",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.05703099991660565,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "904d5d48fd1e5d9ae8218024862ab665cff1da0b6239dc1accf98477354e296b",
+          "objectives": {
+            "decode_ms": 4082.9681546875,
+            "prompt_ms": 3851.095526375,
+            "total_ms": 7934.0636810625,
+            "tpot_ms": 64.80901832837301
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 160,
+            "predicted_vram_mib": 27498.5,
+            "spec": 3,
+            "variant_id": "st_s160_c1024_spec3"
+          },
+          "scenario_id": "nominal",
+          "status": "feasible"
+        },
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 6288122611.1875,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s176_c1024_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.09634779999032617,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "c5fcd30f58a844a78b2805eaa154674325e7bd5a819bc60a00f5e1e051dc612c",
+          "objectives": {
+            "decode_ms": 2451.968064,
+            "prompt_ms": 3836.1545471875,
+            "total_ms": 6288.1226111875,
+            "tpot_ms": 38.920128
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 176,
+            "predicted_vram_mib": 28590.0,
+            "spec": 0,
+            "variant_id": "st_s176_c1024_nospec"
+          },
+          "scenario_id": "nominal",
+          "status": "feasible"
+        },
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 17346034444.75,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s176_c256_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.10575389990117401,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "42ef35bbfaf790fec09b87b45766d9fccf59fdd7df5ee47590c9f42b5e0537a0",
+          "objectives": {
+            "decode_ms": 2451.968064,
+            "prompt_ms": 14894.06638075,
+            "total_ms": 17346.03444475,
+            "tpot_ms": 38.920128
+          },
+          "params": {
+            "chunk": 256,
+            "expert_slots": 176,
+            "predicted_vram_mib": 28282.8,
+            "spec": 0,
+            "variant_id": "st_s176_c256_nospec"
+          },
+          "scenario_id": "nominal",
+          "status": "feasible"
+        },
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 8279453222.375,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s64_c1024_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.09732249996159226,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "38b4fcb120a2cb6d088851a89a78f3de7aec913abd614473c546f36248804535",
+          "objectives": {
+            "decode_ms": 4329.654336,
+            "prompt_ms": 3949.798886375,
+            "total_ms": 8279.453222375,
+            "tpot_ms": 68.724672
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 64,
+            "predicted_vram_mib": 15080.0,
+            "spec": 0,
+            "variant_id": "st_s64_c1024_nospec"
+          },
+          "scenario_id": "nominal",
+          "status": "feasible"
+        }
+      ],
+      "dominated_ids": [
+        "st_s128_c1024_nospec",
+        "st_s160_c1024_spec3",
+        "st_s176_c1024_nospec",
+        "st_s176_c256_nospec",
+        "st_s64_c1024_nospec"
+      ],
+      "epsilon_band": [],
+      "epsilon_band_ids": [],
+      "front": [
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 4434376704.0,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s176_c2048_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "eval_wall_s": 0.09457219997420907,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "967d6abc2abd30827a692bc88fcf6f2917a72b1f15ac632d22d9b6d51eb9701f",
+          "objectives": {
+            "decode_ms": 2451.968064,
+            "prompt_ms": 1982.40864,
+            "total_ms": 4434.376704,
+            "tpot_ms": 38.920128
+          },
+          "params": {
+            "chunk": 2048,
+            "expert_slots": 176,
+            "predicted_vram_mib": 29102.0,
+            "spec": 0,
+            "variant_id": "st_s176_c2048_nospec"
+          },
+          "scenario_id": "nominal",
+          "status": "feasible"
+        }
+      ],
+      "front_ids": [
+        "st_s176_c2048_nospec"
+      ],
+      "infeasible": [
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 4772193830.375,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s256_c1024_nospec",
+          "constraints": {
+            "predicted_vram_mib": false
+          },
+          "eval_wall_s": 0.10334709996823221,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "c0e6ffc28858521407b143ee7d74a6eb6b1c0d08876304b89de5897a7cd70062",
+          "objectives": {
+            "decode_ms": 1110.763584,
+            "prompt_ms": 3661.430246375,
+            "total_ms": 4772.193830375,
+            "tpot_ms": 17.631168
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 256,
+            "predicted_vram_mib": 38240.0,
+            "spec": 0,
+            "variant_id": "st_s256_c1024_nospec"
+          },
+          "scenario_id": "nominal",
+          "status": "infeasible",
+          "violated_constraints": [
+            "predicted_vram_mib"
+          ]
+        }
+      ],
+      "infeasible_ids": [
+        "st_s256_c1024_nospec"
+      ],
+      "objectives": [
+        {
+          "boundary": "end_to_end",
+          "direction": "lower",
+          "name": "total_ms",
+          "tie_fraction": 0.03,
+          "unit": "ms"
+        },
+        {
+          "boundary": "decode",
+          "direction": "lower",
+          "name": "tpot_ms",
+          "tie_fraction": 0.03,
+          "unit": "ms/tok"
+        },
+        {
+          "boundary": "prefill",
+          "direction": "lower",
+          "name": "prompt_ms",
+          "tie_fraction": 0.03,
+          "unit": "ms"
+        }
+      ],
+      "tie_fraction": 0.03,
+      "unresolved": [],
+      "unresolved_ids": []
+    },
+    "optimistic": {
+      "dominated": [
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 3695246382.269231,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s128_c1024_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.09818279999308288,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "18d28472b97bf925822461a42a718202ef2187f3070af1f7b715d734098bbb01",
+          "objectives": {
+            "decode_ms": 1298.344630153846,
+            "prompt_ms": 2396.9017521153846,
+            "total_ms": 3695.2463822692307,
+            "tpot_ms": 20.608644923076923
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 128,
+            "predicted_vram_mib": 22800.0,
+            "spec": 0,
+            "variant_id": "st_s128_c1024_nospec"
+          },
+          "scenario_id": "optimistic",
+          "status": "feasible"
+        },
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 3108390986.3846154,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s160_c1024_spec3",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.05014950002077967,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "41e3a94337a64f6990fa12a89943057b99000964197e815ba83a2b67cb889e82",
+          "objectives": {
+            "decode_ms": 738.0245086153847,
+            "prompt_ms": 2370.3664777692306,
+            "total_ms": 3108.390986384615,
+            "tpot_ms": 11.71467473992674
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 160,
+            "predicted_vram_mib": 27498.5,
+            "spec": 3,
+            "variant_id": "st_s160_c1024_spec3"
+          },
+          "scenario_id": "optimistic",
+          "status": "feasible"
+        },
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 2894185990.8846154,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s176_c1024_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.09790099994279444,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "55d2202e40bcecfe275838a34a47a2835792f92028c80df2010d00a00310d818",
+          "objectives": {
+            "decode_ms": 533.0139618461538,
+            "prompt_ms": 2361.1720290384615,
+            "total_ms": 2894.1859908846154,
+            "tpot_ms": 8.460539076923077
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 176,
+            "predicted_vram_mib": 28590.0,
+            "spec": 0,
+            "variant_id": "st_s176_c1024_nospec"
+          },
+          "scenario_id": "optimistic",
+          "status": "feasible"
+        },
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 9700439426.923077,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s176_c256_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.1079158999491483,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "560e039ce461ed0e81a1079e8b7d676b1f13079ea7f46bc17d4c19a410343276",
+          "objectives": {
+            "decode_ms": 533.0139618461538,
+            "prompt_ms": 9167.425465076924,
+            "total_ms": 9700.439426923076,
+            "tpot_ms": 8.460539076923077
+          },
+          "params": {
+            "chunk": 256,
+            "expert_slots": 176,
+            "predicted_vram_mib": 28282.8,
+            "spec": 0,
+            "variant_id": "st_s176_c256_nospec"
+          },
+          "scenario_id": "optimistic",
+          "status": "feasible"
+        },
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 4749892528.230769,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s64_c1024_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.09773140004836023,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "32ec174990ca7351636deef2540239e857f9fed573b483d048b5f449259df6fc",
+          "objectives": {
+            "decode_ms": 2318.785521230769,
+            "prompt_ms": 2431.107007,
+            "total_ms": 4749.892528230769,
+            "tpot_ms": 36.806119384615386
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 64,
+            "predicted_vram_mib": 15080.0,
+            "spec": 0,
+            "variant_id": "st_s64_c1024_nospec"
+          },
+          "scenario_id": "optimistic",
+          "status": "feasible"
+        }
+      ],
+      "dominated_ids": [
+        "st_s128_c1024_nospec",
+        "st_s160_c1024_spec3",
+        "st_s176_c1024_nospec",
+        "st_s176_c256_nospec",
+        "st_s64_c1024_nospec"
+      ],
+      "epsilon_band": [],
+      "epsilon_band_ids": [],
+      "front": [
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 1753188509.5384614,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s176_c2048_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "eval_wall_s": 0.09645080007612705,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "866d98bd3ccdfd76c167fd8f04eefb7c1c3a91dee1132899a08e4d5bd79467dc",
+          "objectives": {
+            "decode_ms": 533.0139618461538,
+            "prompt_ms": 1220.1745476923077,
+            "total_ms": 1753.1885095384616,
+            "tpot_ms": 8.460539076923077
+          },
+          "params": {
+            "chunk": 2048,
+            "expert_slots": 176,
+            "predicted_vram_mib": 29102.0,
+            "spec": 0,
+            "variant_id": "st_s176_c2048_nospec"
+          },
+          "scenario_id": "optimistic",
+          "status": "feasible"
+        }
+      ],
+      "front_ids": [
+        "st_s176_c2048_nospec"
+      ],
+      "infeasible": [
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 2644076106.076923,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s256_c1024_nospec",
+          "constraints": {
+            "predicted_vram_mib": false
+          },
+          "eval_wall_s": 0.08970719994977117,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "10c34943b26eea0ea55f5b8f26fbbc61e112f0e46e6815f8891230e066005bba",
+          "objectives": {
+            "decode_ms": 390.4267236923077,
+            "prompt_ms": 2253.6493823846154,
+            "total_ms": 2644.076106076923,
+            "tpot_ms": 6.197249582417583
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 256,
+            "predicted_vram_mib": 38240.0,
+            "spec": 0,
+            "variant_id": "st_s256_c1024_nospec"
+          },
+          "scenario_id": "optimistic",
+          "status": "infeasible",
+          "violated_constraints": [
+            "predicted_vram_mib"
+          ]
+        }
+      ],
+      "infeasible_ids": [
+        "st_s256_c1024_nospec"
+      ],
+      "objectives": [
+        {
+          "boundary": "end_to_end",
+          "direction": "lower",
+          "name": "total_ms",
+          "tie_fraction": 0.03,
+          "unit": "ms"
+        },
+        {
+          "boundary": "decode",
+          "direction": "lower",
+          "name": "tpot_ms",
+          "tie_fraction": 0.03,
+          "unit": "ms/tok"
+        },
+        {
+          "boundary": "prefill",
+          "direction": "lower",
+          "name": "prompt_ms",
+          "tie_fraction": 0.03,
+          "unit": "ms"
+        }
+      ],
+      "tie_fraction": 0.03,
+      "unresolved": [],
+      "unresolved_ids": []
+    },
+    "pessimistic": {
+      "dominated": [
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 21189026954.666668,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s128_c1024_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.11650579993147403,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "4761136b3fcdae8a3ec80ec96138c7ad7c7a7686744cdc144b1223f083a071ca",
+          "objectives": {
+            "decode_ms": 10806.4526955,
+            "prompt_ms": 10382.574259166666,
+            "total_ms": 21189.026954666668,
+            "tpot_ms": 171.53099516666666
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 128,
+            "predicted_vram_mib": 22800.0,
+            "spec": 0,
+            "variant_id": "st_s128_c1024_nospec"
+          },
+          "scenario_id": "pessimistic",
+          "status": "feasible"
+        },
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 48077263542.083336,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s160_c1024_spec3",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.14009350002743304,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "b93d5a3f213913079ec1262ba1bed04ea64274a901d559bb27f225a6588f4539",
+          "objectives": {
+            "decode_ms": 37809.67547175,
+            "prompt_ms": 10267.588070333333,
+            "total_ms": 48077.26354208333,
+            "tpot_ms": 600.1535789166667
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 160,
+            "predicted_vram_mib": 27498.5,
+            "spec": 3,
+            "variant_id": "st_s160_c1024_spec3"
+          },
+          "scenario_id": "pessimistic",
+          "status": "feasible"
+        },
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 19707624999.416668,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s176_c1024_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.09677870001178235,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "afe73d7f3aa98c0edd59cb7171a656a8351941101d0c2c88397130335f02469a",
+          "objectives": {
+            "decode_ms": 9479.87954025,
+            "prompt_ms": 10227.745459166666,
+            "total_ms": 19707.62499941667,
+            "tpot_ms": 150.47427841666666
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 176,
+            "predicted_vram_mib": 28590.0,
+            "spec": 0,
+            "variant_id": "st_s176_c1024_nospec"
+          },
+          "scenario_id": "pessimistic",
+          "status": "feasible"
+        },
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 49189389888.916664,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s176_c256_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.10676049999892712,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "5b3362962f39a7d03fed21dc58a2c7f66f115b0ecfee473f44f96c08a2865446",
+          "objectives": {
+            "decode_ms": 9479.87954025,
+            "prompt_ms": 39709.51034866666,
+            "total_ms": 49189.38988891667,
+            "tpot_ms": 150.47427841666666
+          },
+          "params": {
+            "chunk": 256,
+            "expert_slots": 176,
+            "predicted_vram_mib": 28282.8,
+            "spec": 0,
+            "variant_id": "st_s176_c256_nospec"
+          },
+          "scenario_id": "pessimistic",
+          "status": "feasible"
+        },
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 23106013938.083332,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s64_c1024_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "dominated_by": [
+            "st_s176_c2048_nospec"
+          ],
+          "eval_wall_s": 0.10224379994906485,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "eb74f6070dcb9a363f2da1cb085341b8c90f81806e78e1afe80bc0d252d53ee7",
+          "objectives": {
+            "decode_ms": 12575.21690775,
+            "prompt_ms": 10530.797030333333,
+            "total_ms": 23106.01393808333,
+            "tpot_ms": 199.60661758333333
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 64,
+            "predicted_vram_mib": 15080.0,
+            "spec": 0,
+            "variant_id": "st_s64_c1024_nospec"
+          },
+          "scenario_id": "pessimistic",
+          "status": "feasible"
+        }
+      ],
+      "dominated_ids": [
+        "st_s128_c1024_nospec",
+        "st_s160_c1024_spec3",
+        "st_s176_c1024_nospec",
+        "st_s176_c256_nospec",
+        "st_s64_c1024_nospec"
+      ],
+      "epsilon_band": [],
+      "epsilon_band_ids": [],
+      "front": [
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 14765302580.25,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s176_c2048_nospec",
+          "constraints": {
+            "predicted_vram_mib": true
+          },
+          "eval_wall_s": 0.09894569998141378,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "dd18872486c5d60295c44ab80e58f318fe6ce0cbb6d60f11de6e5f021c68e602",
+          "objectives": {
+            "decode_ms": 9479.87954025,
+            "prompt_ms": 5285.42304,
+            "total_ms": 14765.30258025,
+            "tpot_ms": 150.47427841666666
+          },
+          "params": {
+            "chunk": 2048,
+            "expert_slots": 176,
+            "predicted_vram_mib": 29102.0,
+            "spec": 0,
+            "variant_id": "st_s176_c2048_nospec"
+          },
+          "scenario_id": "pessimistic",
+          "status": "feasible"
+        }
+      ],
+      "front_ids": [
+        "st_s176_c2048_nospec"
+      ],
+      "infeasible": [
+        {
+          "bottleneck": {
+            "dominant_stage": null,
+            "exposed_host_ns": 0.0,
+            "global_busy_ns": 0.0,
+            "global_overlap_ns": 0.0,
+            "global_sum_ns": 0.0,
+            "id": "pcie",
+            "peak_residents": null,
+            "peak_ring_occupancy": null,
+            "primary_scope": "pcie",
+            "primary_scope_busy_ns": 0.0,
+            "primary_scope_sum_ns": 0.0,
+            "ring_backpressure_ns": 0.0,
+            "scope": "pcie",
+            "simulation_end_ns": 17030738266.583334,
+            "stage_busy_ns": {
+              "gpu": 0.0,
+              "pcie": 0.0
+            },
+            "sync_wait_ns": 0.0,
+            "top_wait_actor": null,
+            "wait_mode": "none",
+            "wait_share": 0.0
+          },
+          "candidate_id": "st_s256_c1024_nospec",
+          "constraints": {
+            "predicted_vram_mib": false
+          },
+          "eval_wall_s": 0.10111729998607188,
+          "evidence": "first_principles_prediction",
+          "fidelity": "exact",
+          "model_sha256": "bd208b52d1cbfac2b386130fdf3c414873e8c06cbc05471ab18401cbb1740a3a",
+          "objectives": {
+            "decode_ms": 7268.92427625,
+            "prompt_ms": 9761.813990333334,
+            "total_ms": 17030.738266583332,
+            "tpot_ms": 115.37975041666667
+          },
+          "params": {
+            "chunk": 1024,
+            "expert_slots": 256,
+            "predicted_vram_mib": 38240.0,
+            "spec": 0,
+            "variant_id": "st_s256_c1024_nospec"
+          },
+          "scenario_id": "pessimistic",
+          "status": "infeasible",
+          "violated_constraints": [
+            "predicted_vram_mib"
+          ]
+        }
+      ],
+      "infeasible_ids": [
+        "st_s256_c1024_nospec"
+      ],
+      "objectives": [
+        {
+          "boundary": "end_to_end",
+          "direction": "lower",
+          "name": "total_ms",
+          "tie_fraction": 0.03,
+          "unit": "ms"
+        },
+        {
+          "boundary": "decode",
+          "direction": "lower",
+          "name": "tpot_ms",
+          "tie_fraction": 0.03,
+          "unit": "ms/tok"
+        },
+        {
+          "boundary": "prefill",
+          "direction": "lower",
+          "name": "prompt_ms",
+          "tie_fraction": 0.03,
+          "unit": "ms"
+        }
+      ],
+      "tie_fraction": 0.03,
+      "unresolved": [],
+      "unresolved_ids": []
+    }
+  },
+  "probe_plan": null,
+  "reversal_boundaries": [],
+  "review_checklist": {
+    "feasibility_resolved": {
+      "passed": true,
+      "status": "passed",
+      "summary": "No unresolved unknown-feasibility candidates threaten the Pareto frontier.",
+      "unresolved_by_scenario": {}
+    },
+    "hypothesis_convergence": {
+      "next_probe_id": null,
+      "passed": null,
+      "status": "not_applicable",
+      "summary": "No competing hypothesis evaluation or probe plan attached."
+    },
+    "migration_negative_transfer": {
+      "acknowledged": [],
+      "covered_by_bench": [],
+      "passed": null,
+      "status": "not_applicable",
+      "summary": "No migration audit attached.",
+      "unaddressed": []
+    },
+    "resource_integrity": {
+      "passed": true,
+      "status": "passed",
+      "summary": "No duplicated shared resources detected in structural diffs.",
+      "variants": []
+    },
+    "simpy_parity": {
+      "checked": 4,
+      "passed": true,
+      "status": "passed",
+      "summary": "SimPy parity status: passed."
+    },
+    "workload_parity": {
+      "passed": true,
+      "status": "passed",
+      "summary": "All compared variants share identical input arrival sequences.",
+      "variants": []
+    }
+  },
+  "schema": 1,
+  "shortlist": {
+    "abstention_reason": null,
+    "budget_k": 2,
+    "candidate_count": 7,
+    "consensus_choice": "st_s176_c2048_nospec",
+    "discriminating_params": [
+      "chunk",
+      "expert_slots",
+      "predicted_vram_mib",
+      "variant_id"
+    ],
+    "infeasible_scenarios": [],
+    "per_scenario": {
+      "nominal": {
+        "best_signed_objective": 4434.376704,
+        "feasible_count": 6,
+        "infeasible_count": 1,
+        "regret_by_candidate": {
+          "st_s128_c1024_nospec": 0.6126068163620544,
+          "st_s160_c1024_spec3": 0.7892173377840521,
+          "st_s176_c1024_nospec": 0.41803979024049553,
+          "st_s176_c2048_nospec": 0.0,
+          "st_s176_c256_nospec": 2.911718738081752,
+          "st_s256_c1024_nospec": null,
+          "st_s64_c1024_nospec": 0.8671064221735095
+        },
+        "tied": [
+          "st_s176_c2048_nospec"
+        ],
+        "unknown_count": 0,
+        "unresolved": [],
+        "winner": "st_s176_c2048_nospec"
+      },
+      "optimistic": {
+        "best_signed_objective": 1753.1885095384616,
+        "feasible_count": 6,
+        "infeasible_count": 1,
+        "regret_by_candidate": {
+          "st_s128_c1024_nospec": 1.1077290674475324,
+          "st_s160_c1024_spec3": 0.7729930178489018,
+          "st_s176_c1024_nospec": 0.6508127763434457,
+          "st_s176_c2048_nospec": 0.0,
+          "st_s176_c256_nospec": 4.533027038533798,
+          "st_s256_c1024_nospec": null,
+          "st_s64_c1024_nospec": 1.7092879644078947
+        },
+        "tied": [
+          "st_s176_c2048_nospec"
+        ],
+        "unknown_count": 0,
+        "unresolved": [],
+        "winner": "st_s176_c2048_nospec"
+      },
+      "pessimistic": {
+        "best_signed_objective": 14765.30258025,
+        "feasible_count": 6,
+        "infeasible_count": 1,
+        "regret_by_candidate": {
+          "st_s128_c1024_nospec": 0.4350553833559097,
+          "st_s160_c1024_spec3": 2.2560974135668075,
+          "st_s176_c1024_nospec": 0.3347254411011864,
+          "st_s176_c2048_nospec": 0.0,
+          "st_s176_c256_nospec": 2.331417667980077,
+          "st_s256_c1024_nospec": null,
+          "st_s64_c1024_nospec": 0.5648859081960048
+        },
+        "tied": [
+          "st_s176_c2048_nospec"
+        ],
+        "unknown_count": 0,
+        "unresolved": [],
+        "winner": "st_s176_c2048_nospec"
+      }
+    },
+    "per_scenario_regret": {
+      "nominal": 0.0,
+      "optimistic": 0.0,
+      "pessimistic": 0.0
+    },
+    "primary_objective": "total_ms",
+    "reduction_ratio": 0.7142857142857143,
+    "shortlist_ids": [
+      "st_s128_c1024_nospec",
+      "st_s176_c2048_nospec"
+    ],
+    "solver": "exact_enum",
+    "tie_fraction": 0.03,
+    "unanimous_exclusions": [
+      {
+        "candidate_id": "st_s128_c1024_nospec",
+        "per_scenario_status": {
+          "nominal": "dominated",
+          "optimistic": "dominated",
+          "pessimistic": "dominated"
+        },
+        "reason": "dominated"
+      },
+      {
+        "candidate_id": "st_s160_c1024_spec3",
+        "per_scenario_status": {
+          "nominal": "dominated",
+          "optimistic": "dominated",
+          "pessimistic": "dominated"
+        },
+        "reason": "dominated"
+      },
+      {
+        "candidate_id": "st_s176_c1024_nospec",
+        "per_scenario_status": {
+          "nominal": "dominated",
+          "optimistic": "dominated",
+          "pessimistic": "dominated"
+        },
+        "reason": "dominated"
+      },
+      {
+        "candidate_id": "st_s176_c256_nospec",
+        "per_scenario_status": {
+          "nominal": "dominated",
+          "optimistic": "dominated",
+          "pessimistic": "dominated"
+        },
+        "reason": "dominated"
+      },
+      {
+        "candidate_id": "st_s256_c1024_nospec",
+        "per_scenario_status": {
+          "nominal": "infeasible",
+          "optimistic": "infeasible",
+          "pessimistic": "infeasible"
+        },
+        "reason": "infeasible"
+      },
+      {
+        "candidate_id": "st_s64_c1024_nospec",
+        "per_scenario_status": {
+          "nominal": "dominated",
+          "optimistic": "dominated",
+          "pessimistic": "dominated"
+        },
+        "reason": "dominated"
+      }
+    ],
+    "unresolved_candidates": [],
+    "worst_case_regret": 0.0
+  },
+  "simpy_parity": {
+    "checked": 4,
+    "checked_models": [
+      "55d2202e40bcecfe275838a34a47a2835792f92028c80df2010d00a00310d818",
+      "c5fcd30f58a844a78b2805eaa154674325e7bd5a819bc60a00f5e1e051dc612c",
+      "afe73d7f3aa98c0edd59cb7171a656a8351941101d0c2c88397130335f02469a",
+      "18d28472b97bf925822461a42a718202ef2187f3070af1f7b715d734098bbb01"
+    ],
+    "mismatches": [],
+    "requested": 4,
+    "status": "passed"
+  },
+  "study_digest": "7be21ce45f612b5e073520eb13f91d91c9f80f124788bf87c309a028bd52304c",
+  "study_kind": "migration",
+  "variants": [
+    {
+      "assumptions": [
+        "expert_slots=256 across 40 MoE layers",
+        "chunk=1024 (2 chunks)",
+        "spec=0 (--prefetch 1)"
+      ],
+      "evidence": "first_principles_prediction",
+      "label": "s256_c1024_nospec",
+      "metric_focus": [
+        "total_ms",
+        "tpot_ms",
+        "prompt_ms"
+      ],
+      "params": {
+        "chunk": 1024,
+        "expert_slots": 256,
+        "predicted_vram_mib": 38240.0,
+        "spec": 0
+      },
+      "variant_id": "st_s256_c1024_nospec"
+    },
+    {
+      "assumptions": [
+        "expert_slots=64 across 40 MoE layers",
+        "chunk=1024 (2 chunks)",
+        "spec=0 (--prefetch 1)"
+      ],
+      "evidence": "first_principles_prediction",
+      "label": "s64_c1024_nospec",
+      "metric_focus": [
+        "total_ms",
+        "tpot_ms",
+        "prompt_ms"
+      ],
+      "params": {
+        "chunk": 1024,
+        "expert_slots": 64,
+        "predicted_vram_mib": 15080.0,
+        "spec": 0
+      },
+      "variant_id": "st_s64_c1024_nospec"
+    },
+    {
+      "assumptions": [
+        "expert_slots=128 across 40 MoE layers",
+        "chunk=1024 (2 chunks)",
+        "spec=0 (--prefetch 1)"
+      ],
+      "evidence": "first_principles_prediction",
+      "label": "s128_c1024_nospec",
+      "metric_focus": [
+        "total_ms",
+        "tpot_ms",
+        "prompt_ms"
+      ],
+      "params": {
+        "chunk": 1024,
+        "expert_slots": 128,
+        "predicted_vram_mib": 22800.0,
+        "spec": 0
+      },
+      "variant_id": "st_s128_c1024_nospec"
+    },
+    {
+      "assumptions": [
+        "expert_slots=176 across 40 MoE layers",
+        "chunk=1024 (2 chunks)",
+        "spec=0 (--prefetch 1)"
+      ],
+      "evidence": "first_principles_prediction",
+      "label": "s176_c1024_nospec",
+      "metric_focus": [
+        "total_ms",
+        "tpot_ms",
+        "prompt_ms"
+      ],
+      "params": {
+        "chunk": 1024,
+        "expert_slots": 176,
+        "predicted_vram_mib": 28590.0,
+        "spec": 0
+      },
+      "variant_id": "st_s176_c1024_nospec"
+    },
+    {
+      "assumptions": [
+        "expert_slots=176 across 40 MoE layers",
+        "chunk=256 (8 chunks)",
+        "spec=0 (--prefetch 1)"
+      ],
+      "evidence": "first_principles_prediction",
+      "label": "s176_c256_nospec",
+      "metric_focus": [
+        "total_ms",
+        "tpot_ms",
+        "prompt_ms"
+      ],
+      "params": {
+        "chunk": 256,
+        "expert_slots": 176,
+        "predicted_vram_mib": 28282.8,
+        "spec": 0
+      },
+      "variant_id": "st_s176_c256_nospec"
+    },
+    {
+      "assumptions": [
+        "expert_slots=176 across 40 MoE layers",
+        "chunk=2048 (1 chunks)",
+        "spec=0 (--prefetch 1)"
+      ],
+      "evidence": "first_principles_prediction",
+      "label": "s176_c2048_nospec",
+      "metric_focus": [
+        "total_ms",
+        "tpot_ms",
+        "prompt_ms"
+      ],
+      "params": {
+        "chunk": 2048,
+        "expert_slots": 176,
+        "predicted_vram_mib": 29102.0,
+        "spec": 0
+      },
+      "variant_id": "st_s176_c2048_nospec"
+    },
+    {
+      "assumptions": [
+        "expert_slots=160 across 41 MoE layers",
+        "chunk=1024 (2 chunks)",
+        "spec=3 (--prefetch 1)"
+      ],
+      "evidence": "first_principles_prediction",
+      "label": "s160_c1024_spec3",
+      "metric_focus": [
+        "total_ms",
+        "tpot_ms",
+        "prompt_ms"
+      ],
+      "params": {
+        "chunk": 1024,
+        "expert_slots": 160,
+        "predicted_vram_mib": 27498.5,
+        "spec": 3
+      },
+      "variant_id": "st_s160_c1024_spec3"
+    }
+  ]
+}
