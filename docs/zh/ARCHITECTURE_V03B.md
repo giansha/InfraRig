@@ -372,3 +372,18 @@ def run_research_study(
   1. **Gate 2 诚实失败与无先验参数化分布敏感性补齐**：未对 `v03b_multi_opt_frozen.json` 做任何事后调参；实测接受长度逼近 `block_size=8` 上限（`7.53` vs 冻结上限 `5.44`），暴露了窄先验区间风险。为此新增通用纯标准库模块 [infrarig/analysis/uncertainty.py](../../infrarig/analysis/uncertainty.py) 与层 2 `run_uncertainty_sensitivity()`（[examples/uncertainty_sensitivity_v03b.py](../../examples/uncertainty_sensitivity_v03b.py)），支持截断几何 / Beta-二项（集中与双峰贴上限）可调分布及无先验全物理域扫描（覆盖投机解码接受长度 `[1.0, K+1]`、稀疏注意力索引保留率与 `tile_union_factor`、MoE 路由倾斜、缓存命中率等），自动输出指标包络、反转临界区间、分布形状敏感度及衔接 `plan_discriminating_probes` 的 `regime_hypotheses`。
   2. **草稿模型显存完整建模（已修复）**：真机实测 `dflash - ar` 加载后常驻显存差约 `2,140 MiB`（较纯权重下界 `753.71 MiB` 多约 `+1,385 MiB` 来自 Draft KV ring 与 CUDA workspace）。已在 [infrarig/library/arch.py](../../infrarig/library/arch.py) 新增第一性原理 `DraftMemorySpec` 与 `estimate_draft_memory_bytes()`（并接入 `estimate_memory_budget` 与 `ModelProfile`），对仅传权重漏算 KV/工作区的配置发出显式低估告警；本次 Windows WDDM 计数器轮询未落盘 CSV 仍如实保留。
   3. **`study_digest` 跨运行确定性（已修复）**：已在 [infrarig/analysis/research.py](../../infrarig/analysis/research.py) 从 `study_digest` 哈希输入中剥离墙钟计时字段（`eval_wall_s` / `exact_wall_s` / `total_wall_s` 等），实现同输入 100% 比特一致摘要，同时通过 [test_v03b_multi_opt.py](../../tests/integration/test_v03b_multi_opt.py) 保持历史 `v03b_multi_opt_frozen.json` 字节不可变。
+
+---
+
+## 10. RTX 5090 D 活体前瞻跨模型迁移揭晓结果（`4/4` 出口闸门全过）
+
+在同卡 Windows `llama.cpp`（build 10780，CUDA cc 12.0）上开展真实跨架构、跨量化迁移前瞻验证：**现网模型 A**（`Qwen3.8-27B-NVFP4-MTP`，16 全注意 + 48 线性 DeltaNet + 1 层 BF16 MTP，`ctx=131072, q8_0`）→ **事前零加载、零测速的目标模型 B**（`DeepSeek-R1-Distill-Qwen-32B-Q4_K_M`，64 层纯稠密全注意，0 线性，0 MTP，混合 `Q4_K/Q6_K`，单 token KV 暴涨 `4.0×`）。仅基于模型 A 基线、模型 B 静态 GGUF 文件头与 `mmq.cu` 静态派发路径，完成 `audit_model_migration`、`run_uncertainty_sensitivity`（无先验全物理域扫描）与 `plan_discriminating_probes` 并于加载模型 B 前在 `0dd5ac6` 冻结（[v03b_migration_frozen.json](../../experiments/qwen/v03b_migration_frozen.json)，`SHA-256: d23b30b6...`，`SimPy` 6/6 通过），随后执行 Stage A（2 组溢出边界 + 1 组 VoI 探针 `probe_b_mixed_p1`）与 Stage B（6 组可行配置 × 2 随机区组 = 24 轮 / 96 次冷前缀请求，[V03B_MIGRATION_RESULTS.md](../../experiments/qwen/V03B_MIGRATION_RESULTS.md)）：
+
+| 出口闸门 | 阈值 | 实测结果 | 判定 |
+|---|---|---|---|
+| **Gate 1 · 显存容量分类与预测精度** | `8/8 (100%)` 且可行 MAPE `<= 5.0%` | **`8/8 (100%)`**（准确预警 `131K+q8_0` 与 `65K+f16` 击穿 `30,991 MiB` 触发 WDDM 溢流），可行 6 配置显存 MAPE **`1.47%`**（`0.12%`–`2.15%`） | **PASS** |
+| **Gate 2 · 迁移审计 + 无先验包络 + 探针筛选** | 审计命中、探针入包络且 `all_falsified == False` | 命中 `safe -> overflow`、3/3 `Q4_K_M` `quant_or_backend_changed`、`dense_ffn` 排第 1（`82.4%`）；探针 `596.36 / 1962.05 ms` 落入无先验包络（留出 6/6 makespan/TPOT 亦 100% 覆盖），筛选出存活假设 `H_mid_high / H_mid_mid`（证伪 4 组） | **PASS** |
+| **Gate 3 · 短名单 Regret 与排序** | Regret `<= 5.0%` 且排序 `>= 80.0%` | `K=2` makespan Regret **`0.263%`**、TPOT Regret **`0.000%`**，makespan 可判别排序 **`8/8 (100.0%)`**（TPOT `8/10 = 80.0%`） | **PASS** |
+| **Gate 4 · 单探针闭式校准精度与完整性** | MAPE `<= 15.0%`、0 高危、SimPy 通过、0 泄漏、MAD `<= 10%` | 单探针校准（`mfu=5557, mbu=7012`）在留出 6 配置上达成 makespan MAPE **`4.61%`**、TPOT MAPE **`3.47%`**，`0` 高危 Diff、`SimPy` 6/6 通过、`0/99` 缓存泄漏、最大 rel MAD **`1.242%`** | **PASS** |
+
+- **回归与边界**：已由 [test_v03b_migration.py](../../tests/integration/test_v03b_migration.py) 锁定离线复算与冻结文件字节不可变；`f16` KV FlashAttention 在短中上下文下因省去量化反量化 ALU 开销略快于 `q8_0`/`q4_0`（约 3%）及 `parallel=2` 批次同步开销（约 10%）已如实归档为后续建模精细化方向。跨引擎 CPU/GPU 混合 MoE 迁移（如 SGLang `Qwen4-35B-A3B` → Strata `Nemotron-3.5-Super-120B-A12B-NVFP4`）留待后续按需验证。

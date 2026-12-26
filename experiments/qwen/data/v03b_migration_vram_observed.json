@@ -1,0 +1,144 @@
+{
+  "b_c131k_q4_p1": {
+    "key_log_lines": [
+      "0.00.088.989 I cmn  common_param:   - CUDA0   : NVIDIA GeForce RTX 5090 D (32579 MiB, 30991 MiB free)",
+      "0.00.172.588 I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5090 D) (0000:02:00.0) - 30991 MiB free",
+      "0.01.293.147 I load_tensors: offloaded 65/65 layers to GPU",
+      "0.01.293.151 I load_tensors:   CPU_Mapped model buffer size =   417.66 MiB",
+      "0.01.293.152 I load_tensors:        CUDA0 model buffer size = 18508.35 MiB",
+      "0.07.437.461 I llama_context:  CUDA_Host  output buffer size =     0.58 MiB",
+      "0.07.448.364 I llama_kv_cache:      CUDA0 KV buffer size =  9216.00 MiB",
+      "0.07.619.176 I sched_reserve:      CUDA0 compute buffer size =   680.09 MiB",
+      "0.07.619.182 I sched_reserve:  CUDA_Host compute buffer size =   148.09 MiB"
+    ],
+    "loaded": true,
+    "note": "Clean GPU load inside 30,991 MiB usable VRAM",
+    "overflow_or_failed": false,
+    "variant_id": "b_c131k_q4_p1",
+    "vram_loaded_mib": 28908
+  },
+  "b_c131k_q8_p1": {
+    "key_log_lines": [
+      "0.00.103.316 I cmn  common_param:   - CUDA0   : NVIDIA GeForce RTX 5090 D (32579 MiB, 30991 MiB free)",
+      "0.00.193.979 I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5090 D) (0000:02:00.0) - 30991 MiB free",
+      "0.01.990.116 I load_tensors:   CPU_Mapped model buffer size =   417.66 MiB",
+      "0.01.990.117 I load_tensors:        CUDA0 model buffer size = 18508.35 MiB",
+      "0.08.043.505 I llama_context:  CUDA_Host  output buffer size =     0.58 MiB",
+      "0.08.419.970 I llama_kv_cache:      CUDA0 KV buffer size = 17408.00 MiB",
+      "0.09.200.400 I sched_reserve:      CUDA0 compute buffer size =   680.09 MiB",
+      "0.09.200.406 I sched_reserve:  CUDA_Host compute buffer size =   148.09 MiB"
+    ],
+    "loaded": true,
+    "note": "WDDM host-RAM spillover above 30,991 MiB free VRAM (CUDA0 buffers exceeded physical VRAM)",
+    "overflow_or_failed": true,
+    "variant_id": "b_c131k_q8_p1",
+    "vram_loaded_mib": 32130
+  },
+  "b_c32k_f16_p1": {
+    "key_log_lines": [
+      "0.00.106.605 I cmn  common_param:   - CUDA0   : NVIDIA GeForce RTX 5090 D (32579 MiB, 30991 MiB free)",
+      "0.00.195.249 I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5090 D) (0000:02:00.0) - 30991 MiB free",
+      "0.01.319.131 I load_tensors: offloaded 65/65 layers to GPU",
+      "0.01.319.134 I load_tensors:   CPU_Mapped model buffer size =   417.66 MiB",
+      "0.01.319.135 I load_tensors:        CUDA0 model buffer size = 18508.35 MiB",
+      "0.07.511.657 I llama_context:  CUDA_Host  output buffer size =     0.58 MiB",
+      "0.07.518.704 I llama_kv_cache:      CUDA0 KV buffer size =  8192.00 MiB",
+      "0.07.840.066 I sched_reserve:      CUDA0 compute buffer size =   224.01 MiB",
+      "0.07.840.071 I sched_reserve:  CUDA_Host compute buffer size =    52.01 MiB"
+    ],
+    "loaded": true,
+    "note": "Clean GPU load inside 30,991 MiB usable VRAM",
+    "overflow_or_failed": false,
+    "variant_id": "b_c32k_f16_p1",
+    "vram_loaded_mib": 27426
+  },
+  "b_c32k_q8_p1": {
+    "key_log_lines": [
+      "0.00.104.695 I cmn  common_param:   - CUDA0   : NVIDIA GeForce RTX 5090 D (32579 MiB, 30991 MiB free)",
+      "0.00.189.887 I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5090 D) (0000:02:00.0) - 30991 MiB free",
+      "0.01.336.636 I load_tensors: offloaded 65/65 layers to GPU",
+      "0.01.336.639 I load_tensors:   CPU_Mapped model buffer size =   417.66 MiB",
+      "0.01.336.640 I load_tensors:        CUDA0 model buffer size = 18508.35 MiB",
+      "0.07.504.243 I llama_context:  CUDA_Host  output buffer size =     0.58 MiB",
+      "0.07.509.623 I llama_kv_cache:      CUDA0 KV buffer size =  4352.00 MiB",
+      "0.07.707.658 I sched_reserve:      CUDA0 compute buffer size =   224.09 MiB",
+      "0.07.707.664 I sched_reserve:  CUDA_Host compute buffer size =    52.09 MiB"
+    ],
+    "loaded": true,
+    "note": "Clean GPU load inside 30,991 MiB usable VRAM",
+    "overflow_or_failed": false,
+    "variant_id": "b_c32k_q8_p1",
+    "vram_loaded_mib": 23588
+  },
+  "b_c32k_q8_p2": {
+    "key_log_lines": [
+      "0.00.091.072 I cmn  common_param:   - CUDA0   : NVIDIA GeForce RTX 5090 D (32579 MiB, 30991 MiB free)",
+      "0.00.171.044 I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5090 D) (0000:02:00.0) - 30991 MiB free",
+      "0.01.296.889 I load_tensors: offloaded 65/65 layers to GPU",
+      "0.01.296.892 I load_tensors:   CPU_Mapped model buffer size =   417.66 MiB",
+      "0.01.296.893 I load_tensors:        CUDA0 model buffer size = 18508.35 MiB",
+      "0.07.496.171 I llama_context:  CUDA_Host  output buffer size =     1.16 MiB",
+      "0.07.501.280 I llama_kv_cache:      CUDA0 KV buffer size =  4352.00 MiB",
+      "0.07.696.562 I sched_reserve:      CUDA0 compute buffer size =   208.09 MiB",
+      "0.07.696.567 I sched_reserve:  CUDA_Host compute buffer size =    36.09 MiB"
+    ],
+    "loaded": true,
+    "note": "Clean GPU load inside 30,991 MiB usable VRAM",
+    "overflow_or_failed": false,
+    "variant_id": "b_c32k_q8_p2",
+    "vram_loaded_mib": 23572
+  },
+  "b_c65k_f16_p1": {
+    "key_log_lines": [
+      "0.00.094.587 I cmn  common_param:   - CUDA0   : NVIDIA GeForce RTX 5090 D (32579 MiB, 30991 MiB free)",
+      "0.00.185.379 I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5090 D) (0000:02:00.0) - 30991 MiB free",
+      "0.01.309.223 I load_tensors:   CPU_Mapped model buffer size =   417.66 MiB",
+      "0.01.309.224 I load_tensors:        CUDA0 model buffer size = 18508.35 MiB",
+      "0.07.485.174 I llama_context:  CUDA_Host  output buffer size =     0.58 MiB",
+      "0.07.785.204 I llama_kv_cache:      CUDA0 KV buffer size = 16384.00 MiB",
+      "0.08.215.427 I sched_reserve:      CUDA0 compute buffer size =   256.01 MiB",
+      "0.08.215.434 I sched_reserve:  CUDA_Host compute buffer size =    84.01 MiB"
+    ],
+    "loaded": true,
+    "note": "WDDM host-RAM spillover above 30,991 MiB free VRAM (CUDA0 buffers exceeded physical VRAM)",
+    "overflow_or_failed": true,
+    "variant_id": "b_c65k_f16_p1",
+    "vram_loaded_mib": 32130
+  },
+  "b_c65k_q8_p1": {
+    "key_log_lines": [
+      "0.00.092.121 I cmn  common_param:   - CUDA0   : NVIDIA GeForce RTX 5090 D (32579 MiB, 30991 MiB free)",
+      "0.00.182.367 I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5090 D) (0000:02:00.0) - 30991 MiB free",
+      "0.01.304.854 I load_tensors: offloaded 65/65 layers to GPU",
+      "0.01.304.858 I load_tensors:   CPU_Mapped model buffer size =   417.66 MiB",
+      "0.01.304.859 I load_tensors:        CUDA0 model buffer size = 18508.35 MiB",
+      "0.07.453.430 I llama_context:  CUDA_Host  output buffer size =     0.58 MiB",
+      "0.07.462.719 I llama_kv_cache:      CUDA0 KV buffer size =  8704.00 MiB",
+      "0.07.620.833 I sched_reserve:      CUDA0 compute buffer size =   360.09 MiB",
+      "0.07.620.839 I sched_reserve:  CUDA_Host compute buffer size =    84.09 MiB"
+    ],
+    "loaded": true,
+    "note": "Clean GPU load inside 30,991 MiB usable VRAM",
+    "overflow_or_failed": false,
+    "variant_id": "b_c65k_q8_p1",
+    "vram_loaded_mib": 28076
+  },
+  "b_c65k_q8_p2": {
+    "key_log_lines": [
+      "0.00.096.490 I cmn  common_param:   - CUDA0   : NVIDIA GeForce RTX 5090 D (32579 MiB, 30991 MiB free)",
+      "0.00.173.406 I llama_prepare_model_devices: using device CUDA0 (NVIDIA GeForce RTX 5090 D) (0000:02:00.0) - 30991 MiB free",
+      "0.01.298.707 I load_tensors: offloaded 65/65 layers to GPU",
+      "0.01.298.711 I load_tensors:   CPU_Mapped model buffer size =   417.66 MiB",
+      "0.01.298.712 I load_tensors:        CUDA0 model buffer size = 18508.35 MiB",
+      "0.07.475.319 I llama_context:  CUDA_Host  output buffer size =     1.16 MiB",
+      "0.07.485.158 I llama_kv_cache:      CUDA0 KV buffer size =  8704.00 MiB",
+      "0.07.732.698 I sched_reserve:      CUDA0 compute buffer size =   328.09 MiB",
+      "0.07.732.704 I sched_reserve:  CUDA_Host compute buffer size =    52.09 MiB"
+    ],
+    "loaded": true,
+    "note": "Clean GPU load inside 30,991 MiB usable VRAM",
+    "overflow_or_failed": false,
+    "variant_id": "b_c65k_q8_p2",
+    "vram_loaded_mib": 28044
+  }
+}

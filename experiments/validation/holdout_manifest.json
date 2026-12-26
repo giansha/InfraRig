@@ -289,6 +289,37 @@
       "evidence_mode": "native v0.3B run_research_study + model_diff + plan_discriminating_probes (budget_k=2, verify_simpy_sample=6) over disclosed host_backpressure + M2a WDDM spill + Gate 3.3a/p0 DFLASH priors; zero target-workload timings before freeze",
       "status": "revealed_5of6_gates_pass_gate2_all_falsified (see experiments/qwen/V03B_MULTI_OPT_RESULTS.md; frozen sha256=79612eedb8ca8d1be696ae5e2bdf7d5478f21c948aad91908f293b47c77b9b72; 3/3 probe + 36/36 reveal valid, 0/147 cache leaks, rel MAD 0.669%-4.493%; K=2 makespan regret 0.000% & mean TPOT regret 0.000% & goodput regret 0.000%, 66.67% reduction, H_high MAPE 7.599% & 13/13=100% decidable pairs; Gate 2 FAIL because live probe 243.06 ms / 1.1775 ms/tok / accept 7.53 beat all 3 frozen priors, honestly triggering all_falsified=True)",
       "claim": "heterogeneous multi-optimization structural comparison and VoI discriminating-probe closed loop on known model/device"
+    },
+    {
+      "id": "v03b-migration-llama",
+      "kind": "cross_model_migration",
+      "identity": {
+        "engine": "Windows llama.cpp build 10780 (CUDA cc 12.0) on RTX 5090 D",
+        "source_model": "Qwen3.8-27B-NVFP4-MTP (16 full GQA + 48 linear DeltaNet + 1 BF16 MTP, ctx=131072, q8_0 KV)",
+        "target_model": "DeepSeek-R1-Distill-Qwen-32B-Q4_K_M (64 pure dense full GQA, 0 linear, 0 MTP, mixed Q4_K/Q6_K)",
+        "variants": [
+          "b_c131k_q8_p1",
+          "b_c65k_f16_p1",
+          "b_c32k_f16_p1",
+          "b_c32k_q8_p1",
+          "b_c65k_q8_p1",
+          "b_c131k_q4_p1",
+          "b_c32k_q8_p2",
+          "b_c65k_q8_p2"
+        ],
+        "arrival": "simultaneous",
+        "input_tokens": [
+          1024,
+          2048,
+          4096,
+          8192
+        ],
+        "output_tokens_each": 128,
+        "prefix": "independent cold unique prefixes (Stage A 2 overflow checks + 3 probe rounds; Stage B 24 reveal rounds / 96 requests)"
+      },
+      "evidence_mode": "source Model A baseline + static Model B GGUF header metadata + static mmq.cu dispatch only; native v0.3B audit_model_migration + run_uncertainty_sensitivity + plan_discriminating_probes + run_research_study (SimPy 6/6); zero Model B loads or timings before freeze commit 0dd5ac6",
+      "status": "revealed_4of4_exit_gates_passed (see experiments/qwen/V03B_MIGRATION_RESULTS.md; frozen sha256=d23b30b6b7ce963d70ed0c0c84c2a90e09f8db92575731d5509fb7425547450b; 8/8 VRAM feasibility & 1.47% feasible VRAM MAPE; no-prior envelope covers probe 2/2 & held-out 6/6 makespan + 6/6 TPOT, all_falsified=False; K=2 makespan regret 0.263%, TPOT regret 0.000%, makespan pairwise 8/8=100%; post-1-probe makespan MAPE 4.61% & TPOT MAPE 3.47%, 0/99 cache leaks, max rel MAD 1.242%)",
+      "claim": "same-engine cross-architecture and cross-quantization LLM A -> LLM B migration pre-assessment, no-prior uncertainty sensitivity, and 1-probe calibration on RTX 5090 D"
     }
   ],
   "allowed_inputs": [

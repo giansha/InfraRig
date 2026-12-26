@@ -213,6 +213,7 @@ P0 登记了历史暴露范围，包括原 T6、36 点诊断、CTA 计数、既�
 | **混部 QoS 盲测** | `coloc-qos-unseen`（24 s 双峰潮汐 × 6 点 QoS 网格，`3` 随机区组 `24/24` 有效，最大 rel MAD `6.05%`） | 主联合 SLO（`severe<=25%` 且 `p95<=13 ms`）：`central` 与 `pessimistic` 分类准确率均达 **`100.0% (6/6)`** 且均命中实测唯一最优 **`h9.5_s6500`（`0.0%` Regret）**；`pessimistic` 的 `p95 MAE=0.184 ms`、`BE MAPE=8.96%`、`severe MAE=6.03 pp`；`h9.5` vs `h11.0` 锁低悬崖 **3/3 区组**复现（实测 BE 跳升 `11.40×` vs 预测 `9.74×`）；共识因 `optimistic` 差异诚实弃权 | **PASS（SLO 100% / 悬崖复现 / 共识弃权）**。[报告](../../../experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md) |
 | **3D 原生 DSE 盲测** | `d3-serving-3d-dse`（RTX 5090 D 12 候选 `chunk × cap × max_total_tokens`，`[4096,8192,12288,16384]`，`out=32`，`72/72` 有效、`288/288` 冷前缀） | `K=2` makespan Regret **`0.000%`**（缩减 `83.33%`）、`s_high_spec_central` MAPE **`2.563%`**、排序 **`48/49 (97.96%)`**；无溢页区 `8192<4096`（`-2.511%`）与溢页区 `2048<8192`（`-24.533%`）双反转全命中；最大 rel MAD `6.364%` | **PASS（`5/5` 出口闸门全过）**。[报告](../../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md) |
 | **多结构优化与最小探针盲测** | `v03b-multi-opt`（RTX 5090 D 6 套自回归 vs DFlash2 结构变体，`[2048,4096,8192,12288]`，`out=128`，探针 `3/3` + 揭晓 `36/36` 有效、`0/147` 缓存污染） | makespan、mean TPOT 与 goodput 的 `K=2` 短名单 Regret 均 **`0.000%`**（缩减 `66.67%`）；`H_high` MAPE **`7.599%`**、排序 **`13/13 (100%)`**；`model_diff` 0 高危告警、`SimPy` 6/6 一致、rel MAD `0.669%–4.493%`；Top-1 探针实测接受长度 `7.53` 快于冻结上限 `5.44`，触发 **`all_falsified = true`** | **部分通过（`5/6` 通过 / Gate 2 诚实失败）**。[报告](../../../experiments/qwen/V03B_MULTI_OPT_RESULTS.md) |
+| **同引擎跨模型迁移盲测** | `v03b-migration-llama`（RTX 5090 D Windows `llama.cpp`：`Qwen3.8-27B-NVFP4-MTP` → 未测 `DeepSeek-R1-Distill-Qwen-32B-Q4_K_M`，8 套部署配置，`[1024,2048,4096,8192]`，`out=128`，探针 `3/3` + 揭晓 `24/24` 有效、`0/99` 缓存污染） | 显存可行性 **`8/8 (100%)`**（准确预警 `131K+q8_0` 与 `65K+f16` WDDM 溢出）、可行显存 MAPE **`1.47%`**；无先验物理包络全覆盖探针与留出 `6/6` makespan/TPOT，`evaluate_hypotheses` 保留 `H_mid_high/H_mid_mid`（`all_falsified=false`）；`K=2` makespan Regret **`0.263%`**、TPOT Regret **`0.000%`**、makespan 排序 **`8/8 (100%)`**；单探针闭式校准后 6 配置 makespan MAPE **`4.61%`**、TPOT MAPE **`3.47%`**，最大 rel MAD `1.242%`、`SimPy` 6/6 一致 | **PASS（`4/4` 出口闸门全过）**。[报告](../../../experiments/qwen/V03B_MIGRATION_RESULTS.md) |
 
 **剩余未验证与边界说明**：
 1. **RTX 4070 Laptop 锁频复测与 `M=4/8/16` 扁平化差异**：`V2-new-shapes` 未改冻结预测，其中心 MAPE `27.79%` 仍超 `20%` 门限（`v2_graded` 名义 `1980 MHz` 下实测 `22.16/22.21/21.31 μs` 较预测更平），需后续另立锁频新协议诊断。
@@ -241,5 +242,7 @@ python -m experiments.qwen.d3_multi_dim_dse_study --score
 python -m experiments.validation.research_v03b_benchmarks
 python -m experiments.qwen.v03b_multi_opt_study --verify
 python -m experiments.qwen.v03b_multi_opt_study --score
+python -m experiments.qwen.v03b_migration_study --verify
+python -m experiments.qwen.v03b_migration_score
 python -m experiments.strata.sensitivity
 ```
