@@ -42,7 +42,7 @@
 
 **InfraRig** 面向推理基础设施工程师与 AI Agent。用 Python 组合硬件、模型、调度与通信，在给定假设下推演争用、缓存生命周期、流量突增和链路降级，并与实机轨迹对照。
 
-**当前进展 · 0.2.0.dev6（阶段 4 `v0.3A` D0–D2 已离线验证）** 已完成阶段 3 三道事前盲测闸门（[结果总表](docs/zh/SUFFICIENCY.md#phase3-gates)）、`v0.2B` 混合轨迹回放与最早分歧定位、`v0.5a` 单机混部与故障注入底座，以及无 Agent 的双层原生约束 DSE（[ARCHITECTURE_V03A.md](docs/zh/ARCHITECTURE_V03A.md)）。下一步将执行 D3（RTX 5090 D 多维前瞻盲测 DSE）以收口 `v0.3A` 并解锁 `v0.3B`。
+**当前进展 · 0.2.0.dev6（阶段 4 `v0.3A` D0–D3 已收口并解锁 `v0.3B`）** 已完成阶段 3 三道事前盲测闸门（[结果总表](docs/zh/SUFFICIENCY.md#phase3-gates)）、`v0.2B` 混合轨迹回放与最早分歧定位、`v0.5a` 单机混部与故障注入底座，以及无 Agent 的双层原生约束 DSE（[ARCHITECTURE_V03A.md](docs/zh/ARCHITECTURE_V03A.md)，RTX 5090 D 12 候选 3D 前瞻盲测 `5/5` 闸门全通过：`K=2` Regret **`0.000%`**、缩减 **`83.33%`**、MAPE **`2.563%`**、排序 **`97.96%`**）。下一步进入 **`v0.3B`（Agent 自主建模与研究闭环）**。
 
 <a id="why-infrarig"></a>
 ## 🎯 为什么选择 InfraRig？

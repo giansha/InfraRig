@@ -42,7 +42,7 @@
 
 **InfraRig** is a general-purpose discrete-event simulation (DES) and performance tuning workbench built for inference infrastructure engineers and AI agents. Before committing expensive multi-GPU or multi-node clusters to exhaustive benchmarking, compose hardware specs, model architectures, schedulers, and interconnect topologies in standard Python to analyze resource contention, cache lifecycles, traffic bursts, link degradation, and multi-granularity bottlenecks.
 
-**Current status · 0.2.0.dev6 (Phase 4 `v0.3A` D0–D2 offline-verified):** Completed all three Phase 3 prospective blind-test gates ([scorecard](docs/en/SUFFICIENCY.md#phase3-gates)), `v0.2B` hybrid trace replay & earliest divergence, `v0.5a` single-node colocation/fault blocks, and agent-free two-layer native constrained DSE ([ARCHITECTURE_V03A.md](docs/en/ARCHITECTURE_V03A.md)). Next step is D3 (prospective multi-dimensional RTX 5090 D blind DSE) to close `v0.3A` and unlock `v0.3B`.
+**Current status · 0.2.0.dev6 (Phase 4 `v0.3A` D0–D3 closed, unlocking `v0.3B`):** Completed all three Phase 3 prospective blind-test gates ([scorecard](docs/en/SUFFICIENCY.md#phase3-gates)), `v0.2B` hybrid trace replay & earliest divergence, `v0.5a` single-node colocation/fault blocks, and agent-free two-layer native constrained DSE ([ARCHITECTURE_V03A.md](docs/en/ARCHITECTURE_V03A.md), passing `5/5` RTX 5090 D 12-candidate 3D prospective blind gates with **`0.000%`** `K=2` regret, **`83.33%`** reduction, **`2.563%`** MAPE, and **`97.96%`** pairwise accuracy). Next milestone is **`v0.3B` (Agent Autonomous Research)**.
 
 <a id="why-infrarig"></a>
 ## 🎯 Why InfraRig?

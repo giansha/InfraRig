@@ -242,6 +242,26 @@
       "evidence_mode": "disclosed C1b solo/contention baseline and C3a timing parameters only; zero target-schedule measurements before freeze",
       "status": "revealed_joint_slo_100pct_cliff_confirmed (see experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md; frozen sha256=109caa24286c0198116b742681644476dc2f2da918465a11a94e557eeb38052c; 24/24 valid, max rel MAD 6.05%; central & pessimistic 6/6=100% joint SLO acc & 0.0% regret picking h9.5_s6500, pessimistic BE MAPE 8.96% / p95 MAE 0.184 ms; h9.5 vs h11.0 latch-down cliff 11.40x obs vs 9.74x pred; consensus abstain)",
       "claim": "unseen tidal burst & QoS parameter grid transfer on known single-GPU RTX 5090 D host"
+    },
+    {
+      "id": "d3-serving-3d-dse",
+      "kind": "multi_dim_dse",
+      "identity": {
+        "engine": "SGLang Qwen4-35B-A3B-NVFP4 + DFLASH + HiCache on RTX 5090 D",
+        "space": "chunked_prefill_size in {2048, 4096, 8192} x admission_cap in {1, 2} x max_total_tokens in {131072, 524288} (12 candidates)",
+        "arrival": "simultaneous",
+        "input_tokens": [
+          4096,
+          8192,
+          12288,
+          16384
+        ],
+        "output_tokens_each": 32,
+        "prefix": "independent cold unique prefixes (72 rounds / 288 requests)"
+      },
+      "evidence_mode": "native v0.3A run_workspace_dse(budget_k=2, verify_simpy_sample=4) over disclosed host_backpressure + M2a WDDM spill + Gate 3.3a DFLASH hist; zero target-workload timings before freeze",
+      "status": "revealed_5of5_exit_gates_passed (see experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md; frozen sha256=b57b0f3191a663889067926a2dbbf2a73a37569ce7643e0504a836f409882bc0; 72/72 valid, 288/288 cold; K=2 makespan regret 0.000%, 83.33% reduction, s_high_spec_central MAPE 2.563% & pairwise acc 48/49=97.96%, mt131072 8192<4096 -2.511%, mt524288 2048<8192 -24.533%, secondary goodput K=2 regret 2.042%; vs always_524k_8192_cap2 48.126% & random_K2 7.419%)",
+      "claim": "3D serving DSE generalization (chunk x concurrency x VRAM headroom) on known model/device, unlocking v0.3B"
     }
   ],
   "allowed_inputs": [

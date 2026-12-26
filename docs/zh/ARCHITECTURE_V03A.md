@@ -6,7 +6,7 @@
 
 # InfraRig v0.3A 原生约束设计空间探索（DSE）架构与契约
 
-**状态：`D0–D2` 已实现并完成离线验证，`D3` 前瞻 RTX 5090 D 盲测待启。** 本规格回归 [INFERENCE_SIMULATION_PRINCIPLES.md](INFERENCE_SIMULATION_PRINCIPLES.md) 定义的仿真器原生设计空间探索目标，建立不依赖 Agent、直接驱动 `Workspace` / Schema v1 `Model` 的双层约束 DSE 架构。
+**状态：`D0–D3` 全部完成并通过验收（`v0.3A` 收口，正式解锁 `v0.3B`）。** 本规格回归 [INFERENCE_SIMULATION_PRINCIPLES.md](INFERENCE_SIMULATION_PRINCIPLES.md) 定义的仿真器原生设计空间探索目标，建立不依赖 Agent、直接驱动 `Workspace` / Schema v1 `Model` 的双层约束 DSE 架构。
 
 [研究原则](INFERENCE_SIMULATION_PRINCIPLES.md) · [v0.1 核心契约](ARCHITECTURE_V01.md) · [v0.2A 解析架构](ARCHITECTURE_V02A.md) · [阶段 3 盲测结果](SUFFICIENCY.md#phase3-gates) · [路线图](ROADMAP.md) · [工程组织](DEVELOPMENT.md)
 
@@ -242,13 +242,13 @@ L1 静态导出（零前端依赖，继续延后 L2/L3 Web 画布）：
 | **D0** | 纯决策与边界内核 [infrarig/analysis/dse.py](../../infrarig/analysis/dse.py) + [tests/analysis/test_dse.py](../../tests/analysis/test_dse.py)（保留 `first_trial.py` 零改动） | `pytest tests/analysis/test_dse.py tests/test_boundaries.py` | **已实现并通过** |
 | **D1** | 原生编排器 [infrarig/library/dse.py](../../infrarig/library/dse.py)（`DesignSpace`、`run_workspace_dse`、`model_sha256` 缓存、两阶段筛选、瓶颈转移、SimPy 抽检）+ [tests/library/test_workspace_dse.py](../../tests/library/test_workspace_dse.py) | `pytest tests/library/test_workspace_dse.py`（含 Heap/SimPy 等价） | **已实现并通过** |
 | **D2** | 阶段 3 三组已归档数据离线跨结构验证 [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) + 独立可复制示例 [constrained_dse_v03a.py](../../examples/constrained_dse_v03a.py) | `python -m experiments.validation.dse_v03a_benchmarks`、`python -m examples.constrained_dse_v03a` | **已实现并通过** |
-| **D3** | 设计并冻结一组多维 RTX 5090 D 前瞻盲测 DSE 协议并实机揭晓，验证 `K`-shot Regret 与反转边界预测 | 冻结 SHA-256 + 实机揭晓报告，完成后解锁 `v0.3B` | **待启（Pending）** |
+| **D3** | 12 候选 3D 服务空间（`chunk × admission_cap × max_total_tokens`）RTX 5090 D 事前冻结与实机盲测揭晓（[协议](../../experiments/qwen/D3_MULTI_DIM_DSE_PROTOCOL.md) · [报告](../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md)） | `d3_multi_dim_dse_study --verify` + `--score`（`5/5` 出口闸门全部通过） | **已通过并解锁 `v0.3B`** |
 
 ---
 
 ## 8. D2 离线跨结构基准实测表（与 `[Post-hoc]` 边界扫描分离）
 
-> 以下结果由 [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) 只读消费已归档阶段 3 工件生成（总 CPU 耗时 **`0.932 s`**，严格 `allow_nan=False` JSON `175,290 B`）。严格区分**已归档实测/盲测对照**与 **`[Post-hoc]` 1D 解析/闭环边界扫描**；**D3 前瞻 RTX 5090 D 盲测仍待启**。
+> 以下结果由 [dse_v03a_benchmarks.py](../../experiments/validation/dse_v03a_benchmarks.py) 只读消费已归档阶段 3 工件生成（总 CPU 耗时 **`0.932 s`**，严格 `allow_nan=False` JSON `175,290 B`）。严格区分**已归档实测/盲测对照**与 **`[Post-hoc]` 1D 解析/闭环边界扫描**；**D3 新多维 RTX 5090 D 前瞻盲测结果见第 9 节**。
 
 | 数据集（证据类型 · 耗时） | 一致排除与共识 | DSE 短名单缩减与实测 Regret | 随机-K / 固定基线对照 | `[Post-hoc]` 1D 反转与悬崖扫描 |
 |---|---|---|---|---|
@@ -258,3 +258,21 @@ L1 静态导出（零前端依赖，继续延后 L2/L3 Web 画布）：
 | **Colocation `coloc-qos-unseen`**（Gate 3.3b 盲测 · 6 点网格 · `0.195 s`） | Pareto `(be_units ↑, p95_itl_ms ↓)`：`central/pessimistic=['h9.5_s6500', 'h9.5_s3500']`，`optimistic=['h11.0_s3500', 'h9.5_s6500', 'h9.5_s3500']`；一致排除 `['h11.0_s6500', 'h12.5_s3500', 'h12.5_s6500']`；`K=1` 弃权（`scenario_disagreement`） | `K=2` 短名单 `['h11.0_s3500', 'h9.5_s6500']`（**`66.7%` 缩减**）：实测 Regret **`0.00%`** | `coloc_uncontrolled`（不可行，BE `18,269` / p95 `16.460 ms` / sev `98.58%`）；`h12.5_s3500`（不可行，BE `13,650` / p95 `14.310 ms` / sev `33.42%`）；`h9.5_s3500`（可行，Regret `58.06%`）；随机 `K=1` 可行率 `33.3%`（条件 Regret `29.03%`），`K=2` `60.0%`（`25.81%`） | `itl_scale` 闭环扫描（`FlowNetwork` 偏差 `0.0`）：`p95=13.0 ms` 悬崖 `h12.5_s3500` 可行窗 `[0.92316, 0.94191]`、`h11.0_s6500 @ 0.93613`、`h11.0_s3500 @ 0.96559`；反转：`h11.0_s6500→h12.5_s3500 @ 0.92316`、`h12.5_s3500→h11.0_s3500 @ 0.94191`、`h11.0_s3500→h9.5_s6500 @ 0.96559` |
 
 独立工作区示例 [examples/constrained_dse_v03a.py](../../examples/constrained_dse_v03a.py)（`python -m examples.constrained_dse_v03a`）在 `chunk_size × cmd_ring_depth` 2D 网格上完整串联 `static_pruned=1`、保守 Stage-1 `coarse_pruned=6`（跳过 `18` 次 DES）、`model_sha256` 缓存（`cache_hits=61`）、`no_spill`/`moderate_spill`/`heavy_spill` 跨情景反转、`vram_headroom_tokens` 连续 1D 反转二分（`2048→4096 @ 3921`、`4096→8192 @ 7971`）、瓶颈转移归因、SimPy 双后端校验及 L1 Markdown/SVG 导出。
+
+---
+
+## 9. D3 前瞻多维盲测 DSE 验收结果（RTX 5090 D，`5/5` 全通过）
+
+直接调用原生 `run_workspace_dse(..., budget_k=2, verify_simpy_sample=4)` 对未见 4 并发异长冷前缀负载 `[4096, 8192, 12288, 16384]`（`output=32`）× 12 候选 3D 空间（`chunk ∈ {2048,4096,8192} × cap ∈ {1,2} × max_total_tokens ∈ {131072,524288}`）完成事前冻结（SHA-256 `b57b0f31...`，`simpy_parity=passed`）与 72 轮（`288/288` 冷请求、`0` 失效）随机交错实机揭晓（[D3_MULTI_DIM_DSE_RESULTS.md](../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md)）：
+
+| 出口闸门 / 指标 | 冻结预测 / 实测结果 | 判定 |
+|---|---|---|
+| **主目标 `K=2` makespan Regret**（`<= 5.0%`） | **`0.000%`**（精准命中真实最优 `8192/cap2/131k = 1743.5 ms`） | **PASS** |
+| **复测候选缩减率**（`>= 50.0%`） | **`83.33%`**（`12 → 2` 候选，一致排除 `8/12`） | **PASS** |
+| **无溢页区反转（`mt=131072, cap=2`）** | `8192` vs `4096` = **`-2.511%`**（`1743.5` vs `1788.4 ms`，`0` Triton 低内存警告） | **PASS** |
+| **溢页区反转（`mt=524288, cap=2`）** | `2048` vs `8192` = **`-24.533%`**（`1949.0` vs `2582.6 ms`，峰值功耗 `520.3→405.5 W`、`16` 次预热 Triton 警告） | **PASS** |
+| **跨区组稳定性**（rel MAD `<= 10.0%`） | 全 12 配置 **`0.200%–6.364%`** | **PASS** |
+| **12 候选整体预测精度与次目标** | `s_high_spec_central` **`MAPE = 2.563%`**、两两排序准确率 **`97.96% (48/49)`**；次目标 `goodput_rps` `K=2` 短名单 Regret **`2.042%`** | — |
+| **对照基线（makespan Regret）** | `always_524k_8192_cap2`: **`48.126%`**；`always_524k_2048_cap2`: `11.786%`；`always_131k_4096_cap1`: `7.595%`；精确 `random_K=2`（66 对）均值 `7.419%`（最坏 `37.071%`） | 显著领先 |
+
+> **诚实边界记录**：次目标 `goodput_rps` 实测最高为 `4096/cap2/524k`（`2.0773 rps`，曾位于 `unanimous_exclusions`，因实机非确定性 FCFS 排队顺序改变 `q0` TTFT 达标率）；且 `extract_bottleneck` 在多阶段 `v3_burst.json` 字典 `by_scope[*]["busy_ns"]` 上需后续补齐聚合，已记入 `v0.3B` 衔接项。
