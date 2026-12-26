@@ -537,3 +537,110 @@ def test_workspace_dse_reversal_scans_and_l1_exports():
     svg_b1d = export_dse_svg(rep, mode="boundary1d")
     assert svg_pareto.lstrip().startswith("<svg") and svg_pareto.rstrip().endswith("</svg>")
     assert svg_b1d.lstrip().startswith("<svg") and svg_b1d.rstrip().endswith("</svg>")
+
+
+def test_extract_bottleneck_multistage_dict_and_overlap():
+    artifacts = {
+        "report": {
+            "simulation_end_ns": 1000,
+            "global": {
+                "busy_ns": {"compute": 600, "transfer": 400},
+                "sum_ns": {"compute": 700, "transfer": 450},
+                "overlap_ns": 250,
+            },
+            "by_scope": {
+                "gpu0": {
+                    "busy_ns": {"compute": 600, "transfer": 400},
+                    "sum_ns": {"compute": 700, "transfer": 450},
+                    "overlap_ns": 250,
+                },
+                "cpu0": {
+                    "busy_ns": {"prepare": 100},
+                    "sum_ns": {"prepare": 100},
+                    "overlap_ns": 0,
+                },
+            },
+            "actor_reports": {},
+        }
+    }
+    bn = extract_bottleneck(artifacts)
+    assert bn["primary_scope"] == "gpu0"
+    assert bn["primary_scope_busy_ns"] == 750.0
+    assert bn["primary_scope_sum_ns"] == 1150.0
+    assert bn["dominant_stage"] == "compute"
+    assert bn["stage_busy_ns"] == {"compute": 600.0, "transfer": 400.0}
+    assert bn["global_busy_ns"] == 750.0
+    assert bn["global_sum_ns"] == 1150.0
+    assert bn["global_overlap_ns"] == 250.0
+
+    # Deterministic tie-breaking: lexicographically smallest stage name wins.
+    tie_bn = extract_bottleneck(
+        {
+            "report": {
+                "simulation_end_ns": 500,
+                "global": {"busy_ns": {"zeta": 200, "alpha": 200}, "sum_ns": {"zeta": 200, "alpha": 200}, "overlap_ns": 500},
+                "by_scope": {
+                    "s0": {
+                        "busy_ns": {"zeta": 200, "alpha": 200},
+                        "sum_ns": {"zeta": 200, "alpha": 200},
+                        "overlap_ns": 500,
+                    }
+                },
+                "actor_reports": {},
+            }
+        }
+    )
+    assert tie_bn["dominant_stage"] == "alpha"
+    # Overlap cannot reduce busy below max single-stage duration (M = 200).
+    assert tie_bn["primary_scope_busy_ns"] == 200.0
+    assert tie_bn["global_busy_ns"] == 200.0
+
+
+def test_extract_bottleneck_v3_burst_replay():
+    from pathlib import Path
+    from infrarig.library.runner import replay_with_artifacts
+
+    model_path = Path(__file__).resolve().parents[2] / "experiments" / "qwen" / "data" / "v3_burst.json"
+    if not model_path.exists():
+        pytest.skip("experiments/qwen/data/v3_burst.json not present")
+
+    doc = json.loads(model_path.read_text(encoding="utf-8"))
+    model = Model(doc)
+    artifacts = replay_with_artifacts(model)
+    bn = extract_bottleneck(artifacts)
+
+    assert bn["primary_scope"] is not None
+    assert bn["primary_scope_busy_ns"] > 0.0
+    assert bn["primary_scope_sum_ns"] > 0.0
+    assert bn["dominant_stage"] is not None
+    assert isinstance(bn["stage_busy_ns"], dict)
+    assert bn["stage_busy_ns"][bn["dominant_stage"]] > 0.0
+    assert bn["global_busy_ns"] > 0.0
+    assert bn["global_sum_ns"] > 0.0
+
+
+def test_extract_bottleneck_legacy_scalar_compat():
+    artifacts = {
+        "report": {
+            "simulation_end_ns": 1000,
+            "global": {"busy_ns": 900, "sum_ns": 950, "overlap_ns": 50},
+            "by_scope": {
+                "compute": {"busy_ns": 600, "sum_ns": 650, "overlap_ns": 20},
+                "spill": {"busy_ns": 300, "sum_ns": 300, "overlap_ns": 0},
+            },
+            "actor_reports": {"ring": {"sync_wait_ns": 0, "ring_backpressure_ns": 250, "peak_residents": 3}},
+        }
+    }
+    bn = extract_bottleneck(artifacts)
+    assert bn["id"] == "compute:ring_backpressure"
+    assert bn["scope"] == "compute"
+    assert bn["primary_scope"] == "compute"
+    assert bn["primary_scope_busy_ns"] == 600.0
+    assert bn["primary_scope_sum_ns"] == 650.0
+    assert bn["global_busy_ns"] == 900.0
+    assert bn["global_sum_ns"] == 950.0
+    assert bn["global_overlap_ns"] == 50.0
+    assert bn["dominant_stage"] is None
+    assert bn["stage_busy_ns"] == {}
+    assert bn["ring_backpressure_ns"] == 250.0
+    assert bn["peak_residents"] == 3

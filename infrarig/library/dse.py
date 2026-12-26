@@ -361,32 +361,124 @@ class DesignSpace:
         }
 
 
+def _aggregate_stage_sum(value: Any) -> float:
+    """Sum a scalar or per-stage mapping of durations into a finite float."""
+    if isinstance(value, Mapping):
+        return float(sum((_to_number_or_zero(v) for v in value.values()), 0.0))
+    return _to_number_or_zero(value)
+
+
+def _aggregate_stage_busy(
+    value: Any,
+    overlap_ns: Any = 0.0,
+) -> tuple[float, str | None, dict[str, float]]:
+    """Aggregate a scalar or per-stage busy-time mapping with overlap deduction."""
+    if isinstance(value, Mapping):
+        stage_busy: dict[str, float] = {
+            str(stage): _to_number_or_zero(dur)
+            for stage, dur in sorted(value.items(), key=lambda kv: str(kv[0]))
+        }
+        if not stage_busy:
+            return 0.0, None, {}
+        total = float(sum(stage_busy.values(), 0.0))
+        peak = max(stage_busy.values())
+        overlap = max(0.0, _to_number_or_zero(overlap_ns))
+        busy = max(peak, total - overlap)
+        dominant_stage = (
+            min(stage_busy.items(), key=lambda item: (-item[1], item[0]))[0]
+            if peak > 0.0
+            else None
+        )
+        return busy, dominant_stage, stage_busy
+    return _to_number_or_zero(value), None, {}
+
+
 def extract_bottleneck(artifacts: Mapping[str, Any]) -> dict[str, Any]:
-    """Extract a JSON-safe dominant bottleneck summary from replay artifacts."""
+    """Extract a JSON-safe dominant bottleneck summary from replay artifacts.
+
+    Mathematical Model:
+        For each scope entry ``stats`` in ``report["by_scope"]`` (and identically
+        for ``report["global"]``):
+
+        - If ``stats["sum_ns"]`` is a per-stage mapping ``{s: d_s}`` (as emitted
+          by ``infrarig.analysis.intervals.summarize_by_scope``):
+
+              sum_agg = sum_s d_s
+
+          otherwise ``sum_agg`` falls back to the scalar value (or ``0.0``).
+        - If ``stats["busy_ns"]`` is a per-stage mapping ``{s: b_s}`` with
+          ``M = max_s b_s``, ``S = sum_s b_s``, and ``O = max(0, overlap_ns)``:
+
+              busy_agg = max(M, S - O)
+              dominant_stage = argmax_s b_s   (tie-broken lexicographically; None if M <= 0)
+
+          otherwise ``busy_agg`` uses the scalar value (or ``0.0``),
+          ``dominant_stage = None``, and ``stage_busy_ns = {}``.
+
+        Scopes are ranked deterministically by ``(busy_agg, sum_agg, scope_name)``.
+        When ``by_scope`` is absent (e.g. ``hybrid_replay`` timelines), the
+        longest timeline item supplies ``primary_scope`` and duration fallbacks.
+        Actor wait counters sum ``sync_wait_ns``, ``ring_backpressure_ns``, and
+        ``exposed_host_ns`` across ``report["actor_reports"]`` and compute:
+
+            wait_share = (sync_wait_ns + ring_backpressure_ns)
+                         / max(simulation_end_ns, global_sum_ns, global_busy_ns, 1.0)
+
+    Reference(s):
+        ``docs/zh/ARCHITECTURE_V03B.md`` §4.1,
+        ``docs/zh/ARCHITECTURE_V03A.md`` §4, and
+        ``infrarig/analysis/intervals.py:summarize_by_scope()`` (Klee 1D interval
+        union measure and two-group overlap).
+
+    Applicability:
+        Accepts replay artifacts produced by ``replay_with_artifacts()``,
+        legacy scalar ``by_scope`` / ``global`` reports, and ``hybrid_replay``
+        timeline artifacts lacking ``by_scope``. Pure Python stdlib.
+
+    Simplifications & Omissions:
+        - ``max(M, S - O)`` is exact for non-overlapping stages (``O = 0``) and
+          two-group overlap; with three or more mutually overlapping stage groups,
+          pairwise/two-group ``overlap_ns`` provides only a lower-bounded proxy
+          for the true multi-stage union measure.
+        - Per-stage ``dominant_stage`` and ``stage_busy_ns`` reflect the winning
+          ``primary_scope`` rather than a cross-scope global merge.
+        - Temporal union durations do not distinguish partial saturation from
+          full hardware utilization within an active interval.
+    """
     report = artifacts["report"] if isinstance(artifacts.get("report"), Mapping) else artifacts
 
     primary_scope: str | None = None
     primary_scope_busy_ns = 0.0
     primary_scope_sum_ns = 0.0
+    dominant_stage: str | None = None
+    stage_busy_ns: dict[str, float] = {}
     by_scope = report.get("by_scope")
     if isinstance(by_scope, Mapping) and by_scope:
         best_key: tuple[float, float, str] | None = None
         for scope_name, stats in by_scope.items():
             if not isinstance(stats, Mapping):
                 continue
-            busy = _to_number_or_zero(stats.get("busy_ns"))
-            total = _to_number_or_zero(stats.get("sum_ns"))
+            busy, scope_dom_stage, scope_stage_busy = _aggregate_stage_busy(
+                stats.get("busy_ns"),
+                stats.get("overlap_ns"),
+            )
+            total = _aggregate_stage_sum(stats.get("sum_ns"))
             cand_key = (busy, total, str(scope_name))
             if best_key is None or cand_key > best_key:
                 best_key = cand_key
                 primary_scope = str(scope_name)
                 primary_scope_busy_ns = busy
                 primary_scope_sum_ns = total
+                dominant_stage = scope_dom_stage
+                stage_busy_ns = scope_stage_busy
 
     global_info = report.get("global") if isinstance(report.get("global"), Mapping) else {}
-    global_busy_ns = _to_number_or_zero(global_info.get("busy_ns"))
-    global_sum_ns = _to_number_or_zero(global_info.get("sum_ns"))
     global_overlap_ns = _to_number_or_zero(global_info.get("overlap_ns"))
+    global_busy_ns, _, _ = _aggregate_stage_busy(
+        global_info.get("busy_ns"),
+        global_overlap_ns,
+    )
+    global_sum_ns = _aggregate_stage_sum(global_info.get("sum_ns"))
 
     end_raw = report.get("simulation_end_ns")
     if end_raw is None:
@@ -469,6 +561,8 @@ def extract_bottleneck(artifacts: Mapping[str, Any]) -> dict[str, Any]:
         "primary_scope": primary_scope,
         "primary_scope_busy_ns": primary_scope_busy_ns,
         "primary_scope_sum_ns": primary_scope_sum_ns,
+        "dominant_stage": dominant_stage,
+        "stage_busy_ns": stage_busy_ns,
         "global_busy_ns": global_busy_ns,
         "global_sum_ns": global_sum_ns,
         "global_overlap_ns": global_overlap_ns,
