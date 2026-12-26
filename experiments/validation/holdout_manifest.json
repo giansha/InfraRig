@@ -262,6 +262,33 @@
       "evidence_mode": "native v0.3A run_workspace_dse(budget_k=2, verify_simpy_sample=4) over disclosed host_backpressure + M2a WDDM spill + Gate 3.3a DFLASH hist; zero target-workload timings before freeze",
       "status": "revealed_5of5_exit_gates_passed (see experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md; frozen sha256=b57b0f3191a663889067926a2dbbf2a73a37569ce7643e0504a836f409882bc0; 72/72 valid, 288/288 cold; K=2 makespan regret 0.000%, 83.33% reduction, s_high_spec_central MAPE 2.563% & pairwise acc 48/49=97.96%, mt131072 8192<4096 -2.511%, mt524288 2048<8192 -24.533%, secondary goodput K=2 regret 2.042%; vs always_524k_8192_cap2 48.126% & random_K2 7.419%)",
       "claim": "3D serving DSE generalization (chunk x concurrency x VRAM headroom) on known model/device, unlocking v0.3B"
+    },
+    {
+      "id": "v03b-multi-opt",
+      "kind": "multi_opt_and_probe",
+      "identity": {
+        "engine": "SGLang Qwen4-35B-A3B-NVFP4 (autoregressive vs DFlash2 speculative decoding + chunk/admission/VRAM variants) on RTX 5090 D",
+        "variants": [
+          "ar_mt131k_c4096_cap2",
+          "dflash_mt131k_c4096_cap2",
+          "dflash_mt131k_c8192_cap2",
+          "dflash_mt131k_c4096_cap1",
+          "ar_mt524k_c8192_cap2",
+          "dflash_mt524k_c8192_cap2"
+        ],
+        "arrival": "simultaneous",
+        "input_tokens": [
+          2048,
+          4096,
+          8192,
+          12288
+        ],
+        "output_tokens_each": 128,
+        "prefix": "independent cold unique prefixes (Stage 1 probe 3 rounds + Stage 2 reveal 36 rounds / 144 requests)"
+      },
+      "evidence_mode": "native v0.3B run_research_study + model_diff + plan_discriminating_probes (budget_k=2, verify_simpy_sample=6) over disclosed host_backpressure + M2a WDDM spill + Gate 3.3a/p0 DFLASH priors; zero target-workload timings before freeze",
+      "status": "revealed_5of6_gates_pass_gate2_all_falsified (see experiments/qwen/V03B_MULTI_OPT_RESULTS.md; frozen sha256=79612eedb8ca8d1be696ae5e2bdf7d5478f21c948aad91908f293b47c77b9b72; 3/3 probe + 36/36 reveal valid, 0/147 cache leaks, rel MAD 0.669%-4.493%; K=2 makespan regret 0.000% & mean TPOT regret 0.000% & goodput regret 0.000%, 66.67% reduction, H_high MAPE 7.599% & 13/13=100% decidable pairs; Gate 2 FAIL because live probe 243.06 ms / 1.1775 ms/tok / accept 7.53 beat all 3 frozen priors, honestly triggering all_falsified=True)",
+      "claim": "heterogeneous multi-optimization structural comparison and VoI discriminating-probe closed loop on known model/device"
     }
   ],
   "allowed_inputs": [

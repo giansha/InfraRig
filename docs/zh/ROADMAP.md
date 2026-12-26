@@ -19,9 +19,9 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 - **第一性原理算子、异构硬件与微基准标定**：支持去厂商化的异构硬件抽象（`DeviceSpec`：`GPU` / `NPU` / `TPU` 及混部 `NodeSpec`）、可扩展量化策略（`DType` / `QuantPolicy.from_hf_config()`）、架构推导（`ModelArch` / `derive_layer_params()` / `EfficiencySpec.roofline()`）以及可复用的单层算子微基准标定存储与生成工具（`CalibrationStore` / `build_bench_plan` / `run_microbench`）。
 - **独立工作区与零代码导出**：工程师和 Agent 可在独立 Python 文件中使用 `Workspace`、`@subsystem` 与 `refine` / `expand` 混配粗细粒度拓扑并保留 `metadata.hierarchy`；编译产物可通过 `python -m infrarig <model.json>` 脱离原代码重放，并导出 Perfetto Trace JSON、可折叠分层 Mermaid / DOT 拓扑图与纯 SVG 泳道图（L1 可视化基础）。
 
-- **解析性能预测、混合轨迹回放与原生约束 DSE**：`v0.2A` 提供子核屏障解析提供者（[subcore.py](../../infrarig/library/subcore.py)）与静态 SASS Scoreboard 摘要；`v0.2B` 提供 Chakra 风格的混合轨迹回放与最早分歧定位（[hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py)）；`v0.3A` 提供脱离 Agent 可独立运行的双层原生约束 DSE（[ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)），支持约束 Pareto 前沿、一致排除、Minimax-Regret 短名单、1D/2D 反转边界二分扫描与瓶颈转移归因。
+- **解析性能预测、混合轨迹回放、原生约束 DSE 与确定性研究工具箱**：`v0.2A` 提供子核屏障解析提供者（[subcore.py](../../infrarig/library/subcore.py)）与静态 SASS Scoreboard 摘要；`v0.2B` 提供 Chakra 风格的混合轨迹回放与最早分歧定位（[hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py)）；`v0.3A` 提供脱离 Agent 可独立运行的双层原生约束 DSE（[ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)），支持约束 Pareto 前沿、一致排除、Minimax-Regret 短名单、1D/2D 反转边界二分扫描与瓶颈转移归因（已补齐 `extract_bottleneck` 多阶段字典聚合）；`v0.3B` 提供面向外部 Coding Agent 与工程师的双层确定性研究工具箱与 `python -m infrarig.research` CLI（[ARCHITECTURE_V03B.md](ARCHITECTURE_V03B.md)），支持 Schema v1 结构 `model_diff` 与 6 类风险体检、`LLM A → LLM B` 跨模型迁移覆盖与负迁移审计、VoI 竞争假设区分探针排序及异构多方案审阅报告。
 
-**当前已验证范围与边界。** 阶段 3 的算子未见形状、WDDM 显存溢页根因隔离、混合冷前缀服务与活体混部 QoS 盲测均已完成揭晓（见 [SUFFICIENCY.md#phase3-gates](../research/zh/SUFFICIENCY.md#phase3-gates)）；`v0.3A` 已通过三组离线跨结构基准及 RTX 5090 D 12 候选 3D 服务前瞻盲测（`K=2` Regret `0.000%`、候选缩减 `83.33%`、MAPE `2.563%`、两两排序 `97.96%`）。已披露的未验证边界包括：RTX 4070 Laptop 锁频算子精度复核（`V2-new-shapes` 中心 MAPE `27.79%`）、多阶段字典格式在 `extract_bottleneck` 中的聚合补齐，以及真实多卡 NVLink / 多机 InfiniBand 与跨机故障切流。下一阶段进入 **`v0.3B`（Agent 自主建模与研究闭环）**。
+**当前已验证范围与边界。** 阶段 3 的算子未见形状、WDDM 显存溢页根因隔离、混合冷前缀服务与活体混部 QoS 盲测均已完成揭晓（见 [SUFFICIENCY.md#phase3-gates](../research/zh/SUFFICIENCY.md#phase3-gates)）；阶段 4 的 `v0.3A`（RTX 5090 D 12 候选 3D 服务前瞻盲测 `5/5` 全过：`K=2` Regret `0.000%`、缩减 `83.33%`、MAPE `2.563%`、排序 `97.96%`）与 `v0.3B`（离线受控基准 VoI 探针缩减 `33.3%`、负迁移与 Diff 缺陷 `100%` 召回；RTX 5090 D 6 变体活体前瞻揭晓 `5/6` 闸门通过：makespan/TPOT `K=2` Regret 均 `0.000%`、排序 `13/13`、MAPE `7.599%`，Gate 2 诚实记录实测接受长度 `7.53` 超出先验包络触发 `all_falsified`）均已收口。已披露的未验证边界包括：RTX 4070 Laptop 锁频算子精度复核（`V2-new-shapes` 中心 MAPE `27.79%`）、`study_digest` 剔除墙钟字段以实现跨运行一致、活体跨模型（第二套独立权重）迁移揭晓，以及真实多卡 NVLink / 多机 InfiniBand 与跨机故障切流。下一阶段进入 **阶段 5（`v0.4` 跨架构知识迁移）**或 **阶段 6（`v0.5b` 多机集群外推）**。
 
 详见[项目原理](INFERENCE_SIMULATION_PRINCIPLES.md)、[工作区指南](WORKSPACE.md)与[模型库规范](MODEL_LIBRARY.md)。
 
@@ -33,7 +33,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 | **1 · 执行抽象与契约** | 不同框架和硬件能否共享时间、租约、带宽与可见性语义？ | v0.1 核心语义契约与最小反例矩阵 | 已完成 |
 | **2 · 通用参考内核** | 争用、取消、原地覆写和在途速率重算能否严格一致？ | 可执行参考内核、双后端差分与确定性重放 | 已完成 |
 | **3 · 多尺度建模与预测验证** | 对给定决策，最简单的可用模型是什么，何时失效？ | [算子复杂度对照、系统敏感性与独立留出](#sufficiency)，分别评价收益、选型损失和成本 | **已完成（带显式遗留边界）** |
-| **4 · 设计空间探索与 Agent 自主建模** | 什么条件下值得开发某项优化？哪些局部需要细化？ | 可独立运行的约束搜索、方案排序与反转边界（`v0.3A` 已完成）；Agent 自主提出候选、比较解释与设计区分实验（`v0.3B` 下一阶段） | **进行中（`v0.3A` 已完成）** |
+| **4 · 设计空间探索与 Agent 自主建模** | 什么条件下值得开发某项优化？哪些局部需要细化？ | 可独立运行的约束搜索、方案排序与反转边界（`v0.3A` 已完成）；面向外部 Coding Agent 与工程师的确定性研究工具箱、迁移审计与区分探针规划（`v0.3B` 已完成，含诚实边界记录） | **已完成（`v0.3A` + `v0.3B`）** |
 | **5 · 跨架构知识迁移** | 历史模型的机制、反例与实测签名能否降低新系统适配成本？ | 留出系统上“从头建模 vs 知识复用”对比（计入负迁移开销） | 规划中 |
 | **6 · 集群外推与容灾验证** | 对异构集群的部署和容灾决策，纯解析、跨系统先验与局部标定各能支持哪些结论？ | 比较突发与潮汐负载、故障降级与切流恢复，检验反转边界与最小补测方案 | 规划中 |
 | **7 · 自举优化** | Agent 能否利用仿真闭环持续优化承载自身推理的服务基础设施？ | 独立验收与安全回退，计入端到端推理与切换成本 | 长期研究 |
@@ -46,7 +46,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 | **v0.2A · 解析性能预测** | 从算法工作量、实现路径和硬件资源预测未见形状及优化的成本变化。按决策敏感性混用不同保真度，显式报告假设、适用范围与仿真开销。见[架构草案](ARCHITECTURE_V02A.md)与[验收矩阵](ARCHITECTURE_V02A.md#acceptance) | 阶段 3 · [首轮结果](../research/zh/T4_T6_RESULTS.md) |
 | **v0.2B · 实机对照与混合轨迹回放** | 导入 Profile 与 Trace，提供 Chakra 风格的混合轨迹回放（非关注段锁实测、候选段换解析模型）与按作用域定位最早分歧能力，区分结构、参数、计量口径和运行状态变化，打通算子与服务两线衔接 | **最小核心已完成**（[hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py)），阶段 4 继续服务 Agent 归因 |
 | **v0.3A · 仿真器原生约束 DSE** | 脱离 Agent 可独立运行的双层原生 DSE（详见 [ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)）：`infrarig/analysis/dse.py`（纯约束 Pareto、一致排除、Minimax-Regret 短名单与 1D/2D 反转边界二分扫描）+ `infrarig/library/dse.py`（直接驱动 `Workspace`/`Model` 重放、`model_sha256` 缓存、瓶颈转移归因与粗到细两阶段筛选）。历史 [first_trial.py](../archive/FIRST_TRIAL.md) 仅作外部回调兼容保留 | **已完成并通过实机前瞻盲测**（RTX 5090 D 12 候选 3D 空间 `5/5` 闸门全过，Regret `0.000%`、缩减 `83.33%`、MAPE `2.563%`） |
-| **v0.3B · Agent 自主研究** | 建在 `v0.3A` 与 `v0.2B` 之上：由 Agent 组合模型、提出候选与竞争假设、选择局部细化和最小补测，通过模型结构差异与证据支持人机审阅 | **下一阶段**（阶段 4） |
+| **v0.3B · Agent 自主研究工具箱** | 建在 `v0.3A` 与 `v0.2B` 之上的双层确定性工具箱与 CLI（[ARCHITECTURE_V03B.md](ARCHITECTURE_V03B.md)）：`infrarig/analysis/research.py`（`model_diff` 6 类风险体检、竞争假设证伪、VoI 探针排序、6 闸门审阅报告与 L1 Markdown/SVG）+ `infrarig/library/research.py`（`ModelProfile`、四级算子迁移与负迁移审计、异构多方案 `run_research_study`）+ `python -m infrarig.research` | **已完成并完成离线 + RTX 5090 D 活体揭晓**（离线探针缩减 `33.3%`、负迁移与 Diff 召回 `100%`；5090 D 6 变体揭晓 `5/6` 通过，makespan/TPOT `K=2` Regret `0.000%`、Gate 2 诚实触发 `all_falsified`） |
 | **v0.4** | 跨架构复用结构、先验、反例和失效条件，验证迁移收益及负迁移成本。提供图形化拓扑编辑与工作区双向同步 | 阶段 5 |
 | **v0.5a · 单机混部与故障注入** | `ResourcePolicy`（`shared` / `fatpipe` / `nonlinear`）、`qos_controller@1` 延迟遥测闭环压制与 `fault_profile@1` 定时降级/断流/恢复，已在 RTX 5090 D 活体 SGLang 上完成闭环实测验证，可直接服务阶段 3–4 的单机混部 DSE | **单卡底座已完成**（服务阶段 3–4） |
 | **v0.5b · 多机集群外推与在线迁移** | 推演多卡 NVLink + 多机 InfiniBand 的 `hier_collective@1`、PD 配比、EP 负载均衡、实例重启与 Llumnix 两阶段 KV 在线迁移（Pre-copy + Stop-and-copy）。对照目标零标定与局部标定的稳健推荐及补测建议 | 阶段 6（待多机实测验证） |
@@ -74,7 +74,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 2. **`8192` 单步根因隔离与 `v0.2B` 混合轨迹回放（RTX 5090 D，PASS）**：4 份 `nsys 2026.1.3` 轨迹实现 `0` 跨时钟域违例，`2×2` 因果干预证实 `+532.8 ms` 根因为 **Windows WDDM/WSL2 隐性显存溢页/驻留驱逐**（释放 `2.28 GiB` 使 `8192` 快 `-920.4 ms`；零拟合溢出项解释 **`111.1%`** 残差）；最小 `v0.2B` 工具 [hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py) 通过 `Heap/SimPy` 双后端与误差守恒验证。[诊断](../research/zh/PREFILL_8192_DIAGNOSIS.md)
 3. **服务与混部事前留出盲测（RTX 5090 D，双案例已揭晓）**：`service-mixed-cold`（`strict_0.89` `3/3` 排序、`0.0%` Regret；`central_0.90` MAPE `16.65%`；跨情景一致排除 `8192`，[报告](../../experiments/qwen/SERVICE_MIXED_COLD_RESULTS.md)）与 `coloc-qos-unseen`（`central`/`pessimistic` 联合 SLO **`100% (6/6)`** 且 `0.0%` Regret 命中 `h9.5_s6500`，`h9.5` vs `h11.0` 锁低悬崖 `3/3` 复现，[报告](../../experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md)）。
 
-在此基础上，阶段 4 `v0.3A` 已通过跨结构离线验证与 12 候选 3D 服务前瞻盲测（[协议](../../experiments/qwen/D3_MULTI_DIM_DSE_PROTOCOL.md) · [报告](../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md)），后续在保持 DES 契约与 52 积木目录稳定的前提下推进 **`v0.3B`（Agent 自主研究）**，同时保持未验证边界透明。
+在此基础上，阶段 4 的 `v0.3A`（[协议](../../experiments/qwen/D3_MULTI_DIM_DSE_PROTOCOL.md) · [报告](../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md)）与 `v0.3B`（[架构契约](ARCHITECTURE_V03B.md) · [活体协议](../../experiments/qwen/V03B_MULTI_OPT_PROTOCOL.md) · [活体报告](../../experiments/qwen/V03B_MULTI_OPT_RESULTS.md)）均已完成离线与 RTX 5090 D 前瞻揭晓，后续在保持 DES 契约与 52 积木目录稳定的前提下推进 **`v0.4`（跨架构知识迁移）** 与 **`v0.5b`（多机集群外推）**，同时保持未验证边界透明。
 
 <a id="predictive-track"></a>
 

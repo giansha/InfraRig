@@ -6,7 +6,7 @@
 
 # InfraRig v0.3B 确定性研究工具箱与人机审阅架构（Agent 自主建模底座）
 
-**状态：设计已批准（实现进行中）。** 本规格建立在 [v0.3A 原生约束 DSE](ARCHITECTURE_V03A.md) 与 `v0.2B` 混合轨迹回放（[hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py)）之上，面向外部 Coding Agent 与系统工程师提供纯标准库、可复现的建模迁移审计、结构化模型差异检查、竞争假设区分探针规划与多方案决策报告能力。
+**状态：已实现并完成离线受控基准与 RTX 5090 D 活体前瞻揭晓（`5/6` 出口闸门通过，Gate 2 诚实记录 `all_falsified` 边界）。** 本规格建立在 [v0.3A 原生约束 DSE](ARCHITECTURE_V03A.md) 与 `v0.2B` 混合轨迹回放（[hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py)）之上，面向外部 Coding Agent 与系统工程师提供纯标准库、可复现的建模迁移审计、结构化模型差异检查、竞争假设区分探针规划与多方案决策报告能力。
 
 [研究原则](INFERENCE_SIMULATION_PRINCIPLES.md) · [v0.1 核心契约](ARCHITECTURE_V01.md) · [v0.3A DSE 契约](ARCHITECTURE_V03A.md) · [路线图](ROADMAP.md) · [工程组织](DEVELOPMENT.md)
 
@@ -337,3 +337,38 @@ def run_research_study(
 - `export_research_svg(..., mode="tradeoff")` 的画布宽高、配色与文字截断布局；
 - CLI 设备 JSON 解析器的可选字段默认值（如 `dispatch_spec` 缺省沿用 `GPU`/`NPU`/`TPU` 默认值）；
 - 活体 RTX 5090 D 实验中具体的随机区组数、预热轮次与未见请求长度组合（将在实验冻结协议中正式锁定）。
+
+---
+
+## 8. 离线受控基准与双旗舰示例验证结果
+
+由 [research_v03b_benchmarks.py](../../experiments/validation/research_v03b_benchmarks.py) 只读消费已归档数据集完成离线受控验证（总 CPU 耗时 **`0.046 s`**，严格 `allow_nan=False`）：
+
+| 基准项 | 核心结果 | 对照基线 / 说明 |
+|---|---|---|
+| **区分探针效率（`probe_benchmark`）** | VoI 均需 **`1.000`** 次探针消除分歧，探针后 1-shot 决策 Regret **`0.0000`** | 精确随机排列均值 `1.500`（**缩减 `33.3%`**，Regret `0.0021`）；固定基线 `2.250`（**缩减 `55.6%`**，Regret `0.0056`） |
+| **跨模型与跨量化负迁移检测（`migration_benchmark`）** | 3 组对照高危风险召回 **`6/6 (100.0%)`** | `Qwen4 → Dense-32B-BF16` 与 `Qwen4 → Full-Attn-MoE-120B`（均显式标注 `config_source="public_spec_fixture"`）准确捕获 `safe -> overflow` 与 `attn_indexer` `unseen_operator_family`；`Exact-V → FP4-PV`（`experiments/qwen/data/pv.json`）准确捕获 `quant_or_backend_changed` |
+| **结构化 Diff 体检矩阵（`model_diff_benchmark`）** | 6 类注入缺陷召回 **`6/6 (100.0%)`**，合法 `@subsystem` `refine()` 误报 **`0/2 (0.0%)`** | 基于真实 `v3_burst.json` 与 `@subsystem` 工作区对照 |
+
+双旗舰独立示例 [examples/llm_migration_study_v03b.py](../../examples/llm_migration_study_v03b.py) 与 [examples/multi_opt_comparison_v03b.py](../../examples/multi_opt_comparison_v03b.py) 均纯 CPU 可运行、`checklist_passed=True` 且通过 `SimPyScheduler` 双后端等价验证。
+
+---
+
+## 9. RTX 5090 D 活体前瞻多结构优化与最小探针揭晓结果（`5/6` 通过，`1/6` 诚实失败）
+
+使用 `campus-target` 现有权重（`Qwen4-35B-A3B-NVFP4-Abliterated` + `Qwen4-35B-A3B-Dflash2`，零额外下载），在未见 4 并发冷前缀长生成负载 `[2048, 4096, 8192, 12288]`（`output_tokens = 128`）上对比 6 套结构各异配置（自回归基线 vs DFlash2 分块/准入/显存水位组合），经事前冻结（[v03b_multi_opt_frozen.json](../../experiments/qwen/v03b_multi_opt_frozen.json)，`SHA-256: 79612eed...`，`SimPy` 全 6 变体通过）后依次执行 Stage 1 最小探针（3 轮）与 Stage 2 随机区组全量揭晓（36 轮 / 144 请求，`0/147` 缓存污染，[V03B_MULTI_OPT_RESULTS.md](../../experiments/qwen/V03B_MULTI_OPT_RESULTS.md)）：
+
+| 出口闸门 | 阈值 | 实测结果 | 判定 |
+|---|---|---|---|
+| **Gate 1a · 主目标 `makespan_ms` `K=2` Regret** | `<= 5.0%` | **`0.000%`**（命中实测最优 `dflash_mt131k_c8192_cap2 = 1416.84 ms`，缩减 `66.67%`） | **PASS** |
+| **Gate 1b · 次目标 `mean_tpot_ms` `K=2` Regret** | `<= 5.0%` | **`0.000%`**（命中实测最优 `dflash_mt131k_c4096_cap1 = 1.295 ms/tok`，缩减 `66.67%`） | **PASS** |
+| **Gate 2 · Top-1 探针区分存活/证伪假设并降误差** | 存活集与证伪集均非空 | Top-1 探针 `probe_single_long_decode` 实测 `243.06 ms / 1.1775 ms/tok`（实测接受长度 `7.53`，快于最乐观先验 `H_high = 411.53 ms / 5.44`），触发 **`all_falsified = true`**（`live = []`） | **FAIL** |
+| **Gate 3a · `model_diff` 高危结构缺陷** | `0` | 全部 5 个非基线变体均为 `0` | **PASS** |
+| **Gate 3b · `SimPy` 双后端一致性** | `passed` | 全 6 套变体拓扑通过 | **PASS** |
+| **Gate 3c · 跨区组稳定性（rel MAD）** | `<= 10.0%` | 全 6 变体 **`0.669%–4.493%`** | **PASS** |
+
+- **全量排序与基线对照**：`H_high_accept` 冻结预测在全量揭晓上达成 `makespan` **`MAPE = 7.599%`** 与 **`13/13 (100%)`** 可判别两两排序准确率；冻结 `K=2` 短名单在 makespan / TPOT / goodput 上均为 `0.000%` Regret，显著优于 `always_baseline`（makespan Regret `93.76%`、TPOT `438.46%`）、`always_run_qwen4_default`（`38.63%`）及精确 `random_K2` 期望（makespan `16.98%`、TPOT `45.70%`）。
+- **诚实边界与遗留打磨项**：
+  1. **Gate 2 诚实失败价值**：未做任何事后调参或放宽容忍度；实测接受长度逼近 `block_size=8` 上限（`7.53` vs 冻结上限 `5.44`），验证了 `evaluate_hypotheses` 在全部先验落空时诚实触发 `all_falsified=True` 而不伪造“最不差幸存假设”的设计不变量。
+  2. **草稿模型显存实测缺口**：实测 `dflash - ar` 加载后常驻显存差为 `~2,140 MiB`（vs 冻结权重下界 `753.71 MiB`，差 `+1,385 MiB` 来自 Draft KV ring 与 CUDA workspace），且本次 Windows WDDM 计数器轮询未落盘 CSV。
+  3. **`study_digest` 跨运行确定性**：因 `build_research_report` 当前把 `cost_accounting`（含墙钟 `eval_wall_s`）纳入 `study_digest`，同一研究重复运行时 `study_digest` 会随墙钟微变；因 `v03b_multi_opt_frozen.json` 已锁定 `infrarig/analysis/research.py` 哈希，此项留待后续 `v0.4` 修订时从摘要输入中剔除墙钟字段。

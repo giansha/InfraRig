@@ -120,6 +120,9 @@ python -m infrarig examples/moe_ep.json `
   --export-mermaid "$env:TEMP\moe.mmd" `
   --export-svg "$env:TEMP\moe.svg" `
   --collapse dispatch --collapse combine
+
+# Structural model diff, cross-model migration audit, and review report CLI
+python -m infrarig.research --help
 ```
 
 <a id="layers"></a>
@@ -172,6 +175,8 @@ Copy any example outside the repository into your own directory and freely custo
 
 | Example Workspace | Scenario Covered | Command |
 |---|---|---|
+| [llm_migration_study_v03b.py](examples/llm_migration_study_v03b.py) | Cross-model migration pre-assessment (memory budget delta, 4-tier operator coverage, negative-transfer risks & prioritized microbench plan) | `python -m examples.llm_migration_study_v03b` |
+| [multi_opt_comparison_v03b.py](examples/multi_opt_comparison_v03b.py) | Multi-optimization structural comparison (model diff audit, competing-hypothesis probe planning, multi-metric trade-offs & review report) | `python -m examples.multi_opt_comparison_v03b` |
 | [constrained_dse_v03a.py](examples/constrained_dse_v03a.py) | 2D constrained design space exploration (coarse pruning, Pareto fronts, minimax-regret shortlist, 1D reversal scan, bottleneck shifts & SVG export) | `python -m examples.constrained_dse_v03a` |
 | [colocation_and_cluster_v05.py](examples/colocation_and_cluster_v05.py) | Nonlinear colocation contention, `qos_controller@1` closed-loop suppression, `fault_profile@1` fault injection & `hier_collective@1` collectives | `python -m examples.colocation_and_cluster_v05` |
 | [hybrid_moe_serving.py](examples/hybrid_moe_serving.py) | Hybrid GDN+GQA+MoE across GPU/NPU/TPU: operator attribution, CUDA/device graph capture & speculative decoding | `python -m examples.hybrid_moe_serving` |
@@ -196,6 +201,7 @@ Copy any example outside the repository into your own directory and freely custo
 | [Workspace Guide](docs/en/WORKSPACE.md) | Responsibility boundaries, `@subsystem` encapsulation, mixed granularity, open/closed workloads & export CLI |
 | [Model Library Spec](docs/en/MODEL_LIBRARY.md) | 7-layer standard blocks, domain port contracts, operator parameter semantics & local refinement invariants |
 | [Constrained DSE Guide](docs/en/ARCHITECTURE_V03A.md) | `Workspace` / `Model` native constrained search, Pareto fronts, minimax-regret shortlists & reversal-boundary bisection |
+| [Migration & Research Review Guide](docs/en/ARCHITECTURE_V03B.md) | Structural model diff, cross-model migration & negative-transfer audit, discriminating probe planning & multi-variant review report CLI |
 | [Simulation Principles](docs/en/INFERENCE_SIMULATION_PRINCIPLES.md) | General inference simulation framework, decision regret, confidence bounds & cross-architecture transfer |
 
 ### Development & Research

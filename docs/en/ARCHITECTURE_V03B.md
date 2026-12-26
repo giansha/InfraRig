@@ -6,7 +6,7 @@
 
 # InfraRig v0.3B Deterministic Research Toolkit & Human-Review Architecture (Agent Autonomous Modeling Base)
 
-**Status: Design Approved (Implementation in Progress).** Built on [v0.3A Native Constrained DSE](ARCHITECTURE_V03A.md) and `v0.2B` hybrid trace replay ([hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py)), this specification defines a pure-stdlib, reproducible research toolkit for external Coding Agents and systems engineers—covering structural model diffs, cross-model migration audits, competing-hypothesis discriminating probe planning, and multi-variant human-review decision reports.
+**Status: Implemented & Validated via Offline Controlled Benchmarks and Live RTX 5090 D Prospective Reveal (`5/6` exit gates PASS; Gate 2 honestly records `all_falsified` boundary).** Built on [v0.3A Native Constrained DSE](ARCHITECTURE_V03A.md) and `v0.2B` hybrid trace replay ([hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py)), this specification defines a pure-stdlib, reproducible research toolkit for external Coding Agents and systems engineers—covering structural model diffs, cross-model migration audits, competing-hypothesis discriminating probe planning, and multi-variant human-review decision reports.
 
 [Principles](INFERENCE_SIMULATION_PRINCIPLES.md) · [v0.1 Core Contract](ARCHITECTURE_V01.md) · [v0.3A DSE Contract](ARCHITECTURE_V03A.md) · [Roadmap](ROADMAP.md) · [Development](DEVELOPMENT.md)
 
@@ -236,3 +236,38 @@ Stdlib `argparse` entry point (`infrarig/research/__main__.py`), keeping `infrar
 - SVG canvas sizing, palette, and text-truncation layout for `mode="tradeoff"`;
 - Default values for optional fields in the CLI device JSON loader (inheriting `GPU`/`NPU`/`TPU` defaults);
 - Exact randomized-block counts, warmup counts, and unseen prompt/output mixes for the live RTX 5090 D study (locked in its frozen protocol prior to GPU execution).
+
+---
+
+## 8. Offline Controlled Benchmarks & Standalone Flagship Examples
+
+[research_v03b_benchmarks.py](../../experiments/validation/research_v03b_benchmarks.py) consumes archived datasets strictly read-only (CPU runtime **`0.046 s`**, `allow_nan=False`):
+
+| Benchmark | Headline Result | Baseline / Notes |
+|---|---|---|
+| **Discriminating probe efficiency (`probe_benchmark`)** | VoI resolves in **`1.000`** mean probe with **`0.0000`** 1-shot decision regret | Exact random permutation avg `1.500` (**`-33.3%`** probes, regret `0.0021`); naive fixed order `2.250` (**`-55.6%`**, regret `0.0056`) |
+| **Negative-transfer detection (`migration_benchmark`)** | **`6/6 (100.0%)`** high-risk recall across 3 cases | `Qwen4 → Dense-32B-BF16` & `Qwen4 → Full-Attn-MoE-120B` (explicitly tagged `config_source="public_spec_fixture"`) catch `safe -> overflow` & `attn_indexer` `unseen_operator_family`; `Exact-V → FP4-PV` (`experiments/qwen/data/pv.json`) catches `quant_or_backend_changed` |
+| **Structural diff defect catch matrix (`model_diff_benchmark`)** | **`6/6 (100.0%)`** defect recall, **`0/2 (0.0%)`** false positives on legitimate `@subsystem` `refine()` | Tested over real `v3_burst.json` and `@subsystem` workspace pairs |
+
+Both flagship standalone examples ([examples/llm_migration_study_v03b.py](../../examples/llm_migration_study_v03b.py) and [examples/multi_opt_comparison_v03b.py](../../examples/multi_opt_comparison_v03b.py)) run pure-CPU with `checklist_passed=True` and pass `SimPyScheduler` dual-backend parity.
+
+---
+
+## 9. Live RTX 5090 D Prospective Multi-Optimization & Probe Reveal (`5/6` PASS, `1/6` Honest FAIL)
+
+Using existing `campus-target` checkpoints (`Qwen4-35B-A3B-NVFP4-Abliterated` + `Qwen4-35B-A3B-Dflash2`, zero new downloads), 6 structurally distinct serving configurations (autoregressive baseline vs DFlash2 chunk/admission/VRAM combinations) were evaluated on an unseen 4-concurrent cold-prefix long-decode workload `[2048, 4096, 8192, 12288]` (`output_tokens = 128`). Predictions were frozen prior to live GPU execution ([v03b_multi_opt_frozen.json](../../experiments/qwen/v03b_multi_opt_frozen.json), `SHA-256: 79612eed...`, 6/6 `SimPy` parity), followed by Stage 1 minimal probe (3 rounds) and Stage 2 randomized-block full reveal (36 rounds / 144 requests, `0/147` cache leaks; [V03B_MULTI_OPT_RESULTS.md](../../experiments/qwen/V03B_MULTI_OPT_RESULTS.md)):
+
+| Exit Gate | Threshold | Measured Result | Verdict |
+|---|---|---|---|
+| **Gate 1a · Primary `makespan_ms` `K=2` Regret** | `<= 5.0%` | **`0.000%`** (hits true best `dflash_mt131k_c8192_cap2 = 1416.84 ms`, `66.67%` reduction) | **PASS** |
+| **Gate 1b · Secondary `mean_tpot_ms` `K=2` Regret** | `<= 5.0%` | **`0.000%`** (hits true best `dflash_mt131k_c4096_cap1 = 1.295 ms/tok`, `66.67%` reduction) | **PASS** |
+| **Gate 2 · Top-1 probe separates live vs falsified & cuts MAPE** | Both live & falsified non-empty | Top-1 probe `probe_single_long_decode` measured `243.06 ms / 1.1775 ms/tok` (accept length `7.53`, faster than `H_high = 411.53 ms / 5.44`), triggering **`all_falsified = true`** (`live = []`) | **FAIL** |
+| **Gate 3a · `model_diff` high-severity flags** | `0` | `0` across all 5 non-baseline variants | **PASS** |
+| **Gate 3b · `SimPy` dual-backend parity** | `passed` | Passed across all 6 variant topologies | **PASS** |
+| **Gate 3c · Cross-block stability (rel MAD)** | `<= 10.0%` | All 6 variants **`0.669%–4.493%`** | **PASS** |
+
+- **Ranking & baselines**: Frozen `H_high_accept` achieves **`MAPE = 7.599%`** and **`13/13 (100%)`** decidable pairwise accuracy on the 6-variant reveal; frozen `K=2` shortlists hit `0.000%` regret on makespan, mean TPOT, and goodput—outperforming `always_baseline` (`93.76%` makespan / `438.46%` TPOT regret), `always_run_qwen4_default` (`38.63%`), and exact `random_K2` expectation (`16.98%` makespan / `45.70%` TPOT).
+- **Honest bounds & carryover items**:
+  1. **Value of Gate 2's honest failure**: Zero refits or tolerance widening were performed; measured acceptance near the `block_size=8` ceiling (`7.53` vs frozen `5.44`) proved `evaluate_hypotheses` honestly surfaces `all_falsified=True` instead of fabricating a survivor when every prior misses reality.
+  2. **Draft-model VRAM delta**: Measured idle VRAM delta `dflash - ar` is `~2,140 MiB` vs the frozen weight-only lower bound `753.71 MiB` (`+1,385 MiB` from draft KV ring and CUDA workspace), and the background Windows WDDM counter poller wrote no CSV for this run.
+  3. **`study_digest` wall-clock determinism**: `build_research_report` currently hashes `cost_accounting` (including `eval_wall_s`), causing `study_digest` to vary across reruns; because `v03b_multi_opt_frozen.json` locks `infrarig/analysis/research.py`'s SHA-256, excluding wall-clock timing from `study_digest` is tracked as a clean follow-up for `v0.4`.

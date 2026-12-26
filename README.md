@@ -120,6 +120,9 @@ python -m infrarig examples/moe_ep.json `
   --export-mermaid "$env:TEMP\moe.mmd" `
   --export-svg "$env:TEMP\moe.svg" `
   --collapse dispatch --collapse combine
+
+# 结构差异体检、跨模型迁移审计与研究审阅报告导出
+python -m infrarig.research --help
 ```
 
 <a id="layers"></a>
@@ -172,6 +175,8 @@ tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
 
 | 示例工作区 | 演示场景 | 运行命令 |
 |---|---|---|
+| [llm_migration_study_v03b.py](examples/llm_migration_study_v03b.py) | 跨模型迁移预估（显存裕度跃迁、四级算子标定覆盖、负迁移风险与最小微基准补测计划） | `python -m examples.llm_migration_study_v03b` |
+| [multi_opt_comparison_v03b.py](examples/multi_opt_comparison_v03b.py) | 多结构优化方案对比（结构 Diff 体检、竞争假设区分探针规划、多指标权衡与审阅报告导出） | `python -m examples.multi_opt_comparison_v03b` |
 | [constrained_dse_v03a.py](examples/constrained_dse_v03a.py) | 二维约束设计空间探索（粗筛剪枝、Pareto 前沿、Minimax-Regret 短名单、1D 反转扫描、瓶颈转移与 SVG 导出） | `python -m examples.constrained_dse_v03a` |
 | [colocation_and_cluster_v05.py](examples/colocation_and_cluster_v05.py) | 非线性混部争用、`qos_controller@1` 闭环压制、`fault_profile@1` 故障注入与 `hier_collective@1` 分层集合通信 | `python -m examples.colocation_and_cluster_v05` |
 | [hybrid_moe_serving.py](examples/hybrid_moe_serving.py) | 混合 GDN+GQA+MoE 跨 GPU/NPU/TPU 算子归因、图捕获与投机解码对比 | `python -m examples.hybrid_moe_serving` |
@@ -196,6 +201,7 @@ tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
 | [工作区指南](docs/zh/WORKSPACE.md) | 职责边界、`@subsystem` 封装、混合粒度、开/闭环流量配置与导出命令行手册 |
 | [模型库规范](docs/zh/MODEL_LIBRARY.md) | 7 层标准组件、领域端口契约、算子参数语义与局部细化不变量 |
 | [约束设计空间探索指南](docs/zh/ARCHITECTURE_V03A.md) | `Workspace` / `Model` 原生约束搜索、Pareto 前沿、Minimax-Regret 短名单与反转边界扫描 |
+| [建模迁移与研究审阅指南](docs/zh/ARCHITECTURE_V03B.md) | Schema v1 结构化模型 Diff、跨模型迁移与负迁移审计、区分探针规划及多方案决策报告 CLI |
 | [项目原理](docs/zh/INFERENCE_SIMULATION_PRINCIPLES.md) | 通用推理仿真理论框架、决策损失、置信边界与跨架构迁移方法 |
 
 ### 参与开发与研究文档
@@ -203,7 +209,7 @@ tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
 面向内核维护者、贡献者与研究协作者的底层契约、路线规划及实证报告：
 
 - **开发与协作**：[工程组织](docs/zh/DEVELOPMENT.md) · [贡献指南](docs/zh/CONTRIBUTING.md) · [行为准则](docs/zh/CODE_OF_CONDUCT.md) · [路线图](docs/zh/ROADMAP.md)
-- **底层语义与研究实证**：[内核语义契约](docs/zh/ARCHITECTURE_V01.md) · [解析性能契约](docs/zh/ARCHITECTURE_V02A.md#reference) · [模型充分性与盲测研究](docs/research/zh/SUFFICIENCY.md) · [外部仿真器源码调研](docs/research/zh/SIMULATOR_SURVEY.md)
+- **底层语义与研究实证**：[内核语义契约](docs/zh/ARCHITECTURE_V01.md) · [解析性能契约](docs/zh/ARCHITECTURE_V02A.md#reference) · [模型充分性与验证研究](docs/research/zh/SUFFICIENCY.md) · [外部仿真器源码调研](docs/research/zh/SIMULATOR_SURVEY.md)
 
 ## 🧪 运行测试
 
