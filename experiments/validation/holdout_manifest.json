@@ -320,6 +320,27 @@
       "evidence_mode": "source Model A baseline + static Model B GGUF header metadata + static mmq.cu dispatch only; native v0.3B audit_model_migration + run_uncertainty_sensitivity + plan_discriminating_probes + run_research_study (SimPy 6/6); zero Model B loads or timings before freeze commit 0dd5ac6",
       "status": "revealed_4of4_exit_gates_passed (see experiments/qwen/V03B_MIGRATION_RESULTS.md; frozen sha256=d23b30b6b7ce963d70ed0c0c84c2a90e09f8db92575731d5509fb7425547450b; 8/8 VRAM feasibility & 1.47% feasible VRAM MAPE; no-prior envelope covers probe 2/2 & held-out 6/6 makespan + 6/6 TPOT, all_falsified=False; K=2 makespan regret 0.263%, TPOT regret 0.000%, makespan pairwise 8/8=100%; post-1-probe makespan MAPE 4.61% & TPOT MAPE 3.47%, 0/99 cache leaks, max rel MAD 1.242%)",
       "claim": "same-engine cross-architecture and cross-quantization LLM A -> LLM B migration pre-assessment, no-prior uncertainty sensitivity, and 1-probe calibration on RTX 5090 D"
+    },
+    {
+      "id": "v04-strata-migration",
+      "kind": "cross_engine_offload_migration_and_blind_agent",
+      "identity": {
+        "source_engine_model": "WSL2 SGLang Qwen4-35B-A3B-NVFP4 (pure GPU)",
+        "target_engine_model": "Windows Strata build 2064d007 Nemotron-3.5-Super-120B-A12B-NVFP4 (66.70 GiB GGUF, CPU/GPU hybrid LRU expert cache on RTX 5090 D)",
+        "variants": [
+          "st_s256_c1024_nospec",
+          "st_s64_c1024_nospec",
+          "st_s128_c1024_nospec",
+          "st_s176_c1024_nospec",
+          "st_s176_c256_nospec",
+          "st_s176_c2048_nospec",
+          "st_s160_c1024_spec3"
+        ],
+        "workload": "unseen 2048-token natural prose (--ctx 2048 --gen 64 --temp 0 --max-context 4096 --prefetch 1; Stage A overflow + 2 probe reps, Stage B 2 counterbalanced blocks x 6 feasible configs = 12 runs)"
+      },
+      "evidence_mode": "static Nemotron GGUF header metadata + static nemo_model.cpp slot semantics only; both formal v0.4 reference and isolated Blind External Agent (docs+source only) frozen at commit d05e19f before any Strata GPU execution",
+      "status": "revealed_1of4_gates_pass_host_pinning_cliff_discovered (see experiments/strata/V04_STRATA_MIGRATION_RESULTS.md; frozen sha256=20020db9413306d748e6466229f6356e44168af88505c7310ae37c28aa9d28c3; Gate 1 PASS: 7/7 VRAM feasibility & 3.89% Ref / 3.68% Blind Agent feasible VRAM MAPE; both hit #1 total_ms st_s176_c2048_nospec with 0.000% regret, Blind Agent 9/13=69.23% pairwise [9/9 excl. c256], both predicted --spec 3 hit crash 84.9%->60.7%; Gates 2-4 honest FAIL due to unmodeled 64 GiB Host-RAM unpinned mmap ~1.3 GB/s cliff and c256 2.07x decode speedup; max rel MAD 2.389%, SimPy 4/4 passed)",
+      "claim": "cross-engine pure-GPU to CPU/GPU hybrid MoE migration plus external Coding Agent self-onboarding audit on RTX 5090 D"
     }
   ],
   "allowed_inputs": [

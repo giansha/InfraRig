@@ -1,0 +1,44 @@
+{
+  "st_s128_c1024_nospec": {
+    "note": "Observed peak VRAM during Strata bench run",
+    "overflow_or_failed": false,
+    "variant_id": "st_s128_c1024_nospec",
+    "vram_peak_mib": 23570
+  },
+  "st_s160_c1024_spec3": {
+    "note": "Observed peak VRAM during Strata bench run",
+    "overflow_or_failed": false,
+    "variant_id": "st_s160_c1024_spec3",
+    "vram_peak_mib": 29440
+  },
+  "st_s176_c1024_nospec": {
+    "note": "Observed peak VRAM during Strata bench run",
+    "overflow_or_failed": false,
+    "variant_id": "st_s176_c1024_nospec",
+    "vram_peak_mib": 29330
+  },
+  "st_s176_c2048_nospec": {
+    "note": "Observed peak VRAM during Strata bench run",
+    "overflow_or_failed": false,
+    "variant_id": "st_s176_c2048_nospec",
+    "vram_peak_mib": 29642
+  },
+  "st_s176_c256_nospec": {
+    "note": "Observed peak VRAM during Strata bench run",
+    "overflow_or_failed": false,
+    "variant_id": "st_s176_c256_nospec",
+    "vram_peak_mib": 29098
+  },
+  "st_s256_c1024_nospec": {
+    "note": "WDDM spillover pegged at 32,170 MiB (> 30,991 MiB usable) and timed out at 127s",
+    "overflow_or_failed": true,
+    "variant_id": "st_s256_c1024_nospec",
+    "vram_peak_mib": 32170
+  },
+  "st_s64_c1024_nospec": {
+    "note": "Observed peak VRAM during Strata bench run",
+    "overflow_or_failed": false,
+    "variant_id": "st_s64_c1024_nospec",
+    "vram_peak_mib": 15890
+  }
+}
