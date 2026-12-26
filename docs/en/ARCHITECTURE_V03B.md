@@ -201,6 +201,18 @@ L1 exports:
 - `extract_metrics(artifacts, params, scenario) -> tuple[dict[str, int | float | Fraction], dict[str, Any]]` matches `v0.3A` (`run_workspace_dse`) verbatim, passing `params = {"variant_id": variant.variant_id, **variant.params}` and preserving exact rational comparisons into Layer 1.
 - Deduplicates replays by `model.sha256`, supports `v0.2B` `replay_fn`, computes `model_diff` vs `baseline_id`, delegates Pareto/shortlist/bottleneck-shifts to `dse`, auto-derives $R_{\text{span}}$ across surviving hypotheses' `predicted_decision` variants when `decision_regret_span is None`, forwards `acknowledged_risks` to `review_checklist`, and runs optional `SimPyScheduler` parity checks.
 
+### 4.4 High-Level Orchestrator Return-Schema Reference
+
+External Coding Agents and scripts commonly mix the three high-level orchestrators; their top-level return keys are summarized side by side:
+
+| Entry Point | Primary Use Case | Key Return Fields | Gotchas |
+|---|---|---|---|
+| `run_workspace_dse()` (`infrarig.library.dse`) | Parameterized single-topology grid / LHS sweep | `evaluations` (per-`scenario_id` evaluation dict), `pareto_by_scenario`, `shortlist`, `bottleneck_shifts`, `cost_accounting` | Best for scalar sweeps over one topology; `shortlist` follows `select_shortlist()` |
+| `run_research_study()` (`infrarig.library.research`) | Heterogeneous multi-topology comparison + Diff + VoI probes + review report | `schema`, `study_digest`, `pareto_by_scenario` (partitioned `front`/`epsilon_band`/`dominated`/`unresolved`/`infeasible` records per scenario), `shortlist`, `model_diffs`, `probe_plan`, `review_checklist`, `simpy_parity` | No top-level `evaluations` key; read per-variant records from `pareto_by_scenario[sid]` buckets |
+| `run_uncertainty_sensitivity()` (`infrarig.library.research`) | No-prior full physical-domain uncertainty sensitivity sweep | `sensitivity_report` (`variant_envelopes[vid]["objectives"][obj]`, `dse_summary`, `factor_sweeps`, `regime_hypotheses`), `study_report`, `scenarios`, `scenario_meta`, `study_digest` | When calling Layer 1 `summarize_uncertainty_sensitivity(records_by_scenario, scenario_meta, objectives)` directly, `scenario_meta` **must be a dict keyed by `scenario_id`** (as returned by `build_no_prior_scenarios()`), never a `list` |
+
+> **Host-RAM pinning audit note**: `ModelProfile` and `estimate_memory_budget()` accept optional `usable_capacity_bytes` (exact usable VRAM override without `bps` truncation) plus `host_memory_bytes`, `host_pin_fraction_bps`, and `offload_weight_bytes`; when offloaded weights exceed the page-locked host arena, `audit_model_migration()` emits high-severity `host_pin_overflow:target` advising an unpinned/mmap H2D sensitivity lower bound (`~1 GB/s`).
+
 ---
 
 ## 5. Machine-Readable CLI (`python -m infrarig.research`)

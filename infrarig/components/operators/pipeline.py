@@ -41,6 +41,37 @@ def _make_batch_barrier(ctx: Binding, *, emit_port: str, done_receipt: bool):
     return react
 
 
+def batch_fork(ctx: Binding):
+    """Deterministic zero-time fan-out splitter duplicating one ``batch@1`` to parallel branches.
+
+    Mathematical Model:
+        Forwards every incoming ``batch@1`` message on port ``work`` to all connected downstream
+        peers on fan-out port ``next`` in ``0 ns`` simulated time without mutating payload fields.
+        Pairs cleanly with ``batch_join@1(branches=B)`` to express intra-step parallel overlap
+        (e.g., overlapping H2D expert weight transfers with device compute streams).
+
+    Reference(s):
+        Fork-Join DAG combinator pattern in discrete-event dataflow simulation (DEVS / InfraRig).
+
+    Applicability:
+        Splitting a ``batch@1`` pipeline into parallel operator or transfer legs before joining
+        via ``batch_join@1`` or ``step_finish@1``.
+
+    Simplifications & Omissions:
+        Zero event-record or multi-stream fork latency (add explicit host/stream sync delays
+        downstream if launch skew is material).
+    """
+    if ctx.params:
+        raise ValueError("batch_fork@1 takes no parameters")
+
+    def react(state, event, view):
+        if not isinstance(event, Message) or event.port != "work":
+            raise RuntimeError(f"unexpected batch_fork event {event!r}")
+        return state, (Emit("next", event.payload),)
+
+    return react
+
+
 def batch_join(ctx: Binding):
     """Deterministic zero-time synchronization barrier across parallel ``batch@1`` branches.
 

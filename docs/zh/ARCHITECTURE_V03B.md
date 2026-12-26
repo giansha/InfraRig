@@ -301,6 +301,18 @@ def run_research_study(
 5. **复用 `v0.3A` 决策内核与 VoI 自动衔接**：构造 `EvaluationRecord` 交由 `pareto_frontier`、`select_shortlist` 与 `detect_bottleneck_shifts` 计算多指标权衡、一致排除、Minimax-Regret 短名单与相对基线的瓶颈转移。当调用 `plan_discriminating_probes` 且 `decision_regret_span is None` 时，若存活假设的 `predicted_decision` 指向本研究内 $\ge 2$ 个已评估变体，则自动计算它们在跨情景主目标上的最大成对相对遗憾作为 $R_{\text{span}}$（遇到不可行决策时截断为 `1.0`；否则回退到有限的 `shortlist["worst_case_regret"]` 或 `0.0`）。
 6. **双后端一致性抽检**：`verify_simpy_sample > 0` 时对基线与短名单模型执行 `SimPyScheduler` 逐项比对（未安装 SimPy 时标为 `"skipped_missing_simpy"`）。
 
+### 4.4 编排入口返回 Schema 速查（避免混淆字段）
+
+外部 Coding Agent 与脚本最常同时调用三套高层编排入口，其顶层返回字段分工如下：
+
+| 入口函数 | 典型用途 | 关键返回字段 | 注意事项 |
+|---|---|---|---|
+| `run_workspace_dse()`（`infrarig.library.dse`） | 同拓扑参数网格 / LHS 探索 | `evaluations`（按 `scenario_id` 的评估记录字典）、`pareto_by_scenario`、`shortlist`、`bottleneck_shifts`、`cost_accounting` | 适合标量参数化单拓扑扫描；`shortlist` 字段结构与 `select_shortlist()` 相同 |
+| `run_research_study()`（`infrarig.library.research`） | 异构多拓扑方案对比 + Diff + VoI 探针 + 审阅报告 | `schema`、`study_digest`、`pareto_by_scenario`（含各情景 `front`/`epsilon_band`/`dominated`/`unresolved`/`infeasible` 完整记录）、`shortlist`、`model_diffs`、`probe_plan`、`review_checklist`、`simpy_parity` | 无顶层 `evaluations` 键，单方案明细从 `pareto_by_scenario[sid]` 分类列表中读取 |
+| `run_uncertainty_sensitivity()`（`infrarig.library.research`） | 无先验全物理域不确定性敏感性扫描 | `sensitivity_report`（含 `variant_envelopes[vid]["objectives"][obj]`、`dse_summary`、`factor_sweeps`、`regime_hypotheses`）、`study_report`、`scenarios`、`scenario_meta`、`study_digest` | 若直接调用层 1 `summarize_uncertainty_sensitivity(records_by_scenario, scenario_meta, objectives)`，`scenario_meta` **必须是按 `scenario_id` 索引的字典**（格式同 `build_no_prior_scenarios()` 第二个返回值），而非列表 |
+
+> **Host-RAM 锁页审计补充**：`ModelProfile` 与 `estimate_memory_budget()` 支持可选 `usable_capacity_bytes`（精确覆盖可用显存字节，避免 `bps` 截断）以及 `host_memory_bytes`、`host_pin_fraction_bps`、`offload_weight_bytes`；当卸载权重超出可锁页 Host RAM 时，`audit_model_migration()` 自动发出高危风险 `host_pin_overflow:target`，提醒外部 Agent 将 H2D 带宽敏感性下界扩展至非锁页/mmap 量级（如 `~1 GB/s`）。
+
 ---
 
 ## 5. 机器可读 CLI（`python -m infrarig.research`）

@@ -524,10 +524,14 @@ class ModelProfile:
     graph_and_runtime_bytes: int = 0
     activation_scratch_bytes: int = 0
     usable_memory_fraction_bps: int = 10_000
+    usable_capacity_bytes: int | None = None
     high_watermark_bps: int = 9_500
     routing_skew_bps: int = 0
     attn_tile_union_factor: int | str | Fraction = 1
     draft_memory: DraftMemorySpec | None = None
+    host_memory_bytes: int | None = None
+    host_pin_fraction_bps: int = 10_000
+    offload_weight_bytes: int = 0
 
     def __post_init__(self) -> None:
         _validate_nonempty_str(self.name, "ModelProfile.name")
@@ -693,8 +697,12 @@ def _profile_memory_budget(profile: ModelProfile, layer_params: Mapping[str, Any
         graph_and_runtime_bytes=profile.graph_and_runtime_bytes,
         activation_scratch_bytes=profile.activation_scratch_bytes,
         usable_memory_fraction_bps=profile.usable_memory_fraction_bps,
+        usable_capacity_bytes=profile.usable_capacity_bytes,
         high_watermark_bps=profile.high_watermark_bps,
         draft_memory=profile.draft_memory,
+        host_memory_bytes=profile.host_memory_bytes,
+        host_pin_fraction_bps=profile.host_pin_fraction_bps,
+        offload_weight_bytes=profile.offload_weight_bytes,
     )
 
 
@@ -727,8 +735,8 @@ def audit_model_migration(
         3. Deterministic negative-transfer risk register with unique ``risk_id`` keys
            (``quant_changed:<role>``, ``unseen_family:<role>``,
            ``memory_overflow:target``, ``memory_high_watermark:target``,
-           ``device_or_parallel_changed``, ``faster_than_roofline:<role>``,
-           ``out_of_envelope:<role>``).
+           ``host_pin_overflow:target``, ``device_or_parallel_changed``,
+           ``faster_than_roofline:<role>``, ``out_of_envelope:<role>``).
         4. Prioritized missing-operator microbench plan built via ``build_bench_plan()``
            and ranked by descending ``max_roofline_share`` using
            ``_single_layer_roofline_ns() * layers``. Roles with
@@ -1123,6 +1131,27 @@ def audit_model_migration(
                 "regime_transition": memory_comparison["regime_transition"],
                 "headroom_bytes": tgt_budget.headroom_bytes,
                 "utilization_bps": tgt_budget.utilization_bps,
+            },
+        )
+
+    if tgt_budget.host_pin_exceeds:
+        _add_risk(
+            "host_pin_overflow:target",
+            "host_pin_overflow",
+            "high",
+            (
+                f"Target '{target.name}' offloaded weights ({tgt_budget.offload_weight_bytes} B) "
+                f"exceed page-locked host RAM budget ({tgt_budget.usable_host_pin_bytes} B) by "
+                f"{tgt_budget.host_pin_overflow_bytes} B; pinned PCIe H2D priors are invalidated "
+                f"under unpinned/mmap staging fallback — extend H2D bandwidth sensitivity lower "
+                f"bound down to ~1 GB/s."
+            ),
+            details={
+                "host_memory_bytes": tgt_budget.host_memory_bytes,
+                "usable_host_pin_bytes": tgt_budget.usable_host_pin_bytes,
+                "offload_weight_bytes": tgt_budget.offload_weight_bytes,
+                "host_pin_overflow_bytes": tgt_budget.host_pin_overflow_bytes,
+                "recommended_h2d_floor_gbps": 1.0,
             },
         )
 

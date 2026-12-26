@@ -397,6 +397,18 @@ def cached_serving_batcher(ctx: Binding):
     return _build_batcher(ctx, emit_completed=True, use_cache=True, use_draft=False)
 
 
+def spec_batcher(ctx: Binding):
+    """Two-stage speculative serving batcher without prefix-cache wiring.
+
+    Mathematical Model:
+        Configured ``_build_batcher(ctx, emit_completed=True, use_cache=False, use_draft=True)``;
+        orchestrates explicit ``draft_dispatch`` / ``draft_done`` passes before target verification
+        on ``dispatch`` / ``step_done`` without requiring ``cache_req`` / ``cache_res`` links.
+        See ``_build_batcher()`` for full scheduling, KV paging, and speculative acceptance models.
+    """
+    return _build_batcher(ctx, emit_completed=True, use_cache=False, use_draft=True)
+
+
 def spec_serving_batcher(ctx: Binding):
     """Two-stage speculative cached batcher orchestrating explicit ``draft_dispatch`` before verify.
 

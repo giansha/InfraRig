@@ -131,6 +131,9 @@ class ModelArch:
     top_k: int = 0
     moe_intermediate_size: int = 0
     shared_intermediate_size: int = 0
+    moe_layers: int | None = None
+    dense_ffn_layers: int | None = None
+    moe_latent_size: int = 0
     mlp_matrices: int = 3
     attn_q_gate: bool = False
     attn_kv_budget: int = 0
@@ -140,20 +143,46 @@ class ModelArch:
     indexer_compress_ratio: int = 1
 
     def __post_init__(self):
+        decoupled = self.moe_layers is not None or self.dense_ffn_layers is not None
         full = (
             self.num_layers - self.linear_attn_layers
             if self.full_attn_layers is None
             else self.full_attn_layers
         )
+        eff_moe = (
+            (self.num_layers if self.num_experts > 0 else 0)
+            if self.moe_layers is None
+            else self.moe_layers
+        )
+        eff_dense = (
+            (0 if self.num_experts > 0 else self.num_layers)
+            if self.dense_ffn_layers is None
+            else self.dense_ffn_layers
+        )
         object.__setattr__(self, "full_attn_layers", full)
+        object.__setattr__(self, "moe_layers", eff_moe)
+        object.__setattr__(self, "dense_ffn_layers", eff_dense)
         if self.hidden_size < 1 or self.num_layers < 1:
             raise ValueError("hidden_size and num_layers must be >= 1")
-        if (
-            full < 0
-            or self.linear_attn_layers < 0
-            or full + self.linear_attn_layers != self.num_layers
-        ):
-            raise ValueError("full_attn_layers + linear_attn_layers must equal num_layers")
+        if full < 0 or self.linear_attn_layers < 0:
+            raise ValueError("full_attn_layers and linear_attn_layers must be >= 0")
+        if eff_moe < 0 or eff_dense < 0:
+            raise ValueError("moe_layers and dense_ffn_layers must be >= 0")
+        if self.moe_latent_size < 0:
+            raise ValueError("moe_latent_size must be >= 0")
+        if eff_moe + eff_dense > self.num_layers:
+            raise ValueError("moe_layers + dense_ffn_layers must be <= num_layers")
+        if not decoupled:
+            if full + self.linear_attn_layers != self.num_layers:
+                raise ValueError("full_attn_layers + linear_attn_layers must equal num_layers")
+        else:
+            if full + self.linear_attn_layers > self.num_layers:
+                raise ValueError("full_attn_layers + linear_attn_layers must be <= num_layers")
+            if full + self.linear_attn_layers + eff_moe + eff_dense < self.num_layers:
+                raise ValueError(
+                    "full_attn_layers + linear_attn_layers + moe_layers + dense_ffn_layers "
+                    "must be >= num_layers"
+                )
         if full > 0 and (self.num_q_heads < 1 or self.num_kv_heads < 1 or self.head_dim < 1):
             raise ValueError("full attention layers require positive head counts and head_dim")
         if self.linear_attn_layers > 0 and (
@@ -163,11 +192,19 @@ class ModelArch:
             or self.linear_value_head_dim < 1
         ):
             raise ValueError("linear attention layers require positive linear head geometry")
-        if self.num_experts > 0 and (self.top_k < 1 or self.top_k > self.num_experts):
-            raise ValueError("MoE models require 1 <= top_k <= num_experts")
-        if self.num_experts > 0 and self.moe_intermediate_size < 1:
-            raise ValueError("MoE models require positive moe_intermediate_size")
-        if self.num_experts == 0 and self.intermediate_size < 1:
+        if eff_moe > 0:
+            if self.num_experts < 1 or self.top_k < 1 or self.top_k > self.num_experts:
+                raise ValueError("moe_layers > 0 requires num_experts >= 1 and 1 <= top_k <= num_experts")
+            if self.moe_intermediate_size < 1:
+                raise ValueError("MoE models require positive moe_intermediate_size")
+        elif self.num_experts > 0 and not decoupled:
+            if self.top_k < 1 or self.top_k > self.num_experts:
+                raise ValueError("MoE models require 1 <= top_k <= num_experts")
+            if self.moe_intermediate_size < 1:
+                raise ValueError("MoE models require positive moe_intermediate_size")
+        if self.moe_latent_size > 0 and eff_moe == 0:
+            raise ValueError("moe_latent_size > 0 requires moe_layers > 0")
+        if eff_dense > 0 and self.intermediate_size < 1:
             raise ValueError("dense models require positive intermediate_size")
         if self.attn_kv_budget < 0 or self.indexer_compress_ratio < 1:
             raise ValueError("attn_kv_budget must be >= 0 and indexer_compress_ratio must be >= 1")
@@ -185,18 +222,6 @@ class ModelArch:
         head_dim = int(cfg.get("head_dim", hidden // num_q))
         vocab_size = int(cfg.get("vocab_size", 151_936))
 
-        layer_types = cfg.get("layer_types")
-        if isinstance(layer_types, list) and len(layer_types) == num_layers:
-            full_layers = sum(1 for t in layer_types if "full" in str(t))
-            linear_layers = num_layers - full_layers
-        elif cfg.get("full_attention_interval"):
-            interval = int(cfg["full_attention_interval"])
-            full_layers = num_layers // interval
-            linear_layers = num_layers - full_layers
-        else:
-            full_layers = num_layers
-            linear_layers = 0
-
         num_experts = int(
             cfg.get("num_experts")
             or cfg.get("num_local_experts")
@@ -208,6 +233,33 @@ class ModelArch:
         shared_inter = int(cfg.get("shared_expert_intermediate_size") or 0)
         if shared_inter == 0 and cfg.get("n_shared_experts"):
             shared_inter = int(cfg["n_shared_experts"]) * moe_inter
+        moe_latent = int(cfg.get("moe_latent_size") or 0)
+
+        moe_layers: int | None = None
+        dense_ffn_layers: int | None = None
+        hybrid_pattern = cfg.get("hybrid_override_pattern")
+        layer_types = cfg.get("layer_types")
+        if isinstance(hybrid_pattern, str) and len(hybrid_pattern) == num_layers:
+            full_layers = hybrid_pattern.count("*")
+            linear_layers = hybrid_pattern.count("M")
+            moe_layers = hybrid_pattern.count("E")
+            dense_ffn_layers = hybrid_pattern.count("-")
+        elif isinstance(layer_types, list) and len(layer_types) == num_layers:
+            full_layers = sum(1 for t in layer_types if "full" in str(t))
+            linear_layers = num_layers - full_layers
+        elif cfg.get("full_attention_interval"):
+            interval = int(cfg["full_attention_interval"])
+            full_layers = num_layers // interval
+            linear_layers = num_layers - full_layers
+        else:
+            full_layers = num_layers
+            linear_layers = 0
+
+        if moe_layers is None and dense_ffn_layers is None and num_experts > 0:
+            first_k_dense = int(cfg.get("first_k_dense_replace") or 0)
+            if first_k_dense > 0:
+                dense_ffn_layers = first_k_dense
+                moe_layers = num_layers - first_k_dense
 
         gate_type = cfg.get("output_gate_type")
         has_q_gate = bool(cfg.get("attn_output_gate", False)) or (
@@ -243,6 +295,9 @@ class ModelArch:
             top_k=top_k,
             moe_intermediate_size=moe_inter if num_experts else 0,
             shared_intermediate_size=shared_inter,
+            moe_layers=moe_layers,
+            dense_ffn_layers=dense_ffn_layers,
+            moe_latent_size=moe_latent,
             attn_q_gate=has_q_gate,
             attn_kv_budget=kv_budget,
             indexer_num_heads=idx_q,
@@ -288,10 +343,16 @@ def derive_operator_specs(
         - ``linear_proj`` (``gemm``, when ``linear_attn_layers > 0``): approximates Q/K/V/Z/G/Beta/O
           linear projection width as ``2 * H_k_local * d_k + 3 * H_v_local * d_v``, ``matrices = 1``.
         - ``linear_attn``: O(1) recurrent state operator using ``quant.recurrent_state.bits``.
-        - ``moe_ffn`` (``grouped_moe``, when ``num_experts > 0``): ``num_experts // ep`` local
-          experts, ``local_top_k = min(top_k, local_experts)``, ``moe_inter // tp``; automatically
-          splits ``shared_ffn`` (``gemm``) when ``shared_expert`` quantization/compute_key differs
-          from ``moe_ffn``. Else ``dense_ffn`` (``gemm``) with ``intermediate_size // tp``.
+        - ``moe_ffn`` (``grouped_moe``, when ``moe_layers > 0``): ``num_experts // ep`` local
+          experts, ``local_top_k = min(top_k, local_experts)``, ``moe_inter // tp``, operating on
+          width ``moe_latent_size`` (if ``> 0``) else ``H``; automatically emits
+          ``moe_latent_proj`` (``gemm``, ``H -> 2 * moe_latent_size // tp``) when
+          ``moe_latent_size > 0`` and splits ``shared_ffn`` (``gemm`` at full width ``H``) when
+          ``moe_latent_size > 0`` or ``shared_expert`` quantization/compute_key differs from
+          ``moe_ffn``.
+        - ``dense_ffn`` (``gemm``, when ``dense_ffn_layers > 0``): ``intermediate_size // tp``
+          over ``dense_ffn_layers`` (supports mixed dense + MoE architectures such as
+          ``first_k_dense_replace`` as well as interleaved hybrid layer patterns).
         - ``elementwise``: ``bytes_per_token = max(1, ceil(10 * H * b_a / 8))`` B/token/layer
           covering ~2x RMSNorm, RoPE, residual add, and activation epilogues.
         - ``lm_head`` (``gemm``, ``layers=1``, ``token_mode='active_seqs'``): projects ``H -> vocab // tp``.
@@ -475,7 +536,10 @@ def derive_operator_specs(
             device.compute_unit_name("linear_attn"),
         )
 
-    if arch.num_experts > 0:
+    moe_layers = arch.moe_layers or 0
+    dense_ffn_layers = arch.dense_ffn_layers or 0
+
+    if moe_layers > 0:
         local_experts = _shard(arch.num_experts, ep, "num_experts")
         moe_inter_local = _shard(arch.moe_intermediate_size, tp, "moe_intermediate_size")
         shared_local = (
@@ -491,16 +555,19 @@ def derive_operator_specs(
         sh_w = quant.weight_for("shared_expert")
         sh_a = quant.activation_for("shared_expert")
         sh_key = quant.compute_key_for("shared_expert")
-        split_shared = shared_local > 0 and (sh_w, sh_a, sh_key) != (moe_w, moe_a, moe_key)
+        expert_h = arch.moe_latent_size if arch.moe_latent_size > 0 else h
+        split_shared = shared_local > 0 and (
+            arch.moe_latent_size > 0 or (sh_w, sh_a, sh_key) != (moe_w, moe_a, moe_key)
+        )
 
         moe_params = dict(
-            hidden_size=h,
+            hidden_size=expert_h,
             moe_intermediate_size=moe_inter_local,
             num_experts=local_experts,
             top_k=local_top_k,
             shared_intermediate_size=0 if split_shared else shared_local,
             matrices_per_expert=arch.mlp_matrices,
-            layers=arch.num_layers,
+            layers=moe_layers,
             weight_bits=moe_w.bits,
             act_bits=moe_a.bits,
             routing_skew_bps=routing_skew_bps,
@@ -518,11 +585,38 @@ def derive_operator_specs(
             device.compute_unit_name("moe"),
         )
 
+        if arch.moe_latent_size > 0:
+            lp_w = quant.weight_for("moe_latent_proj")
+            lp_a = quant.activation_for("moe_latent_proj")
+            lp_key = quant.compute_key_for("moe_latent_proj")
+            latent_out = _shard(2 * arch.moe_latent_size, tp, "moe_latent_size", allow_replicate=True)
+            lat_params = dict(
+                in_features=h,
+                out_features=latent_out,
+                layers=moe_layers,
+                matrices=1,
+                weight_bits=lp_w.bits,
+                act_bits=lp_a.bits,
+                precision_mult=device.precision_mult(lp_key, op_kind="matmul"),
+                mfu_bps=efficiency.gemm_mfu_bps,
+                mbu_bps=efficiency.gemm_mbu_bps,
+                token_mode="all",
+                stage="moe_latent_proj",
+            )
+            specs["moe_latent_proj"] = (
+                "gemm",
+                lat_params,
+                operator_signature_from_params(
+                    "gemm", lat_params, compute_keys={"compute_key": lp_key}
+                ),
+                device.compute_unit_name("matmul"),
+            )
+
         if split_shared:
             sh_params = dict(
                 in_features=h,
                 out_features=shared_local,
-                layers=arch.num_layers,
+                layers=moe_layers,
                 matrices=arch.mlp_matrices,
                 weight_bits=sh_w.bits,
                 act_bits=sh_a.bits,
@@ -540,7 +634,8 @@ def derive_operator_specs(
                 ),
                 device.compute_unit_name("matmul"),
             )
-    else:
+
+    if dense_ffn_layers > 0:
         inter_local = _shard(arch.intermediate_size, tp, "intermediate_size")
         ffn_w = quant.weight_for("dense_ffn")
         ffn_a = quant.activation_for("dense_ffn")
@@ -548,7 +643,7 @@ def derive_operator_specs(
         ffn_params = dict(
             in_features=h,
             out_features=inter_local,
-            layers=arch.num_layers,
+            layers=dense_ffn_layers,
             matrices=arch.mlp_matrices,
             weight_bits=ffn_w.bits,
             act_bits=ffn_a.bits,
@@ -764,7 +859,10 @@ def derive_layer_params(
             * quant.recurrent_state.bytes_per_element
         )
 
-    if arch.num_experts > 0:
+    moe_layers = arch.moe_layers or 0
+    dense_ffn_layers = arch.dense_ffn_layers or 0
+
+    if moe_layers > 0:
         local_experts = _shard(arch.num_experts, ep, "num_experts")
         moe_inter_local = _shard(arch.moe_intermediate_size, tp, "moe_intermediate_size")
         shared_local = (
@@ -775,21 +873,33 @@ def derive_layer_params(
         local_top_k = min(arch.top_k, local_experts)
         moe_w = quant.weight_for("moe_ffn")
         sh_w = quant.weight_for("shared_expert")
-        moe_scale = arch.num_layers * arch.mlp_matrices * h
+        expert_h = arch.moe_latent_size if arch.moe_latent_size > 0 else h
+        moe_scale = moe_layers * arch.mlp_matrices * expert_h
+        shared_scale = moe_layers * arch.mlp_matrices * h
         total_weight_bytes += moe_scale * local_experts * moe_inter_local * moe_w.bytes_per_element
         active_weight_t1 += moe_scale * local_top_k * moe_inter_local * moe_w.bytes_per_element
+        if "moe_latent_proj" in out:
+            lat_w = quant.weight_for("moe_latent_proj")
+            lat_bytes = (
+                moe_layers * h * out["moe_latent_proj"]["out_features"] * lat_w.bytes_per_element
+            )
+            total_weight_bytes += lat_bytes
+            active_weight_t1 += lat_bytes
         if "shared_ffn" in out:
-            sh_bytes = moe_scale * shared_local * sh_w.bytes_per_element
+            sh_bytes = shared_scale * shared_local * sh_w.bytes_per_element
             total_weight_bytes += sh_bytes
             active_weight_t1 += sh_bytes
         elif shared_local > 0:
-            sh_bytes = moe_scale * shared_local * moe_w.bytes_per_element
+            sh_bytes = shared_scale * shared_local * moe_w.bytes_per_element
             total_weight_bytes += sh_bytes
             active_weight_t1 += sh_bytes
-    else:
+
+    if dense_ffn_layers > 0:
         inter_local = _shard(arch.intermediate_size, tp, "intermediate_size")
         ffn_w = quant.weight_for("dense_ffn")
-        dense_w = arch.num_layers * arch.mlp_matrices * h * inter_local * ffn_w.bytes_per_element
+        dense_w = (
+            dense_ffn_layers * arch.mlp_matrices * h * inter_local * ffn_w.bytes_per_element
+        )
         total_weight_bytes += dense_w
         active_weight_t1 += dense_w
 
@@ -1004,17 +1114,29 @@ class MemoryBudget:
                 + draft_memory_bytes
             )
 
-        Against usable device memory ``C_usable = floor(C_device * usable_memory_fraction_bps / 10_000)``
-        (when ``device.memory_capacity_bytes()`` is provided):
+        Against usable device memory:
+            C_usable = usable_capacity_bytes                                  if provided
+                     = floor(C_device * usable_memory_fraction_bps / 10_000)  else (if C_device given)
 
             headroom_bytes   = C_usable - total_required_bytes   (negative on overcommit)
             overflow_bytes   = max(0, total_required_bytes - C_usable)
             utilization_bps  = round(10_000 * total_required_bytes / C_usable)
             exceeds_capacity = total_required_bytes > C_usable
 
+        When ``host_memory_bytes`` is supplied alongside ``offload_weight_bytes >= 0``,
+        also checks whether offloaded weights fit inside the page-locked host pinning arena:
+
+            usable_host_pin_bytes   = floor(host_memory_bytes * host_pin_fraction_bps / 10_000)
+            host_pin_overflow_bytes = max(0, offload_weight_bytes - usable_host_pin_bytes)
+            host_pin_exceeds        = offload_weight_bytes > usable_host_pin_bytes
+
+        Exceeding ``usable_host_pin_bytes`` emits an explicit warning because DMA engines
+        fall back from page-locked PCIe H2D transfers to unpinned/mmap staging transfers.
+
     Reference(s):
         InfraRig ``MODEL_LIBRARY.md`` full-stack memory capacity budgeting; Kwon et al.
-        PagedAttention (SOSP 2023); hybrid attention+recurrent serving pool sizing.
+        PagedAttention (SOSP 2023); hybrid attention+recurrent serving pool sizing;
+        CPU/GPU hybrid MoE page-locked host pinning cliffs (Strata/v0.4 RTX 5090 D reveal).
 
     Applicability:
         Pre-run capacity verification, KV/state pool sizing, and long-context OOM or host-paging
@@ -1045,6 +1167,11 @@ class MemoryBudget:
     warnings: tuple[str, ...] = ()
     draft_memory_bytes: int = 0
     draft_breakdown: Mapping[str, Any] | None = None
+    host_memory_bytes: int | None = None
+    usable_host_pin_bytes: int | None = None
+    offload_weight_bytes: int = 0
+    host_pin_overflow_bytes: int = 0
+    host_pin_exceeds: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize budget breakdown into a JSON-compatible dictionary."""
@@ -1069,6 +1196,11 @@ class MemoryBudget:
             "overflow_bytes": self.overflow_bytes,
             "utilization_bps": self.utilization_bps,
             "exceeds_capacity": self.exceeds_capacity,
+            "host_memory_bytes": self.host_memory_bytes,
+            "usable_host_pin_bytes": self.usable_host_pin_bytes,
+            "offload_weight_bytes": self.offload_weight_bytes,
+            "host_pin_overflow_bytes": self.host_pin_overflow_bytes,
+            "host_pin_exceeds": self.host_pin_exceeds,
             "warnings": list(self.warnings),
         }
 
@@ -1084,27 +1216,35 @@ def estimate_memory_budget(
     graph_and_runtime_bytes: int = 0,
     activation_scratch_bytes: int = 0,
     usable_memory_fraction_bps: int = 10_000,
+    usable_capacity_bytes: int | None = None,
     high_watermark_bps: int = 9_500,
     draft_memory: DraftMemorySpec | None = None,
+    host_memory_bytes: int | None = None,
+    host_pin_fraction_bps: int = 10_000,
+    offload_weight_bytes: int = 0,
 ) -> MemoryBudget:
     """Compute a full-stack per-device ``MemoryBudget`` from ``derive_layer_params()['summary']``.
 
     Mathematical Model:
         See ``MemoryBudget`` and ``estimate_draft_memory_bytes`` for exact pool summation,
-        optional draft/auxiliary model accounting, usable-capacity scaling, signed headroom,
-        utilization basis points, and overflow/high-watermark/draft warning criteria.
+        optional draft/auxiliary model accounting, exact ``usable_capacity_bytes`` override or
+        ``usable_memory_fraction_bps`` scaling, signed headroom, utilization basis points,
+        optional host-RAM page-locked pinning headroom check, and warning criteria.
 
     Reference(s):
         InfraRig ``MODEL_LIBRARY.md`` full-stack memory capacity budgeting; Kwon et al.
         PagedAttention (SOSP 2023).
 
     Applicability:
-        Pre-run capacity verification across target-only and colocated speculative-decoding
-        deployments on GPUs, NPUs, TPUs, and custom ``DeviceSpec`` targets.
+        Pre-run capacity verification across target-only, colocated speculative-decoding, and
+        CPU/GPU hybrid offloaded deployments on GPUs, NPUs, TPUs, and custom ``DeviceSpec`` targets.
 
     Simplifications & Omissions:
         - See ``MemoryBudget`` and ``DraftMemorySpec``; omits implicit allocator fragmentation,
           driver reserves, and runtime workspace inference when not supplied by the caller.
+        - Host-RAM pinning budget compares static ``offload_weight_bytes`` against
+          ``floor(host_memory_bytes * host_pin_fraction_bps / 10_000)`` without dynamically modeling
+          OS standby cache eviction or concurrent host process allocation.
     """
     model_w = _nonneg_int(summary["total_weight_bytes"], "summary.total_weight_bytes")
     kv_bpt = _nonneg_int(summary.get("kv_bytes_per_token", 0), "summary.kv_bytes_per_token")
@@ -1118,7 +1258,19 @@ def estimate_memory_budget(
     rt_bytes = _nonneg_int(graph_and_runtime_bytes, "graph_and_runtime_bytes")
     act_bytes = _nonneg_int(activation_scratch_bytes, "activation_scratch_bytes")
     usable_bps = _bps_range(usable_memory_fraction_bps, "usable_memory_fraction_bps")
+    exact_usable = (
+        None
+        if usable_capacity_bytes is None
+        else _nonneg_int(usable_capacity_bytes, "usable_capacity_bytes")
+    )
     warn_bps = _bps_range(high_watermark_bps, "high_watermark_bps")
+    host_mem = (
+        None
+        if host_memory_bytes is None
+        else _nonneg_int(host_memory_bytes, "host_memory_bytes")
+    )
+    host_pin_bps = _bps_range(host_pin_fraction_bps, "host_pin_fraction_bps")
+    offload_w = _nonneg_int(offload_weight_bytes, "offload_weight_bytes")
 
     draft_info: dict[str, Any] | None = None
     draft_bytes = 0
@@ -1134,14 +1286,14 @@ def estimate_memory_budget(
 
     cap = device.memory_capacity_bytes()
     warnings_list: list[str] = []
-    if cap is None:
+    if exact_usable is None and cap is None:
         usable = None
         headroom = None
         overflow = 0
         util_bps = None
         exceeds = False
     else:
-        usable = (cap * usable_bps) // 10_000
+        usable = exact_usable if exact_usable is not None else (cap * usable_bps) // 10_000
         headroom = usable - total_req
         overflow = max(0, total_req - usable)
         exceeds = total_req > usable
@@ -1158,6 +1310,22 @@ def estimate_memory_budget(
                 f"device memory utilization ({util_bps / 100:.2f}%) reached high watermark "
                 f"({warn_bps / 100:.2f}%): low headroom ({headroom} B) for fragmentation or scratchpad growth"
             )
+
+    if host_mem is None:
+        usable_host_pin = None
+        host_pin_overflow = 0
+        host_pin_exceeds = False
+    else:
+        usable_host_pin = (host_mem * host_pin_bps) // 10_000
+        host_pin_overflow = max(0, offload_w - usable_host_pin)
+        host_pin_exceeds = offload_w > usable_host_pin
+        if host_pin_exceeds:
+            warnings_list.append(
+                f"offloaded weight footprint ({offload_w} B) exceeds page-locked host RAM budget "
+                f"({usable_host_pin} B) by {host_pin_overflow} B: DMA transfers fall back to "
+                f"unpinned/mmap staging (effective H2D bandwidth may drop to ~1 GB/s)"
+            )
+
     warnings_list.extend(draft_warnings)
 
     return MemoryBudget(
@@ -1177,4 +1345,9 @@ def estimate_memory_budget(
         warnings=tuple(warnings_list),
         draft_memory_bytes=draft_bytes,
         draft_breakdown=draft_info,
+        host_memory_bytes=host_mem,
+        usable_host_pin_bytes=usable_host_pin,
+        offload_weight_bytes=offload_w,
+        host_pin_overflow_bytes=host_pin_overflow,
+        host_pin_exceeds=host_pin_exceeds,
     )

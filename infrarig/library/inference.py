@@ -211,6 +211,21 @@ def inference_cards():
         {"kv_pool": ("pool", "page")},
         finish=device.batcher_report,
     )
+    spec_uncached_sched = ComponentType(
+        device.spec_batcher,
+        {
+            "arrive": replace(_INTERNAL_REQUEST, fanin=True),
+            "draft_done": _STEP_DONE,
+            "step_done": _STEP_DONE,
+        },
+        {
+            "draft_dispatch": _BATCH,
+            "dispatch": _BATCH,
+            "completed": replace(_REQUEST_DONE, fanout=True),
+        },
+        {"kv_pool": ("pool", "page")},
+        finish=device.batcher_report,
+    )
     spec_sched = ComponentType(
         device.spec_serving_batcher,
         {
@@ -298,6 +313,14 @@ def inference_cards():
         _DEVICE,
         ("compute",),
     )
+    expert_cache = ComponentType(
+        operators.expert_cache_op,
+        {"work": _BATCH},
+        {"next": replace(_BATCH, fanout=True)},
+        {"link": _BANDWIDTH},
+        ("transfer",),
+        finish=operators.expert_cache_report,
+    )
     elementwise = ComponentType(
         operators.elementwise_op,
         {"work": _BATCH},
@@ -311,6 +334,11 @@ def inference_cards():
         {"next": replace(_BATCH, fanout=True)},
         {},
         ("submit",),
+    )
+    b_fork = ComponentType(
+        operators.batch_fork,
+        {"work": _BATCH},
+        {"next": replace(_BATCH, fanout=True)},
     )
     b_join = ComponentType(
         operators.batch_join,
@@ -907,6 +935,68 @@ def inference_cards():
             },
             layer="operator",
         ),
+        "expert_cache_op@1": Card(
+            expert_cache,
+            "serving_operator",
+            (
+                "hybrid_moe_offload",
+                "expert_lru_cache",
+                "h2d_bandwidth_contention",
+                "batch_pipeline",
+                "fifo_streams",
+            ),
+            (
+                "CPU/GPU hybrid MoE expert LRU cache & H2D transfer stage on batch@1 contending "
+                "on shared physical link (B/ns). Uses coupon-collector active expert occupancy "
+                "with Zipf skew or explicit prefill/decode hit-rate overrides."
+            ),
+            (
+                "num_experts",
+                "top_k",
+                "cache_slots",
+                "expert_weight_bytes",
+                "layers",
+                "routing_skew_bps",
+                "miss_overhead_ns",
+                "streams",
+                "stage",
+            ),
+            param_specs={
+                "num_experts": "int>=1: total routed experts per MoE layer.",
+                "top_k": "int in 1..num_experts: routed experts activated per token.",
+                "cache_slots": "int in 0..num_experts: GPU-resident LRU expert slots per MoE layer.",
+                "expert_weight_bytes": "int>=1 B: byte size of one routed expert in one layer.",
+                "layers": "int>=1 (default 1): number of MoE layers.",
+                "routing_skew_bps": (
+                    "int in 0..10000 (default 0): routing hot-expert concentration in bps "
+                    "(0 = uniform coupon-collector; higher values boost LRU hit rate when active "
+                    "working set fits within cache_slots)."
+                ),
+                "miss_overhead_ns": (
+                    "int>=0 (default 0): fixed host/driver staging latency per missed expert fetch (ns)."
+                ),
+                "prefill_hit_bps": (
+                    "optional int in 0..10000 (default None): explicit steady-state hit-rate "
+                    "override for prefill steps; None uses the analytical skewed LRU law."
+                ),
+                "decode_hit_bps": (
+                    "optional int in 0..10000 (default None): explicit steady-state hit-rate "
+                    "override for pure-decode steps; None uses the analytical skewed LRU law."
+                ),
+                "streams": "int>=1 (default 1): concurrent FIFO copy streams.",
+                "stage": "nonempty str (default 'expert_h2d'): span stage label.",
+            },
+            layer="operator",
+        ),
+        "batch_fork@1": Card(
+            b_fork,
+            "serving_operator",
+            ("fanout", "batch_pipeline"),
+            "Zero-time fan-out splitter duplicating one batch@1 to parallel downstream branches.",
+            (),
+            param_specs={},
+            layer="operator",
+        ),
         "batch_join@1": Card(
             b_join,
             "serving_operator",
@@ -1156,6 +1246,37 @@ def inference_cards():
                 "cache_prefix_write": (
                     "'on_complete' (default) | 'none': whether to populate the prefix cache "
                     "with full page-aligned prompt+generated context when a request completes."
+                ),
+            },
+            layer="device",
+        ),
+        "spec_batcher@1": Card(
+            spec_uncached_sched,
+            "scheduler",
+            (
+                "unified_token_budget",
+                "decode_first",
+                "fcfs",
+                "chunked_prefill",
+                "non_hybrid_batching",
+                "preemption_recompute",
+                "composable_sources",
+                "completion_feedback",
+                "speculative_decoding",
+                "independent_draft_stage",
+            ),
+            (
+                "Two-stage speculative serving batcher WITHOUT prefix-cache wiring: dispatches "
+                "draft forward passes on draft_dispatch/draft_done before target verification on "
+                "dispatch/step_done, requiring no cache_req/cache_res links."
+            ),
+            (*batcher_needs, "spec_draft_steps"),
+            param_specs={
+                **batcher_specs,
+                "spec_draft_steps": (
+                    "int>=1 (default 1): sequential draft_dispatch passes per speculative decode "
+                    "step (1 = single-pass block draft such as DFLASH/MTP-1; k = k-step "
+                    "autoregressive draft such as EAGLE/draft LLM)."
                 ),
             },
             layer="device",

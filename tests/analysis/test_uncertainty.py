@@ -328,3 +328,21 @@ def test_summarize_uncertainty_sensitivity_reversals_cliffs_shape_and_exports():
         export_uncertainty_svg(report, factor_name="missing", objective_name="tpot_ms")
     with pytest.raises(ValueError):
         export_uncertainty_svg(report, factor_name="spec_accept", objective_name="missing")
+
+
+def test_summarize_uncertainty_sensitivity_rejects_non_mapping_scenario_meta():
+    objs = [ObjectiveSpec("tpot_ms", "lower", "ms/tok", "decode")]
+    recs = {
+        "s0": [
+            EvaluationRecord(
+                candidate_id="v0",
+                scenario_id="s0",
+                params={},
+                objectives={"tpot_ms": 10.0},
+                constraints={},
+                status="feasible",
+            )
+        ]
+    }
+    with pytest.raises(ValueError, match="scenario_meta.*mapping.*scenario_id"):
+        summarize_uncertainty_sensitivity(recs, [{"scenario_id": "s0"}], objs)  # type: ignore[arg-type]

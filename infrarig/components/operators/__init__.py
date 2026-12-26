@@ -5,15 +5,25 @@ from .curves import curve_op
 from .elementwise import elementwise_op
 from .gemm import gemm_op
 from .linear_attn import linear_attn_op
-from .moe import expert_stage, expert_work, grouped_moe_op, project
-from .pipeline import batch_join, step_finish
+from .moe import (
+    expert_cache_op,
+    expert_cache_report,
+    expert_stage,
+    expert_work,
+    grouped_moe_op,
+    project,
+)
+from .pipeline import batch_fork, batch_join, step_finish
 from .roofline import roofline, roofline_op, validate_work
 
 __all__ = [
     "attention_op",
+    "batch_fork",
     "batch_join",
     "curve_op",
     "elementwise_op",
+    "expert_cache_op",
+    "expert_cache_report",
     "expert_stage",
     "expert_work",
     "gemm_op",

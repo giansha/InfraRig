@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Status-Active_Development-F59E0B?style=flat-square" alt="Status: Active Development">
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/DES_Kernel-Exact_Rational-0EA5E9?style=flat-square" alt="Exact Rational DES Kernel">
-  <img src="https://img.shields.io/badge/Catalog-52_Blocks_%C2%B7_7_Layers-10B981?style=flat-square" alt="Catalog 52 Blocks">
+  <img src="https://img.shields.io/badge/Catalog-55_Blocks_%C2%B7_7_Layers-10B981?style=flat-square" alt="Catalog 55 Blocks">
   <img src="https://img.shields.io/badge/Backends-Heap_%7C_SimPy-6366F1?style=flat-square" alt="Heap and SimPy Backends">
   <img src="https://img.shields.io/badge/Exports-Perfetto_%7C_Mermaid_%7C_SVG-F59E0B?style=flat-square" alt="Trace and Topology Exports">
   <img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square" alt="Apache-2.0 License">
@@ -108,7 +108,7 @@ print("end_ns =", report["simulation_end_ns"], "overlap_ns =", report["global"][
 ### 3. Inspect Catalog, Replay JSON, and Export Diagnostics
 
 ```powershell
-# Inspect the 7-layer standard catalog and parameter contracts (52 blocks, 7 templates)
+# Inspect the 7-layer standard catalog and parameter contracts (55 blocks, 7 templates)
 python -m infrarig.library
 python -m infrarig.library --layer operator
 python -m infrarig.library grouped_moe_op@1
@@ -130,11 +130,11 @@ python -m infrarig.research --help
 
 The standard catalog is organized across inference system scales with vendor-neutral hardware roles (`compute` / `memory`), letting subsystems across layers bind deterministically to the same physical hardware instance:
 
-| Structural Layer (`layer`) | Core Blocks & Abstractions (**52** Registered Blocks) | Physical Mechanisms & Contention Boundaries |
+| Structural Layer (`layer`) | Core Blocks & Abstractions (**55** Registered Blocks) | Physical Mechanisms & Contention Boundaries |
 |---|---|---|
-| **1. Operator** (`operator`) | `gemm_op@1`, `gqa_attention_op@1` (`kv_budget`/`kv_stride`), `linear_attn_op@1`, `grouped_moe_op@1`, `elementwise_op@1`, `attention_op@1`, `roofline_op@1`, `curve_op@1`, `expert_stage@1`, `expert_work@1`, `batch_join@1`, `step_finish@1` | FLOPs and required memory bytes, precision multiplier `precision_mult`, active-expert expansion and routing skew, microbenchmark `calib_points` calibrated `Flow` |
+| **1. Operator** (`operator`) | `gemm_op@1`, `gqa_attention_op@1` (`kv_budget`/`kv_stride`), `linear_attn_op@1`, `grouped_moe_op@1`, `expert_cache_op@1` (CPU/GPU hybrid MoE expert LRU cache & H2D offload), `elementwise_op@1`, `attention_op@1`, `roofline_op@1`, `curve_op@1`, `expert_stage@1`, `expert_work@1`, `batch_fork@1`, `batch_join@1`, `step_finish@1` | FLOPs and required memory bytes, precision multiplier `precision_mult`, active-expert expansion and offloaded H2D bandwidth contention, microbenchmark `calib_points` calibrated `Flow` |
 | **2. Thread & Execution Stream** (`execution`) | `command_ring_buffer@1` (bounded Host–GPU command ring & explicit sync barrier), `request_ingress@1` (HTTP/tokenizer/IPC host stream with `max_worker_rate` per-core cap), `launch_overhead_op@1` (Eager vs Graph + phase-specific host cost), `host_thread@1`, `fork_join@1`, `submit_tail@1`, `submit_burst@1`, `pair_sequence@1` | In-stream FIFO ordering, bounded queue backpressure, graph capture batch limits (`graph_max_tokens` / `graph_max_seqs`), and host submission partial order |
-| **3. Sub-Device & Device** (`device`) | `DeviceSpec` (`GPU` unified compute / `NPU` decoupled Cube+Vector / `TPU` MXU+VPU); schedulers & caches: `continuous_batcher@1`, `serving_batcher@1`, `cached_serving_batcher@1`, `spec_serving_batcher@1` (separate Draft+Verify, `allow_mixed_batch`), `state_pool_gate@1`, `prefix_cache@1`, `tiered_cache@1`, `admission@1`, `staging@1`, `compute@1` | Paged KV leases, prefix hit skip & L2 host reload, recurrent state-pool admission, speculative verification throughput, and driver throttling |
+| **3. Sub-Device & Device** (`device`) | `DeviceSpec` (`GPU` unified compute / `NPU` decoupled Cube+Vector / `TPU` MXU+VPU); schedulers & caches: `continuous_batcher@1`, `serving_batcher@1`, `cached_serving_batcher@1`, `spec_batcher@1` (uncached separate Draft+Verify), `spec_serving_batcher@1` (cached Draft+Verify, supports `use_cache=False` and `allow_mixed_batch`), `state_pool_gate@1`, `prefix_cache@1`, `tiered_cache@1`, `admission@1`, `staging@1`, `compute@1` | Paged KV leases, prefix hit skip & L2 host reload, recurrent state-pool admission, speculative verification throughput, and driver throttling |
 | **4. Node** (`node@1` / `gpu_node@1`) | `NodeSpec` (homogeneous & multi-arch heterogeneous multi-device nodes), `device@1`, `gpu@1` | Multi-core `host` cycles, intra-node `local` interconnect, unidirectional NIC `tx` / `rx` physical boundaries |
 | **5. Communication & Collectives** (`comm`) | `hier_collective@1` (two-tier intra/inter-node pipelined collective), `topk_router@1`, `barrier@1`, `loopback@1`, `p2p_link@1`, `rdma_path@1`, `rdma_compute_path@1`, `all_reduce@1`, `all_reduce_compute@1`, `kv_transfer@1`, `batch_transfer_op@1` | $\alpha$-$\beta$ link contention, hierarchical pipeline overlap, reduction compute sharing with GPU operators, and KV lease backpressure |
 | **6. Network & Cluster** (`cluster`) | `qos_controller@1` (delayed-telemetry closed-loop suppression), `fault_profile@1` (timed degradation/outage/recovery), `rate_control@1` | Online colocation QoS suppression, delayed-feedback overshoot, and exact-timestamp link brownout/fault injection |

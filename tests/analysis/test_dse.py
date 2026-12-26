@@ -460,3 +460,55 @@ def test_degenerate_all_infeasible_budget_and_svg():
     svg_ph = export_dse_svg(single_phase, mode="phase2d")
     assert svg_ph.startswith("<svg") and svg_ph.rstrip().endswith("</svg>")
     assert "NaN" not in svg_ph
+
+
+def test_select_shortlist_tie_breaker_avoids_dominated_and_prefers_strong_runner_up():
+    objs = [
+        ObjectiveSpec("total_ms", "lower", "ms", "end-to-end"),
+        ObjectiveSpec("tpot_ms", "lower", "ms/tok", "decode"),
+    ]
+    # m_winner wins primary objective (total_ms) in every scenario (regret == 0.0),
+    # so every K=2 subset containing m_winner ties on (uncovered=0, worst=0.0, mean=0.0).
+    # a_dom is alphabetically first yet unanimously dominated on BOTH objectives.
+    # z_pareto is Pareto-optimal on tpot_ms and has much lower primary regret.
+    records = {
+        "s0": [
+            _rec("a_dom", "s0", objectives={"total_ms": 25.0, "tpot_ms": 50.0}),
+            _rec("m_winner", "s0", objectives={"total_ms": 10.0, "tpot_ms": 20.0}),
+            _rec("z_pareto", "s0", objectives={"total_ms": 12.0, "tpot_ms": 15.0}),
+        ],
+        "s1": [
+            _rec("a_dom", "s1", objectives={"total_ms": 50.0, "tpot_ms": 80.0}),
+            _rec("m_winner", "s1", objectives={"total_ms": 20.0, "tpot_ms": 30.0}),
+            _rec("z_pareto", "s1", objectives={"total_ms": 22.0, "tpot_ms": 24.0}),
+        ],
+    }
+
+    sl_exact = select_shortlist(records, objs, budget_k=2, tie_fraction=0.03)
+    assert sl_exact["solver"] == "exact_enum"
+    assert sl_exact["worst_case_regret"] == 0.0
+    assert sl_exact["shortlist_ids"] == ["m_winner", "z_pareto"]
+
+    sl_greedy = select_shortlist(
+        records, objs, budget_k=2, tie_fraction=0.03, max_exact_combinations=1
+    )
+    assert sl_greedy["solver"] == "greedy_exchange"
+    assert sl_greedy["worst_case_regret"] == 0.0
+    assert sl_greedy["shortlist_ids"] == ["m_winner", "z_pareto"]
+
+    # Single-objective tie where both runners-up are dominated: pick lower member mean regret.
+    objs_1d = [ObjectiveSpec("total_ms", "lower", "ms", "end-to-end")]
+    records_1d = {
+        "s0": [
+            _rec("a_far", "s0", objectives={"total_ms": 40.0}),
+            _rec("m_winner", "s0", objectives={"total_ms": 10.0}),
+            _rec("z_close", "s0", objectives={"total_ms": 11.0}),
+        ],
+        "s1": [
+            _rec("a_far", "s1", objectives={"total_ms": 80.0}),
+            _rec("m_winner", "s1", objectives={"total_ms": 20.0}),
+            _rec("z_close", "s1", objectives={"total_ms": 22.0}),
+        ],
+    }
+    sl_1d = select_shortlist(records_1d, objs_1d, budget_k=2, tie_fraction=0.03)
+    assert sl_1d["shortlist_ids"] == ["m_winner", "z_close"]

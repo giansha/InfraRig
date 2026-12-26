@@ -30,7 +30,14 @@ Mathematical Model:
     band; otherwise consensus_choice is None with an explicit abstention_reason.
     The budget-K shortlist minimizes minimax regret:
         T* = argmin_{|T| <= K} max_{s in S_active} min_{c in T} Regret(c, s),
-    breaking ties by mean regret then lexicographical sorted candidate ID tuple,
+    breaking ties in strict deterministic order by:
+      1. subset mean regret across active scenarios,
+      2. count of unanimously excluded (infeasible or strictly dominated in every
+         scenario) candidates inside T (preventing redundant tie slots from being
+         filled by dominated candidates),
+      3. total member-scenario infeasibility count across T x S_active,
+      4. mean individual candidate regret across T x S_active, and
+      5. lexicographical sorted candidate ID tuple,
     using exact enumeration when |pool| <= 24 and C(|pool|, K) <= max_exact_combinations
     and deterministic greedy build + 1-swap local exchange otherwise.
 
@@ -545,7 +552,8 @@ def _subset_score(
     subset: Sequence[str],
     active_scenarios: Sequence[str],
     regret_by_scenario: Mapping[str, Mapping[str, float]],
-) -> tuple[int, float, float, tuple[str, ...]]:
+    unanimously_excluded_ids: frozenset[str] = frozenset(),
+) -> tuple[int, float, float, int, int, float, tuple[str, ...]]:
     uncovered = 0
     finite_vals: list[float] = []
     worst = 0.0
@@ -557,11 +565,40 @@ def _subset_score(
             finite_vals.append(best_r)
             if best_r > worst:
                 worst = best_r
+    excl_count = sum(1 for c in subset if c in unanimously_excluded_ids)
+    member_uncovered = 0
+    member_finite: list[float] = []
+    for c in subset:
+        for s in active_scenarios:
+            r = regret_by_scenario[s][c]
+            if math.isinf(r):
+                member_uncovered += 1
+            else:
+                member_finite.append(r)
+    member_mean = (
+        sum(member_finite) / len(member_finite) if member_finite else math.inf
+    )
     if uncovered > 0:
         mean_val = sum(finite_vals) / len(finite_vals) if finite_vals else math.inf
-        return (uncovered, math.inf, mean_val, tuple(sorted(subset)))
+        return (
+            uncovered,
+            math.inf,
+            mean_val,
+            excl_count,
+            member_uncovered,
+            member_mean,
+            tuple(sorted(subset)),
+        )
     mean_val = sum(finite_vals) / len(finite_vals) if finite_vals else 0.0
-    return (0, worst, mean_val, tuple(sorted(subset)))
+    return (
+        0,
+        worst,
+        mean_val,
+        excl_count,
+        member_uncovered,
+        member_mean,
+        tuple(sorted(subset)),
+    )
 
 
 def select_shortlist(
@@ -726,6 +763,7 @@ def select_shortlist(
             )
 
     # Minimax-Regret Top-K shortlist over scenarios that have at least one feasible candidate.
+    excluded_ids = frozenset(row["candidate_id"] for row in unanimous_exclusions)
     active_scenarios = [s for s in scenario_ids if feasible_by_scenario[s]]
     infeasible_scenarios = [s for s in scenario_ids if not feasible_by_scenario[s]]
     pool = sorted(
@@ -745,9 +783,9 @@ def select_shortlist(
         if len(pool) <= 24 and total_combos <= max_exact_combinations:
             solver = "exact_enum"
             best_combo: tuple[str, ...] | None = None
-            best_key: tuple[int, float, float, tuple[str, ...]] | None = None
+            best_key: tuple[int, float, float, int, int, float, tuple[str, ...]] | None = None
             for combo in itertools.combinations(pool, effective_k):
-                key = _subset_score(combo, active_scenarios, regret_by_scenario)
+                key = _subset_score(combo, active_scenarios, regret_by_scenario, excluded_ids)
                 if best_key is None or key < best_key:
                     best_key = key
                     best_combo = combo
@@ -758,9 +796,13 @@ def select_shortlist(
             remaining = set(pool)
             for _ in range(effective_k):
                 best_cand: str | None = None
-                best_step_key: tuple[int, float, float, tuple[str, ...]] | None = None
+                best_step_key: tuple[int, float, float, int, int, float, tuple[str, ...]] | None = (
+                    None
+                )
                 for cand in sorted(remaining):
-                    key = _subset_score((*selected, cand), active_scenarios, regret_by_scenario)
+                    key = _subset_score(
+                        (*selected, cand), active_scenarios, regret_by_scenario, excluded_ids
+                    )
                     if best_step_key is None or key < best_step_key:
                         best_step_key = key
                         best_cand = cand
@@ -769,7 +811,7 @@ def select_shortlist(
                 remaining.remove(best_cand)
 
             # Deterministic 1-swap local exchange improvement.
-            cur_key = _subset_score(selected, active_scenarios, regret_by_scenario)
+            cur_key = _subset_score(selected, active_scenarios, regret_by_scenario, excluded_ids)
             improved = True
             while improved:
                 improved = False
@@ -782,7 +824,9 @@ def select_shortlist(
                             continue
                         trial = list(selected)
                         trial[idx] = cand
-                        tkey = _subset_score(trial, active_scenarios, regret_by_scenario)
+                        tkey = _subset_score(
+                            trial, active_scenarios, regret_by_scenario, excluded_ids
+                        )
                         if tkey < best_swap_key:
                             best_swap_key = tkey
                             best_swap = (idx, cand)

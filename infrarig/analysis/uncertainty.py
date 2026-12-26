@@ -1227,6 +1227,13 @@ def summarize_uncertainty_sensitivity(
     """
     if not records_by_scenario:
         raise ValueError("records_by_scenario must be non-empty")
+    if not isinstance(scenario_meta, Mapping):
+        raise ValueError(
+            "scenario_meta must be a mapping keyed by scenario_id "
+            "(e.g. {scenario_id: {'factor': str, 'label': str, 'value': float, 'shape': str}}, "
+            "as returned by build_no_prior_scenarios()), "
+            f"got {type(scenario_meta).__name__}"
+        )
     objs = _validate_objectives(objectives)
     primary = _resolve_primary(objs, primary_objective)
     if baseline_id is not None:

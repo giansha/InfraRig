@@ -374,6 +374,53 @@ def elementwise_op(
     )
 
 
+def expert_cache_op(
+    link,
+    *,
+    num_experts,
+    top_k,
+    cache_slots,
+    expert_weight_bytes,
+    layers=1,
+    routing_skew_bps=0,
+    miss_overhead_ns=0,
+    prefill_hit_bps=None,
+    decode_hit_bps=None,
+    streams=1,
+    stage="expert_h2d",
+):
+    """Build an ``expert_cache_op@1`` CPU/GPU hybrid MoE LRU expert cache & H2D transfer stage.
+
+    Contends on shared ``link`` (``B/ns``) using coupon-collector active expert occupancy and
+    skewed LRU hit rates (or explicit ``prefill_hit_bps``/``decode_hit_bps`` overrides). Full
+    equations, references, and omissions live in ``infrarig.components.operators.moe.expert_cache_op``.
+    """
+    params = dict(
+        num_experts=num_experts,
+        top_k=top_k,
+        cache_slots=cache_slots,
+        expert_weight_bytes=expert_weight_bytes,
+        layers=layers,
+        routing_skew_bps=routing_skew_bps,
+        miss_overhead_ns=miss_overhead_ns,
+        streams=streams,
+        stage=stage,
+    )
+    if prefill_hit_bps is not None:
+        params["prefill_hit_bps"] = prefill_hit_bps
+    if decode_hit_bps is not None:
+        params["decode_hit_bps"] = decode_hit_bps
+    return Block("expert_cache_op@1", params, {"link": link})
+
+
+def batch_fork():
+    """Build a ``batch_fork@1`` zero-time fan-out splitter duplicating one ``batch@1`` to branches.
+
+    See ``infrarig.components.operators.pipeline.batch_fork``.
+    """
+    return Block("batch_fork@1", {})
+
+
 def batch_join(*, branches=2):
     """Build a ``batch_join@1`` zero-time synchronization barrier across ``branches`` ``batch@1`` legs.
 
