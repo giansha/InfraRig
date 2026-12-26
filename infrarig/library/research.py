@@ -116,10 +116,16 @@ from infrarig.analysis.research import (
     model_diff,
     plan_discriminating_probes,
 )
+from infrarig.analysis.uncertainty import (
+    UncertainFactor,
+    build_no_prior_scenarios,
+    summarize_uncertainty_sensitivity,
+)
 from infrarig.assembly import Model
 from infrarig.core.schedulers import HeapScheduler
 
 from .arch import (
+    DraftMemorySpec,
     EfficiencySpec,
     MemoryBudget,
     ModelArch,
@@ -485,21 +491,24 @@ class ModelProfile:
         Bundles ``(ModelArch, DeviceSpec, QuantPolicy, ParallelSpec, EfficiencySpec)``
         together with serving pool parameters ``(kv_total_tokens, recurrent_state_slots,
         recurrent_state_multiplier, extra_weight_bytes, graph_and_runtime_bytes,
-        activation_scratch_bytes, usable_memory_fraction_bps, high_watermark_bps)`` so
-        ``audit_model_migration()`` evaluates operator signatures and memory headroom
-        transitions reproducibly from one value object.
+        activation_scratch_bytes, usable_memory_fraction_bps, high_watermark_bps,
+        draft_memory)`` so ``audit_model_migration()`` evaluates operator signatures
+        and memory headroom transitions (including optional colocated speculative
+        draft VRAM: weights + KV ring + recurrent state + workspace) reproducibly
+        from one value object.
 
     Reference(s):
         docs/zh/ARCHITECTURE_V03B.md (Section 4.2) and infrarig/library/arch.py.
 
     Applicability:
         Cross-model, cross-quantization, and cross-hardware migration auditing across
-        dense, sparse-MoE, and hybrid full+linear-attention architectures.
+        dense, sparse-MoE, and hybrid full+linear-attention architectures, with or
+        without colocated speculative draft models.
 
     Simplifications & Omissions:
         Memory reserve terms (``extra_weight_bytes``, ``graph_and_runtime_bytes``,
-        ``activation_scratch_bytes``) default to ``0`` unless explicitly configured by
-        the caller.
+        ``activation_scratch_bytes``) default to ``0`` and ``draft_memory`` defaults
+        to ``None`` unless explicitly configured by the caller.
     """
 
     name: str
@@ -518,6 +527,7 @@ class ModelProfile:
     high_watermark_bps: int = 9_500
     routing_skew_bps: int = 0
     attn_tile_union_factor: int | str | Fraction = 1
+    draft_memory: DraftMemorySpec | None = None
 
     def __post_init__(self) -> None:
         _validate_nonempty_str(self.name, "ModelProfile.name")
@@ -684,6 +694,7 @@ def _profile_memory_budget(profile: ModelProfile, layer_params: Mapping[str, Any
         activation_scratch_bytes=profile.activation_scratch_bytes,
         usable_memory_fraction_bps=profile.usable_memory_fraction_bps,
         high_watermark_bps=profile.high_watermark_bps,
+        draft_memory=profile.draft_memory,
     )
 
 
@@ -829,6 +840,10 @@ def audit_model_migration(
             "linear_state_bytes_per_seq": _numeric_delta(
                 src_summary["linear_state_bytes_per_seq"],
                 tgt_summary["linear_state_bytes_per_seq"],
+            ),
+            "draft_memory_bytes": _numeric_delta(
+                src_budget.draft_memory_bytes,
+                tgt_budget.draft_memory_bytes,
             ),
             "total_required_bytes": _numeric_delta(
                 src_budget.total_required_bytes, tgt_budget.total_required_bytes
@@ -1066,6 +1081,18 @@ def audit_model_migration(
         )
 
     # High-severity memory transition risks (intentionally NOT linked to operator bench tasks).
+    if tgt_budget.draft_breakdown and tgt_budget.draft_breakdown.get("warnings"):
+        draft_warns = [str(w) for w in tgt_budget.draft_breakdown["warnings"]]
+        _add_risk(
+            "draft_memory_warning:target",
+            "draft_memory_warning",
+            "medium",
+            f"Target '{target.name}' draft memory audit warning(s): {'; '.join(draft_warns)}.",
+            details={
+                "draft_memory_bytes": tgt_budget.draft_memory_bytes,
+                "warnings": draft_warns,
+            },
+        )
     if tgt_regime == "overflow":
         _add_risk(
             "memory_overflow:target",
@@ -1321,7 +1348,7 @@ def _auto_decision_regret_span(
     return 0.0
 
 
-def run_research_study(
+def _run_research_study_impl(
     variants: Sequence[VariantSpec],
     extract_metrics: Callable[
         [dict[str, Any], dict[str, Any], dict[str, Any]],
@@ -1348,39 +1375,7 @@ def run_research_study(
     verify_simpy_sample: int = 0,
     scheduler=HeapScheduler,
     replay_fn: Callable[[Model], dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """Orchestrate a heterogeneous multi-variant research study into a ``schema: 1`` report.
-
-    Mathematical Model:
-        Compiles each ``(variant, scenario)`` pair into a Schema v1 ``Model``,
-        memoizing replays strictly by canonical ``model.sha256`` (via
-        ``replay_with_artifacts`` or optional ``v0.2B`` ``replay_fn``). Invokes
-        ``extract_metrics(artifacts, {"variant_id": variant.variant_id, **variant.params}, scenario)``
-        and forwards exact ``int``/``Fraction`` objective and constraint values to
-        Layer 1 three-valued constraint evaluation, Pareto partitioning, and
-        Minimax-Regret Top-K shortlisting. Generates structural ``model_diff()``
-        audits relative to ``baseline_id`` at ``diff_scenario_id``, detects
-        bottleneck shifts, optionally evaluates competing hypotheses and ranks
-        discriminating probes using auto-derived ``R_span`` when
-        ``decision_regret_span is None``, and optionally validates up to
-        ``verify_simpy_sample`` models against ``SimPyScheduler``.
-
-    Reference(s):
-        docs/zh/ARCHITECTURE_V03B.md (Section 4.3),
-        infrarig/analysis/research.py, and
-        infrarig/library/dse.py.
-
-    Applicability:
-        Multi-optimization structural comparisons, cross-model migration studies,
-        and hybrid-replay diagnosis over arbitrary InfraRig ``Workspace`` or
-        ``Model`` graphs.
-
-    Simplifications & Omissions:
-        - Auto-derived ``R_span`` truncates infeasible cross-hypothesis decision
-          comparisons to ``1.0`` rather than ``+infinity``.
-        - ``SimPyScheduler`` parity checks are skipped when a custom ``replay_fn``
-          is supplied or when ``simpy`` is unavailable.
-    """
+) -> tuple[dict[str, Any], dict[str, list[EvaluationRecord]]]:
     if study_kind not in _VALID_STUDY_KINDS:
         raise ValueError(f"study_kind must be one of {_VALID_STUDY_KINDS}, got {study_kind!r}")
     variant_list = list(variants)
@@ -1677,7 +1672,198 @@ def run_research_study(
         },
     )
     json.dumps(report, sort_keys=True, allow_nan=False)
+    return report, records_by_scenario
+
+
+def run_research_study(
+    variants: Sequence[VariantSpec],
+    extract_metrics: Callable[
+        [dict[str, Any], dict[str, Any], dict[str, Any]],
+        tuple[dict[str, int | float | Fraction], dict[str, Any]],
+    ],
+    *,
+    baseline_id: str,
+    scenarios: Mapping[str, Mapping[str, Any]],
+    objectives: Sequence[ObjectiveSpec],
+    constraints: Sequence[ConstraintSpec] = (),
+    budget_k: int = 1,
+    tie_fraction: float = 0.03,
+    study_kind: StudyKind = "optimization_comparison",
+    diff_scenario_id: str | None = None,
+    migration_audit: Mapping[str, Any] | None = None,
+    acknowledged_risks: Mapping[str, str] | None = None,
+    hypotheses: Sequence[HypothesisSpec] = (),
+    anchor_predictions: Mapping[str, Mapping[str, float]] | None = None,
+    observations: Sequence[ObservationAnchor] = (),
+    probes: Sequence[ProbeCandidate] = (),
+    probe_predictions: Mapping[str, Mapping[str, Mapping[str, float]]] | None = None,
+    decision_regret_span: float | None = None,
+    reversal_boundaries: Sequence[Mapping[str, Any]] = (),
+    verify_simpy_sample: int = 0,
+    scheduler=HeapScheduler,
+    replay_fn: Callable[[Model], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Orchestrate a heterogeneous multi-variant research study into a ``schema: 1`` report.
+
+    Mathematical Model:
+        Compiles each ``(variant, scenario)`` pair into a Schema v1 ``Model``,
+        memoizing replays strictly by canonical ``model.sha256`` (via
+        ``replay_with_artifacts`` or optional ``v0.2B`` ``replay_fn``). Invokes
+        ``extract_metrics(artifacts, {"variant_id": variant.variant_id, **variant.params}, scenario)``
+        and forwards exact ``int``/``Fraction`` objective and constraint values to
+        Layer 1 three-valued constraint evaluation, Pareto partitioning, and
+        Minimax-Regret Top-K shortlisting. Generates structural ``model_diff()``
+        audits relative to ``baseline_id`` at ``diff_scenario_id``, detects
+        bottleneck shifts, optionally evaluates competing hypotheses and ranks
+        discriminating probes using auto-derived ``R_span`` when
+        ``decision_regret_span is None``, and optionally validates up to
+        ``verify_simpy_sample`` models against ``SimPyScheduler``.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V03B.md (Section 4.3),
+        infrarig/analysis/research.py, and
+        infrarig/library/dse.py.
+
+    Applicability:
+        Multi-optimization structural comparisons, cross-model migration studies,
+        and hybrid-replay diagnosis over arbitrary InfraRig ``Workspace`` or
+        ``Model`` graphs.
+
+    Simplifications & Omissions:
+        - Auto-derived ``R_span`` truncates infeasible cross-hypothesis decision
+          comparisons to ``1.0`` rather than ``+infinity``.
+        - ``SimPyScheduler`` parity checks are skipped when a custom ``replay_fn``
+          is supplied or when ``simpy`` is unavailable.
+    """
+    report, _ = _run_research_study_impl(
+        variants,
+        extract_metrics,
+        baseline_id=baseline_id,
+        scenarios=scenarios,
+        objectives=objectives,
+        constraints=constraints,
+        budget_k=budget_k,
+        tie_fraction=tie_fraction,
+        study_kind=study_kind,
+        diff_scenario_id=diff_scenario_id,
+        migration_audit=migration_audit,
+        acknowledged_risks=acknowledged_risks,
+        hypotheses=hypotheses,
+        anchor_predictions=anchor_predictions,
+        observations=observations,
+        probes=probes,
+        probe_predictions=probe_predictions,
+        decision_regret_span=decision_regret_span,
+        reversal_boundaries=reversal_boundaries,
+        verify_simpy_sample=verify_simpy_sample,
+        scheduler=scheduler,
+        replay_fn=replay_fn,
+    )
     return report
+
+
+def run_uncertainty_sensitivity(
+    variants: Sequence[VariantSpec],
+    extract_metrics: Callable[
+        [dict[str, Any], dict[str, Any], dict[str, Any]],
+        tuple[dict[str, int | float | Fraction], dict[str, Any]],
+    ],
+    *,
+    factors: Sequence[UncertainFactor],
+    baseline_id: str,
+    objectives: Sequence[ObjectiveSpec],
+    constraints: Sequence[ConstraintSpec] = (),
+    mode: Literal["axis_sweep", "cartesian"] = "axis_sweep",
+    nominal: Mapping[str, Any] | None = None,
+    budget_k: int = 2,
+    tie_fraction: float = 0.03,
+    primary_objective: str | None = None,
+    verify_simpy_sample: int = 0,
+    scheduler=HeapScheduler,
+    replay_fn: Callable[[Model], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Run a no-prior physical-domain uncertainty sensitivity sweep over heterogeneous variants.
+
+    Mathematical Model:
+        Expands ``factors`` over their full physically feasible bounds without assuming
+        a prior probability density via ``build_no_prior_scenarios(factors, mode=mode,
+        nominal=nominal)``:
+        - ``mode="axis_sweep"`` produces ``sum_j |S_j|`` one-factor-at-a-time scenarios;
+        - ``mode="cartesian"`` produces ``prod_j |S_j|`` joint scenarios.
+
+        Each ``(variant, scenario)`` compiles to a Schema v1 ``Model`` and executes
+        through ``run_research_study`` semantics, inheriting ``model.sha256`` replay
+        deduplication, baseline structural ``model_diff()``, bottleneck shift detection,
+        optional ``SimPyScheduler`` parity checks, and wall-clock-invariant
+        ``study_digest``. Exact ``int``/``Fraction`` ``EvaluationRecord`` objects are
+        passed directly into ``summarize_uncertainty_sensitivity()`` to compute
+        deterministic physical envelopes ``(min, median, max, spread_pct)``,
+        Minimax-Regret Top-K shortlists, ranking reversal and feasibility cliff
+        brackets, matched-mean shape shifts, and ``HypothesisSpec``-compatible
+        ``regime_hypotheses`` suitable for ``plan_discriminating_probes()``.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V03A.md,
+        docs/zh/ARCHITECTURE_V03B.md,
+        infrarig/analysis/uncertainty.py, and
+        infrarig/library/research.py (``run_research_study``).
+
+    Applicability:
+        Layer 2 pre-measurement uncertainty sensitivity analysis for speculative
+        decoding acceptance distributions, sparse attention retention/tile-union
+        sweeps, routing skew, cache hit rate, or arbitrary bounded model parameters
+        across any InfraRig ``Workspace`` or ``Model`` topology.
+
+    Simplifications & Omissions:
+        - Envelopes are deterministic physical-domain worst/best bounds, NOT
+          statistical confidence intervals or Bayesian posteriors.
+        - ``axis_sweep`` omits cross-factor interaction corners; use
+          ``mode="cartesian"`` when joint interactions are required.
+        - Underlying ``study_report`` shortlists against ``objectives[0]`` while
+          ``sensitivity_report`` respects ``primary_objective`` when specified.
+        - ``SimPyScheduler`` parity checks are skipped when a custom ``replay_fn``
+          is supplied or when ``simpy`` is unavailable.
+    """
+    scenarios, scenario_meta = build_no_prior_scenarios(
+        factors,
+        mode=mode,
+        nominal=nominal,
+    )
+    study_report, records_by_scenario = _run_research_study_impl(
+        variants,
+        extract_metrics,
+        baseline_id=baseline_id,
+        scenarios=scenarios,
+        objectives=objectives,
+        constraints=constraints,
+        budget_k=budget_k,
+        tie_fraction=tie_fraction,
+        study_kind="optimization_comparison",
+        verify_simpy_sample=verify_simpy_sample,
+        scheduler=scheduler,
+        replay_fn=replay_fn,
+    )
+    sensitivity_report = summarize_uncertainty_sensitivity(
+        records_by_scenario,
+        scenario_meta,
+        objectives,
+        baseline_id=baseline_id,
+        primary_objective=primary_objective,
+        tie_fraction=tie_fraction,
+        budget_k=budget_k,
+    )
+    result: dict[str, Any] = {
+        "schema": 1,
+        "sensitivity_report": sensitivity_report,
+        "study_report": study_report,
+        "scenarios": scenarios,
+        "scenario_meta": scenario_meta,
+        "regime_hypotheses": sensitivity_report["regime_hypotheses"],
+        "simpy_parity": study_report["simpy_parity"],
+        "study_digest": study_report["study_digest"],
+    }
+    json.dumps(result, sort_keys=True, allow_nan=False)
+    return result
 
 
 __all__ = [
@@ -1687,4 +1873,5 @@ __all__ = [
     "device_from_dict",
     "quant_policy_from_spec",
     "run_research_study",
+    "run_uncertainty_sensitivity",
 ]

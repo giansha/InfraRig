@@ -82,14 +82,19 @@ from infrarig.analysis.research import (
     plan_discriminating_probes,
 )
 from infrarig.library import (
+    BF16,
     GPU,
     DispatchSpec,
+    DraftMemorySpec,
     EfficiencySpec,
     ModelArch,
     ParallelSpec,
+    QuantPolicy,
     Workspace,
     derive_layer_params,
     device,
+    estimate_draft_memory_bytes,
+    estimate_memory_budget,
     subsystem,
 )
 from infrarig.library.blocks import (
@@ -121,6 +126,24 @@ GPU_32GIB_REF = GPU(
 _KV_POOL_PAGES = 1024
 _PAGE_SIZE = 16
 _MAX_KV_PAGES_LIMIT = 960
+# Colocated speculative draft footprint (weights + KV ring + CUDA graph / activation workspace).
+_SPEC_DRAFT_ARCH = ModelArch(
+    hidden_size=2048,
+    num_layers=2,
+    num_q_heads=16,
+    num_kv_heads=2,
+    head_dim=128,
+    vocab_size=151_936,
+    intermediate_size=2048,
+)
+_SPEC_DRAFT_QUANT = QuantPolicy(weight=BF16, activation=BF16, kv_cache=BF16)
+_SPEC_DRAFT_WORKSPACE_BYTES = 512 * 1024**2
+_SPEC_DRAFT_MEMORY = DraftMemorySpec(
+    arch=_SPEC_DRAFT_ARCH,
+    quant=_SPEC_DRAFT_QUANT,
+    kv_total_tokens=_KV_POOL_PAGES * _PAGE_SIZE,
+    workspace_and_graph_bytes=_SPEC_DRAFT_WORKSPACE_BYTES,
+)
 # Shared-prefix + cold-prefix arrival sequence kept strictly identical across all 4 variants.
 # Later shared_sys requests arrive after the first wave populates prefix_cache.
 _REQUEST_ARRIVALS: tuple[tuple[int, str, int, int, str, int, int], ...] = (
@@ -472,8 +495,45 @@ def _hypothesis_and_probe_fixtures() -> tuple[
     return hypotheses, anchor_predictions, observations, probes, probe_predictions
 
 
+def _spec_draft_memory_summary() -> dict[str, Any]:
+    """Compute honest full draft VRAM (weights + draft KV ring + runtime workspace) vs weight-only."""
+    target_arch = ModelArch.from_hf_config(HYBRID_MOE_HF_CONFIG)
+    target_summary = derive_layer_params(
+        target_arch, GPU_32GIB_REF, QUANT_NVFP4, ParallelSpec(tp=1, ep=1), EfficiencySpec()
+    )["summary"]
+    draft_full = estimate_draft_memory_bytes(_SPEC_DRAFT_MEMORY, GPU_32GIB_REF)
+    weight_only_spec = DraftMemorySpec(
+        arch=_SPEC_DRAFT_ARCH,
+        quant=_SPEC_DRAFT_QUANT,
+        kv_total_tokens=0,
+        workspace_and_graph_bytes=0,
+    )
+    draft_weight_only = estimate_draft_memory_bytes(weight_only_spec, GPU_32GIB_REF)
+    target_with_draft = estimate_memory_budget(
+        target_summary,
+        GPU_32GIB_REF,
+        kv_total_tokens=_KV_POOL_PAGES * _PAGE_SIZE,
+        draft_memory=_SPEC_DRAFT_MEMORY,
+    )
+    full_b = int(draft_full["total_bytes"])
+    weight_b = int(draft_weight_only["total_bytes"])
+    non_weight_b = full_b - weight_b
+    return {
+        "full_draft_bytes": full_b,
+        "weight_only_bytes": weight_b,
+        "kv_pool_bytes": int(draft_full["kv_pool_bytes"]),
+        "recurrent_pool_bytes": int(draft_full["recurrent_pool_bytes"]),
+        "workspace_and_graph_bytes": int(draft_full["workspace_and_graph_bytes"]),
+        "non_weight_draft_bytes": non_weight_b,
+        "weight_only_underestimation_pct": round(100.0 * non_weight_b / max(1, full_b), 2),
+        "weight_only_warnings": list(draft_weight_only["warnings"]),
+        "target_plus_draft_budget": target_with_draft.to_dict(),
+    }
+
+
 def run_study(*, verify_simpy_sample: int = 2) -> dict[str, Any]:
     """Execute Workflow 2 multi-optimization structural comparison and return ``schema: 1`` report."""
+    draft_mem = _spec_draft_memory_summary()
     variants = [
         VariantSpec(
             variant_id="baseline",
@@ -489,9 +549,20 @@ def run_study(*, verify_simpy_sample: int = 2) -> dict[str, Any]:
             label="Speculative Draft+Verify (DFlash-style + prefix cache)",
             build_model=lambda s: _build_variant_workspace("spec_dflash", s),
             evidence="workspace_des",
-            assumptions=("shared GPU flows for draft & verify", "synthetic acceptance weights"),
+            assumptions=(
+                "shared GPU flows for draft & verify",
+                "synthetic acceptance weights",
+                "full DraftMemorySpec VRAM accounting (weights + draft KV ring + runtime workspace)",
+            ),
             metric_focus=("p95_tpot_ms", "makespan_ms"),
-            params={"opt_family": "speculative", "spec_draft_tokens": 3},
+            params={
+                "opt_family": "speculative",
+                "spec_draft_tokens": 3,
+                "draft_memory_bytes": draft_mem["full_draft_bytes"],
+                "draft_weight_bytes": draft_mem["weight_only_bytes"],
+                "draft_kv_pool_bytes": draft_mem["kv_pool_bytes"],
+                "draft_workspace_and_graph_bytes": draft_mem["workspace_and_graph_bytes"],
+            },
         ),
         VariantSpec(
             variant_id="prefix_chunk",
@@ -566,6 +637,7 @@ def run_study(*, verify_simpy_sample: int = 2) -> dict[str, Any]:
         verify_simpy_sample=verify_simpy_sample,
     )
     report["metadata"]["pre_probe_voi_plan"] = pre_probe_plan
+    report["metadata"]["spec_draft_memory"] = draft_mem
     json.dumps(report, sort_keys=True, allow_nan=False)
     return report
 
@@ -573,10 +645,18 @@ def run_study(*, verify_simpy_sample: int = 2) -> dict[str, Any]:
 def _print_summary(report: dict[str, Any]) -> None:
     sl = report["shortlist"]
     pre_top = report["metadata"]["pre_probe_voi_plan"]["top_probe_id"]
+    dm = report["metadata"]["spec_draft_memory"]
     diffs = report["model_diffs"]
+    mib = 1024**2
     print(f"InfraRig v0.3B Multi-Optimization Study (study_kind={report['study_kind']})")
     print(f"  variants: {[v['variant_id'] for v in report['variants']]}")
     print(f"  model_diffs_high_flags: { {k: v['summary_counts']['risk_flags_high'] for k, v in diffs.items()} }")
+    print(
+        f"  spec_dflash draft VRAM: {dm['full_draft_bytes'] / mib:.1f} MiB "
+        f"(weights={dm['weight_only_bytes'] / mib:.1f} MiB, "
+        f"kv_ring={dm['kv_pool_bytes'] / mib:.1f} MiB, "
+        f"workspace={dm['workspace_and_graph_bytes'] / mib:.1f} MiB)"
+    )
     print(f"  shortlist (K={sl['budget_k']}): {sl['shortlist_ids']} (worst_case_regret={sl['worst_case_regret']:.4f})")
     print(f"  pre_probe_top_voi: {pre_top} | post_probe_live: {report['hypothesis_evaluation']['live_hypothesis_ids']}")
     print(f"  checklist_passed: {report['checklist_passed']} (simpy_parity={report['simpy_parity']['status']})")

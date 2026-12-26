@@ -67,6 +67,7 @@ from .research import (
     device_from_dict,
     quant_policy_from_spec,
     run_research_study,
+    run_uncertainty_sensitivity,
 )
 from .runner import replay
 from .workspace import Block, Workspace, subsystem
@@ -157,6 +158,7 @@ __all__ = [
     "replay",
     "run_microbench",
     "run_research_study",
+    "run_uncertainty_sensitivity",
     "run_workspace_dse",
     "subsystem",
     "templates",
