@@ -1,12 +1,14 @@
 """Discover and replace versioned model blocks on the existing assembly interface."""
 
 from .arch import (
+    DraftMemorySpec,
     EfficiencySpec,
     MemoryBudget,
     ModelArch,
     ParallelSpec,
     derive_layer_params,
     derive_operator_specs,
+    estimate_draft_memory_bytes,
     estimate_memory_budget,
 )
 from .calibration import (
@@ -109,6 +111,7 @@ __all__ = [
     "DevicePorts",
     "DeviceSpec",
     "DispatchSpec",
+    "DraftMemorySpec",
     "EfficiencySpec",
     "FP16",
     "FP32",
@@ -141,6 +144,7 @@ __all__ = [
     "detect_bottleneck_shifts",
     "device",
     "device_from_dict",
+    "estimate_draft_memory_bytes",
     "estimate_memory_budget",
     "extract_bottleneck",
     "gpu",

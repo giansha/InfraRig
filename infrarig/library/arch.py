@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -856,16 +856,144 @@ def _pos_rational_ge_one(value: int | str | Fraction, name: str) -> Fraction:
 
 
 @dataclass(frozen=True)
+class DraftMemorySpec:
+    """Per-device memory sizing specification for a draft or auxiliary model.
+
+    Mathematical Model:
+        Captures static weights, KV cache ring/pool, optional recurrent state pool (with
+        checkpoint/rollback multiplier ``m_rec >= 1``), and CUDA/runtime workspace and graph
+        reserves for a colocated draft or auxiliary model on the same device:
+
+            B_w    = weight_bytes                        if weight_bytes is not None
+                     else derive_layer_params(arch, device, quant, parallel)["summary"]["total_weight_bytes"]
+            B_kv   = kv_total_tokens * kv_bytes_per_token(arch, quant, parallel)
+            B_rec  = ceil(recurrent_state_slots * linear_state_bytes_per_seq(arch, quant, parallel) * m_rec)
+            B_ws   = workspace_and_graph_bytes
+            B_tot  = B_w + B_kv + B_rec + B_ws
+
+        When ``arch is None``, geometry-derived per-token KV and per-sequence recurrent terms
+        default to ``0`` and ``weight_bytes`` must be supplied explicitly.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` full-stack memory capacity budgeting; speculative decoding
+        colocated draft serving footprint decomposition (e.g., DFlash2 draft KV ring + workspace).
+
+    Applicability:
+        Pre-run VRAM capacity planning for speculative decoding draft models, EAGLE/DFlash
+        auxiliary heads, or reward/verifier models colocated alongside a target LLM.
+
+    Simplifications & Omissions:
+        - Assumes explicit caller-provided ``workspace_and_graph_bytes`` rather than modeling
+          framework allocator fragmentation, CUDA context overhead, or kernel scratchpad sizing.
+        - Does not automatically subtract tied/shared embeddings or ``lm_head`` weights unless
+          the caller supplies an explicit ``weight_bytes`` override.
+    """
+
+    arch: ModelArch | None = None
+    quant: QuantPolicy = field(default_factory=QuantPolicy)
+    parallel: ParallelSpec = field(default_factory=ParallelSpec)
+    weight_bytes: int | None = None
+    kv_total_tokens: int = 0
+    recurrent_state_slots: int = 0
+    recurrent_state_multiplier: int | str | Fraction = 1
+    workspace_and_graph_bytes: int = 0
+
+    def __post_init__(self) -> None:
+        if self.arch is None and self.weight_bytes is None:
+            raise ValueError("DraftMemorySpec requires at least one of arch or weight_bytes")
+        if self.weight_bytes is not None:
+            _nonneg_int(self.weight_bytes, "weight_bytes")
+        _nonneg_int(self.kv_total_tokens, "kv_total_tokens")
+        _nonneg_int(self.recurrent_state_slots, "recurrent_state_slots")
+        _pos_rational_ge_one(self.recurrent_state_multiplier, "recurrent_state_multiplier")
+        _nonneg_int(self.workspace_and_graph_bytes, "workspace_and_graph_bytes")
+
+
+def estimate_draft_memory_bytes(spec: DraftMemorySpec, device: DeviceSpec) -> dict[str, Any]:
+    """Compute an exact per-device memory breakdown for a colocated draft or auxiliary model.
+
+    Mathematical Model:
+        Evaluates the additive draft-model footprint in exact integer bytes:
+
+            weight_bytes              = spec.weight_bytes (if given) else derived total_weight_bytes
+            kv_pool_bytes             = spec.kv_total_tokens * kv_bytes_per_token
+            recurrent_pool_bytes      = ceil(spec.recurrent_state_slots * linear_state_bytes_per_seq * m_rec)
+            workspace_and_graph_bytes = spec.workspace_and_graph_bytes
+            total_bytes               = weight_bytes + kv_pool_bytes + recurrent_pool_bytes + workspace_and_graph_bytes
+
+        Emits an explicit warning when ``weight_bytes > 0`` and both ``kv_pool_bytes == 0`` and
+        ``workspace_and_graph_bytes == 0`` to flag weight-only underestimation risk. Also warns
+        if ``arch is None`` while nonzero ``kv_total_tokens`` or ``recurrent_state_slots`` are
+        supplied, because per-token/per-sequence bytes cannot be derived without geometry.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` full-stack memory capacity budgeting; speculative decoding
+        colocated draft VRAM observations (weight-only lower bound vs KV ring + workspace).
+
+    Applicability:
+        Standalone sizing of speculative draft or auxiliary models, or composition into
+        ``estimate_memory_budget(..., draft_memory=spec)`` across any ``DeviceSpec`` target.
+
+    Simplifications & Omissions:
+        - Uses ``derive_layer_params(spec.arch, device, spec.quant, spec.parallel)`` for KV,
+          recurrent-state, and non-overridden weight totals; omits dynamic allocator
+          fragmentation, CUDA graph capture peak spikes, and framework-specific ring padding.
+        - Does not infer hidden runtime workspaces when ``workspace_and_graph_bytes`` is zero.
+    """
+    derived_weight_bytes = 0
+    kv_bpt = 0
+    lin_bps = 0
+    if spec.arch is not None:
+        summary = derive_layer_params(spec.arch, device, spec.quant, spec.parallel)["summary"]
+        derived_weight_bytes = _nonneg_int(
+            summary["total_weight_bytes"], "summary.total_weight_bytes"
+        )
+        kv_bpt = _nonneg_int(summary.get("kv_bytes_per_token", 0), "summary.kv_bytes_per_token")
+        lin_bps = _nonneg_int(
+            summary.get("linear_state_bytes_per_seq", 0), "summary.linear_state_bytes_per_seq"
+        )
+
+    weight_bytes = spec.weight_bytes if spec.weight_bytes is not None else derived_weight_bytes
+    rec_mult = _pos_rational_ge_one(spec.recurrent_state_multiplier, "recurrent_state_multiplier")
+    kv_pool_bytes = spec.kv_total_tokens * kv_bpt
+    recurrent_pool_bytes = _ceil_int(Fraction(spec.recurrent_state_slots * lin_bps) * rec_mult)
+    workspace_and_graph_bytes = spec.workspace_and_graph_bytes
+    total_bytes = weight_bytes + kv_pool_bytes + recurrent_pool_bytes + workspace_and_graph_bytes
+
+    warnings: list[str] = []
+    if spec.arch is None and (spec.kv_total_tokens > 0 or spec.recurrent_state_slots > 0):
+        warnings.append(
+            "draft model kv_total_tokens/recurrent_state_slots require arch geometry; "
+            "derived KV and recurrent pools defaulted to 0 bytes"
+        )
+    if weight_bytes > 0 and kv_pool_bytes == 0 and workspace_and_graph_bytes == 0:
+        warnings.append(
+            "draft model accounts for weights only; omitting draft KV ring and CUDA/runtime "
+            "workspace can severely underestimate VRAM footprint"
+        )
+
+    return {
+        "weight_bytes": weight_bytes,
+        "kv_pool_bytes": kv_pool_bytes,
+        "recurrent_pool_bytes": recurrent_pool_bytes,
+        "workspace_and_graph_bytes": workspace_and_graph_bytes,
+        "total_bytes": total_bytes,
+        "warnings": warnings,
+    }
+
+
+@dataclass(frozen=True)
 class MemoryBudget:
     """Full-stack per-device memory footprint and headroom analysis.
 
     Mathematical Model:
         Aggregates static weights, KV cache pool, recurrent state pool (with optional framework
-        checkpoint/rollback buffer multiplier ``m_rec >= 1``), graph/runtime reserves, and dynamic
-        activation/workspace scratchpad:
+        checkpoint/rollback buffer multiplier ``m_rec >= 1``), graph/runtime reserves, dynamic
+        activation/workspace scratchpad, and optional colocated draft/auxiliary model memory:
 
             kv_pool_bytes        = kv_total_tokens * kv_bytes_per_token
             recurrent_pool_bytes = ceil(recurrent_state_slots * linear_state_bytes_per_seq * m_rec)
+            draft_memory_bytes   = estimate_draft_memory_bytes(draft_memory, device)["total_bytes"] (else 0)
             total_required_bytes = (
                 model_weight_bytes
                 + extra_weight_bytes
@@ -873,6 +1001,7 @@ class MemoryBudget:
                 + recurrent_pool_bytes
                 + graph_and_runtime_bytes
                 + activation_scratch_bytes
+                + draft_memory_bytes
             )
 
         Against usable device memory ``C_usable = floor(C_device * usable_memory_fraction_bps / 10_000)``
@@ -893,8 +1022,9 @@ class MemoryBudget:
 
     Simplifications & Omissions:
         - Requires explicit caller-provided budgets for ``extra_weight_bytes``,
-          ``graph_and_runtime_bytes``, and ``activation_scratch_bytes`` rather than hardcoding
-          allocator fragmentation or OS/driver reservation heuristics.
+          ``graph_and_runtime_bytes``, ``activation_scratch_bytes``, and draft
+          ``workspace_and_graph_bytes`` rather than hardcoding allocator fragmentation or
+          OS/driver reservation heuristics.
         - Represents framework-specific auxiliary state caches (e.g. radix checkpoint buffers) via
           the scalar ``recurrent_state_multiplier``.
     """
@@ -913,9 +1043,16 @@ class MemoryBudget:
     utilization_bps: int | None
     exceeds_capacity: bool
     warnings: tuple[str, ...] = ()
+    draft_memory_bytes: int = 0
+    draft_breakdown: Mapping[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize budget breakdown into a JSON-compatible dictionary."""
+        draft_dict: dict[str, Any] | None = None
+        if self.draft_breakdown is not None:
+            draft_dict = dict(self.draft_breakdown)
+            if "warnings" in draft_dict:
+                draft_dict["warnings"] = list(draft_dict["warnings"])
         return {
             "device_capacity_bytes": self.device_capacity_bytes,
             "usable_capacity_bytes": self.usable_capacity_bytes,
@@ -925,6 +1062,8 @@ class MemoryBudget:
             "recurrent_pool_bytes": self.recurrent_pool_bytes,
             "graph_and_runtime_bytes": self.graph_and_runtime_bytes,
             "activation_scratch_bytes": self.activation_scratch_bytes,
+            "draft_memory_bytes": self.draft_memory_bytes,
+            "draft_breakdown": draft_dict,
             "total_required_bytes": self.total_required_bytes,
             "headroom_bytes": self.headroom_bytes,
             "overflow_bytes": self.overflow_bytes,
@@ -946,12 +1085,26 @@ def estimate_memory_budget(
     activation_scratch_bytes: int = 0,
     usable_memory_fraction_bps: int = 10_000,
     high_watermark_bps: int = 9_500,
+    draft_memory: DraftMemorySpec | None = None,
 ) -> MemoryBudget:
     """Compute a full-stack per-device ``MemoryBudget`` from ``derive_layer_params()['summary']``.
 
     Mathematical Model:
-        See ``MemoryBudget`` for exact pool summation, usable-capacity scaling, signed headroom,
-        utilization basis points, and overflow/high-watermark warning criteria.
+        See ``MemoryBudget`` and ``estimate_draft_memory_bytes`` for exact pool summation,
+        optional draft/auxiliary model accounting, usable-capacity scaling, signed headroom,
+        utilization basis points, and overflow/high-watermark/draft warning criteria.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` full-stack memory capacity budgeting; Kwon et al.
+        PagedAttention (SOSP 2023).
+
+    Applicability:
+        Pre-run capacity verification across target-only and colocated speculative-decoding
+        deployments on GPUs, NPUs, TPUs, and custom ``DeviceSpec`` targets.
+
+    Simplifications & Omissions:
+        - See ``MemoryBudget`` and ``DraftMemorySpec``; omits implicit allocator fragmentation,
+          driver reserves, and runtime workspace inference when not supplied by the caller.
     """
     model_w = _nonneg_int(summary["total_weight_bytes"], "summary.total_weight_bytes")
     kv_bpt = _nonneg_int(summary.get("kv_bytes_per_token", 0), "summary.kv_bytes_per_token")
@@ -967,9 +1120,17 @@ def estimate_memory_budget(
     usable_bps = _bps_range(usable_memory_fraction_bps, "usable_memory_fraction_bps")
     warn_bps = _bps_range(high_watermark_bps, "high_watermark_bps")
 
+    draft_info: dict[str, Any] | None = None
+    draft_bytes = 0
+    draft_warnings: list[str] = []
+    if draft_memory is not None:
+        draft_info = estimate_draft_memory_bytes(draft_memory, device)
+        draft_bytes = draft_info["total_bytes"]
+        draft_warnings = list(draft_info["warnings"])
+
     kv_pool_b = kv_toks * kv_bpt
     rec_pool_b = _ceil_int(Fraction(rec_slots * lin_bps) * rec_mult)
-    total_req = model_w + extra_w + kv_pool_b + rec_pool_b + rt_bytes + act_bytes
+    total_req = model_w + extra_w + kv_pool_b + rec_pool_b + rt_bytes + act_bytes + draft_bytes
 
     cap = device.memory_capacity_bytes()
     warnings_list: list[str] = []
@@ -997,6 +1158,7 @@ def estimate_memory_budget(
                 f"device memory utilization ({util_bps / 100:.2f}%) reached high watermark "
                 f"({warn_bps / 100:.2f}%): low headroom ({headroom} B) for fragmentation or scratchpad growth"
             )
+    warnings_list.extend(draft_warnings)
 
     return MemoryBudget(
         device_capacity_bytes=cap,
@@ -1013,4 +1175,6 @@ def estimate_memory_budget(
         utilization_bps=util_bps,
         exceeds_capacity=exceeds,
         warnings=tuple(warnings_list),
+        draft_memory_bytes=draft_bytes,
+        draft_breakdown=draft_info,
     )
