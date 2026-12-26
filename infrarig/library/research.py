@@ -1,0 +1,1690 @@
+"""Layer 2 cross-model migration auditor and heterogeneous research study runner.
+
+Mathematical Model:
+    1. Memory Regime & Delta Accounting (``audit_model_migration``):
+       For source profile ``S`` and target profile ``T``, computes exact per-rank
+       weight, KV-pool, recurrent-state, runtime, and scratchpad footprints via
+       ``derive_layer_params()`` and ``estimate_memory_budget()``. Capacity regime
+       classifies each profile against usable memory ``C_usable`` and watermark
+       ``w_bps`` as ``"overflow"`` (``total_required > C_usable``),
+       ``"high_watermark"`` (``utilization_bps >= w_bps``), ``"safe"``, or
+       ``"unbounded"`` (when device capacity is unspecified).
+
+    2. Four-Tier Structural Operator Migration Coverage:
+       Partitions derived operator specs by structural family key:
+           family_key(op_kind, sig) = ("gqa_attention", "indexer")  if op_kind == "gqa_attention" and include_pv == 0
+                                    = ("gqa_attention", "full")     if op_kind == "gqa_attention" and include_pv == 1
+                                    = (op_kind, "default")          otherwise.
+       Each target role is classified in strict precedence order:
+       - ``"exact_calibrated"``: exact match in ``CalibrationStore`` for
+         ``(hardware_id, backend, op_kind, signature)``; also runs
+         ``evaluate_calibration_diagnostics()`` and checks whether reference
+         prefill/decode points lie inside the measured envelope.
+       - ``"same_family_extrapolated"``: source contains the same ``family_key``
+         (preferring identical ``role`` name when present) with matching precision
+         bitwidths and compute keys, differing only in geometry.
+       - ``"quant_or_backend_changed"``: source contains the same ``family_key``
+         but bitwidths or compute keys changed (invalidating empirical efficiency
+         reuse).
+       - ``"unseen_operator_family"``: ``family_key`` is absent from source.
+
+    3. Roofline-Weighted Microbenchmark Prioritization:
+       For each target role ``r`` with depth ``L_r``, computes exact single-layer
+       100% theoretical roofline solo time ``t_roof(r, p) * L_r`` at prefill and
+       decode reference points using ``_single_layer_roofline_ns()``. Roles with
+       ``token_mode == "active_seqs"`` (such as ``lm_head``) evaluate prefill at
+       ``tokens = 1`` rather than ``ref_prefill_tokens``. Relative shares are:
+           share_phase(r) = T_r(phase) / sum_j T_j(phase),
+           max_roofline_share(r) = max(share_prefill(r), share_decode(r)).
+       Uncalibrated roles rank by ``(-max_roofline_share, role)`` alongside
+       task counts and sample task IDs from ``build_bench_plan()``.
+
+    4. Heterogeneous Study Orchestration & Auto Decision-Regret Span (``run_research_study``):
+       Compiles each ``VariantSpec.build_model(scenario)`` into a Schema v1
+       ``Model``, memoizes replay artifacts strictly by canonical ``model.sha256``,
+       preserves exact ``int``/``Fraction`` metrics into Layer 1 three-valued
+       constraints and Pareto/shortlist kernels, computes structural
+       ``model_diff()`` against ``baseline_id``, and detects bottleneck shifts.
+       When ``decision_regret_span is None`` and surviving hypotheses predict
+       ``>= 2`` distinct evaluated variants, computes:
+           R_span = max_{s} max_{a, b} |z(a, s) - z(b, s)| / max(|min(z(a, s), z(b, s))|, 1e-12),
+       returning ``1.0`` if any referenced decision is non-feasible in a scenario,
+       and otherwise falling back to finite ``shortlist["worst_case_regret"]`` or ``0.0``.
+
+Reference(s):
+    docs/zh/ARCHITECTURE_V03B.md (Sections 4.2, 4.3, and 5),
+    docs/zh/ARCHITECTURE_V03A.md,
+    infrarig/analysis/research.py (Layer 1 contract),
+    infrarig/library/arch.py,
+    infrarig/library/calibration.py, and
+    infrarig/library/dse.py.
+
+Applicability:
+    Pure Python standard library Layer 2 migration auditing and multi-variant
+    heterogeneous study orchestration across GPU, NPU, and TPU ``DeviceSpec``
+    models (with optional lazy ``SimPyScheduler`` parity checks when
+    ``verify_simpy_sample > 0``). All outputs serialize strictly under
+    ``json.dumps(..., sort_keys=True, allow_nan=False)``.
+
+Simplifications & Omissions:
+    - Operator roofline prioritization assumes additive sequential layer times
+      and omits inter-operator fusion, L2 residency carryover, and communication
+      overlap when ranking missing microbenchmark roles.
+    - Reference-envelope checks use axis-aligned min/max bounding intervals per
+      phase rather than convex hulls over ``(tokens, kv_len)``.
+    - ``device_from_dict()`` intentionally excludes vendor SKU presets; callers
+      supply explicit vendor-neutral compute rates, memory bandwidths, and capacities.
+    - Dual-backend ``SimPyScheduler`` parity checks are skipped when a custom
+      ``replay_fn`` hook is supplied.
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import math
+import time
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from fractions import Fraction
+from pathlib import Path
+from typing import Any, Literal
+
+from infrarig.analysis.dse import (
+    ConstraintSpec,
+    EvaluationRecord,
+    ObjectiveSpec,
+    _json_number,
+    _json_sanitize,
+    _record_to_dict,
+    _signed_value,
+    _validate_finite_real,
+    _validate_nonempty_str,
+    _validate_nonneg_int,
+    _validate_objectives,
+    evaluate_constraints,
+    select_shortlist,
+)
+from infrarig.analysis.research import (
+    HypothesisSpec,
+    ObservationAnchor,
+    ProbeCandidate,
+    StudyKind,
+    build_research_report,
+    evaluate_hypotheses,
+    model_diff,
+    plan_discriminating_probes,
+)
+from infrarig.assembly import Model
+from infrarig.core.schedulers import HeapScheduler
+
+from .arch import (
+    EfficiencySpec,
+    MemoryBudget,
+    ModelArch,
+    ParallelSpec,
+    derive_layer_params,
+    derive_operator_specs,
+    estimate_memory_budget,
+)
+from .calibration import (
+    CalibrationRecord,
+    CalibrationStore,
+    _single_layer_roofline_ns,
+    build_bench_plan,
+    evaluate_calibration_diagnostics,
+)
+from .dse import (
+    _compile_model,
+    _infer_fidelity,
+    _obj_numeric_equal,
+    detect_bottleneck_shifts,
+    extract_bottleneck,
+)
+from .hardware import GPU, NPU, TPU, DeviceSpec, DispatchSpec
+from .quant import (
+    BF16,
+    FP8,
+    FP16,
+    FP32,
+    INT8,
+    MXFP4,
+    NVFP4,
+    W4A16_G128,
+    DType,
+    QuantPolicy,
+    QuantRule,
+)
+from .runner import replay_with_artifacts
+from .workspace import Workspace
+
+_EPS_DENOM = 1e-12
+_VALID_STUDY_KINDS = ("migration", "optimization_comparison", "hybrid_diagnosis")
+_SEVERITY_RANK = {"high": 0, "medium": 1, "low": 2, "info": 3}
+
+_STANDARD_DTYPES: dict[str, DType] = {
+    "fp32": FP32,
+    "fp16": FP16,
+    "bf16": BF16,
+    "fp8": FP8,
+    "int8": INT8,
+    "nvfp4": NVFP4,
+    "mxfp4": MXFP4,
+    "w4a16_g128": W4A16_G128,
+}
+
+_MIGRATION_TIERS = (
+    "exact_calibrated",
+    "same_family_extrapolated",
+    "quant_or_backend_changed",
+    "unseen_operator_family",
+)
+
+
+def _require_pos_int(value: Any, label: str) -> int:
+    if type(value) is not int or value <= 0:
+        raise ValueError(f"{label} must be a positive integer, got {value!r}")
+    return value
+
+
+def _require_nonneg_int(value: Any, label: str) -> int:
+    if type(value) is not int or value < 0:
+        raise ValueError(f"{label} must be a nonnegative integer, got {value!r}")
+    return value
+
+
+def _optional_pos_int(value: Any, label: str) -> int | None:
+    if value is None:
+        return None
+    return _require_pos_int(value, label)
+
+
+def _parse_rates_map(raw: Any, label: str) -> dict[str, int]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"{label} must be a mapping of precision key to positive int")
+    out: dict[str, int] = {}
+    for k, v in raw.items():
+        if not isinstance(k, str) or not k.strip():
+            raise ValueError(f"{label} contains invalid key {k!r}")
+        out[k.strip().lower()] = _require_pos_int(v, f"{label}[{k!r}]")
+    return out
+
+
+def _parse_dispatch_spec(raw: Any, default: DispatchSpec) -> DispatchSpec:
+    if raw is None:
+        return default
+    if isinstance(raw, DispatchSpec):
+        return raw
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"dispatch_spec must be a mapping, got {type(raw).__name__}")
+    mode = str(raw.get("mode", default.mode)).strip()
+    if not mode:
+        raise ValueError("dispatch_spec.mode must be a non-empty string")
+    eager = _require_nonneg_int(
+        raw.get("eager_launch_ns", default.eager_launch_ns),
+        "dispatch_spec.eager_launch_ns",
+    )
+    graph = _require_nonneg_int(
+        raw.get("graph_launch_ns", default.graph_launch_ns),
+        "dispatch_spec.graph_launch_ns",
+    )
+    return DispatchSpec(mode=mode, eager_launch_ns=eager, graph_launch_ns=graph)
+
+
+def device_from_dict(data: Mapping[str, Any]) -> DeviceSpec:
+    """Load a vendor-neutral ``GPU``, ``NPU``, or ``TPU`` ``DeviceSpec`` from a JSON mapping.
+
+    Mathematical Model:
+        Constructs a typed physical accelerator specification parameterized solely by
+        caller-supplied reference compute rates ``R_base`` (FLOP/ns), precision peak
+        tables ``{k: R_k}`` (yielding exact rational multipliers ``R_k / R_base``),
+        primary memory bandwidth ``B_mem`` (B/ns), optional memory capacity (bytes),
+        optional copy/SDMA/VMEM tiers, and launch ``DispatchSpec`` latencies.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V03B.md (Section 5) and
+        infrarig/library/hardware/devices.py.
+
+    Applicability:
+        CLI and programmatic JSON loading across ``arch_family`` in
+        ``{"gpu", "npu", "tpu"}``. Intentionally provides zero vendor SKU presets.
+
+    Simplifications & Omissions:
+        Validates positive integer capacities and rates verbatim; does not infer
+        undisclosed precision rates beyond each ``DeviceSpec`` class's built-in
+        fallback order.
+    """
+    if not isinstance(data, Mapping):
+        raise ValueError(f"device spec must be a mapping, got {type(data).__name__}")
+    family = str(data.get("arch_family", "")).strip().lower()
+    if family not in ("gpu", "npu", "tpu"):
+        raise ValueError(
+            f"device arch_family must be one of ('gpu', 'npu', 'tpu'), got {data.get('arch_family')!r}"
+        )
+
+    memory = _require_pos_int(data.get("memory"), f"{family}.memory")
+    memory_bytes = _optional_pos_int(data.get("memory_bytes"), f"{family}.memory_bytes")
+
+    if family == "gpu":
+        default_dispatch = DispatchSpec("cuda_graph", eager_launch_ns=5_000, graph_launch_ns=2_000)
+        return GPU(
+            compute=_require_pos_int(data.get("compute"), "gpu.compute"),
+            memory=memory,
+            compute_rates=_parse_rates_map(data.get("compute_rates"), "gpu.compute_rates"),
+            memory_bytes=memory_bytes,
+            copy_bw=_optional_pos_int(data.get("copy_bw"), "gpu.copy_bw"),
+            dispatch_spec=_parse_dispatch_spec(data.get("dispatch_spec"), default_dispatch),
+        )
+
+    if family == "npu":
+        default_dispatch = DispatchSpec("acl_graph", eager_launch_ns=6_000, graph_launch_ns=2_500)
+        return NPU(
+            cube=_require_pos_int(data.get("cube"), "npu.cube"),
+            vector=_require_pos_int(data.get("vector"), "npu.vector"),
+            memory=memory,
+            cube_rates=_parse_rates_map(data.get("cube_rates"), "npu.cube_rates"),
+            vector_rates=_parse_rates_map(data.get("vector_rates"), "npu.vector_rates"),
+            memory_bytes=memory_bytes,
+            sdma_bw=_optional_pos_int(data.get("sdma_bw"), "npu.sdma_bw"),
+            dispatch_spec=_parse_dispatch_spec(data.get("dispatch_spec"), default_dispatch),
+        )
+
+    # family == "tpu"
+    default_dispatch = DispatchSpec("xla_compiled", eager_launch_ns=0, graph_launch_ns=0)
+    return TPU(
+        mxu=_require_pos_int(data.get("mxu"), "tpu.mxu"),
+        vpu=_require_pos_int(data.get("vpu"), "tpu.vpu"),
+        memory=memory,
+        mxu_rates=_parse_rates_map(data.get("mxu_rates"), "tpu.mxu_rates"),
+        vpu_rates=_parse_rates_map(data.get("vpu_rates"), "tpu.vpu_rates"),
+        memory_bytes=memory_bytes,
+        vmem_bw=_optional_pos_int(data.get("vmem_bw"), "tpu.vmem_bw"),
+        vmem_bytes=_optional_pos_int(data.get("vmem_bytes"), "tpu.vmem_bytes"),
+        dispatch_spec=_parse_dispatch_spec(data.get("dispatch_spec"), default_dispatch),
+    )
+
+
+def _parse_dtype_entry(raw: Any, label: str) -> DType:
+    if isinstance(raw, DType):
+        return raw
+    if isinstance(raw, str):
+        key = raw.strip().lower()
+        if key in _STANDARD_DTYPES:
+            return _STANDARD_DTYPES[key]
+        raise ValueError(
+            f"unknown dtype {raw!r} in {label}; expected one of {sorted(_STANDARD_DTYPES)}"
+        )
+    if isinstance(raw, Mapping):
+        name = raw.get("name")
+        bits = raw.get("bits")
+        compute_key = raw.get("compute_key")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"{label}.name must be a non-empty string")
+        if bits is None:
+            raise ValueError(f"{label}.bits is required")
+        if not isinstance(compute_key, str) or not compute_key.strip():
+            raise ValueError(f"{label}.compute_key must be a non-empty string")
+        return DType(name=name.strip(), bits=bits, compute_key=compute_key.strip())
+    raise ValueError(f"invalid dtype entry in {label}: {raw!r}")
+
+
+def _parse_quant_rule(raw: Any, label: str) -> QuantRule:
+    if isinstance(raw, QuantRule):
+        return raw
+    if isinstance(raw, str):
+        dt = _parse_dtype_entry(raw, label)
+        if raw.strip().lower() == "w4a16_g128":
+            return QuantRule(weight=dt, activation=BF16, compute_key=dt.compute_key)
+        return QuantRule(weight=dt, activation=dt, compute_key=dt.compute_key)
+    if not isinstance(raw, Mapping):
+        raise ValueError(f"{label} must be a dtype string or mapping, got {type(raw).__name__}")
+    allowed = {"weight", "activation", "compute_key", "qk_compute_key", "pv_compute_key"}
+    unknown = set(raw.keys()) - allowed
+    if unknown:
+        raise ValueError(f"{label} contains unknown QuantRule field(s): {sorted(unknown)}")
+    return QuantRule(
+        weight=_parse_dtype_entry(raw["weight"], f"{label}.weight") if raw.get("weight") is not None else None,
+        activation=(
+            _parse_dtype_entry(raw["activation"], f"{label}.activation")
+            if raw.get("activation") is not None
+            else None
+        ),
+        compute_key=raw.get("compute_key"),
+        qk_compute_key=raw.get("qk_compute_key"),
+        pv_compute_key=raw.get("pv_compute_key"),
+    )
+
+
+def quant_policy_from_spec(
+    spec: str | Mapping[str, Any] | None,
+    *,
+    hf_config: Mapping[str, Any] | None = None,
+) -> QuantPolicy:
+    """Construct a ``QuantPolicy`` from a preset name, ``"auto"``, or custom JSON mapping.
+
+    Mathematical Model:
+        Maps quantization descriptors onto exact rational bitwidth ``DType`` triples
+        ``(weight, activation, kv_cache, recurrent_state)`` plus optional per-scope
+        ``QuantRule`` overrides. Weight-only preset ``"w4a16_g128"`` assigns
+        ``weight = W4A16_G128`` (``33/8`` bits/elem) and retains ``activation = BF16``
+        (``16`` bits/elem). Passing ``None`` or ``"auto"`` delegates to
+        ``QuantPolicy.from_hf_config(hf_config)`` when ``hf_config`` is supplied,
+        otherwise defaults to BF16/FP32 ``QuantPolicy()``.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V03B.md (Section 5) and infrarig/library/quant.py.
+
+    Applicability:
+        CLI and programmatic quantization policy loading for ``bf16``, ``fp16``,
+        ``fp32``, ``fp8``, ``int8``, ``nvfp4``, ``mxfp4``, ``w4a16_g128``, or custom
+        mapping specs (``default``, ``weight``, ``activation``, ``kv``/``kv_cache``,
+        ``recurrent_state``, ``rules``/``overrides``).
+
+    Simplifications & Omissions:
+        Uniform preset names (other than ``w4a16_g128``) set both ``weight`` and
+        ``activation`` to the named dtype while keeping ``kv_cache = BF16`` and
+        ``recurrent_state = FP32`` unless specified in a custom mapping.
+    """
+    if isinstance(spec, QuantPolicy):
+        return spec
+    if spec is None:
+        return QuantPolicy.from_hf_config(hf_config) if hf_config is not None else QuantPolicy()
+    if isinstance(spec, str):
+        key = spec.strip().lower()
+        if not key:
+            raise ValueError("quant spec string must be non-empty")
+        if key == "auto":
+            return QuantPolicy.from_hf_config(hf_config) if hf_config is not None else QuantPolicy()
+        if key not in _STANDARD_DTYPES:
+            raise ValueError(
+                f"unknown quant spec {spec!r}; expected 'auto' or one of {sorted(_STANDARD_DTYPES)}"
+            )
+        dt = _STANDARD_DTYPES[key]
+        if key == "w4a16_g128":
+            return QuantPolicy(weight=dt, activation=BF16, kv_cache=BF16, recurrent_state=FP32)
+        if key in ("fp16", "fp32", "bf16"):
+            return QuantPolicy(weight=dt, activation=dt, kv_cache=dt, recurrent_state=FP32)
+        return QuantPolicy(weight=dt, activation=dt, kv_cache=BF16, recurrent_state=FP32)
+
+    if not isinstance(spec, Mapping):
+        raise ValueError(
+            f"quant spec must be None, str, or mapping, got {type(spec).__name__}"
+        )
+
+    allowed_keys = {
+        "default",
+        "weight",
+        "activation",
+        "kv",
+        "kv_cache",
+        "recurrent_state",
+        "rules",
+        "overrides",
+    }
+    unknown = set(spec.keys()) - allowed_keys
+    if unknown:
+        raise ValueError(f"quant spec contains unknown field(s): {sorted(unknown)}")
+
+    default_w = BF16
+    default_a = BF16
+    if spec.get("default") is not None:
+        raw_def = spec["default"]
+        if isinstance(raw_def, str) and raw_def.strip().lower() == "w4a16_g128":
+            default_w = W4A16_G128
+            default_a = BF16
+        else:
+            def_dt = _parse_dtype_entry(raw_def, "quant.default")
+            default_w = def_dt
+            default_a = def_dt
+
+    weight = (
+        _parse_dtype_entry(spec["weight"], "quant.weight")
+        if spec.get("weight") is not None
+        else default_w
+    )
+    activation = (
+        _parse_dtype_entry(spec["activation"], "quant.activation")
+        if spec.get("activation") is not None
+        else default_a
+    )
+    raw_kv = spec["kv_cache"] if spec.get("kv_cache") is not None else spec.get("kv")
+    kv_cache = _parse_dtype_entry(raw_kv, "quant.kv_cache") if raw_kv is not None else BF16
+    rec_state = (
+        _parse_dtype_entry(spec["recurrent_state"], "quant.recurrent_state")
+        if spec.get("recurrent_state") is not None
+        else FP32
+    )
+
+    raw_rules = spec["overrides"] if spec.get("overrides") is not None else spec.get("rules")
+    overrides: dict[str, QuantRule] = {}
+    if raw_rules is not None:
+        if not isinstance(raw_rules, Mapping):
+            raise ValueError("quant.overrides/rules must be a mapping")
+        for scope, rule_val in raw_rules.items():
+            if not isinstance(scope, str) or not scope.strip():
+                raise ValueError(f"quant override scope must be a non-empty string, got {scope!r}")
+            overrides[scope.strip()] = _parse_quant_rule(rule_val, f"quant.overrides[{scope!r}]")
+
+    return QuantPolicy(
+        weight=weight,
+        activation=activation,
+        kv_cache=kv_cache,
+        recurrent_state=rec_state,
+        overrides=overrides,
+    )
+
+
+@dataclass(frozen=True)
+class ModelProfile:
+    """Immutable full-stack profile pairing model geometry, hardware, quant, and memory budgets.
+
+    Mathematical Model:
+        Bundles ``(ModelArch, DeviceSpec, QuantPolicy, ParallelSpec, EfficiencySpec)``
+        together with serving pool parameters ``(kv_total_tokens, recurrent_state_slots,
+        recurrent_state_multiplier, extra_weight_bytes, graph_and_runtime_bytes,
+        activation_scratch_bytes, usable_memory_fraction_bps, high_watermark_bps)`` so
+        ``audit_model_migration()`` evaluates operator signatures and memory headroom
+        transitions reproducibly from one value object.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V03B.md (Section 4.2) and infrarig/library/arch.py.
+
+    Applicability:
+        Cross-model, cross-quantization, and cross-hardware migration auditing across
+        dense, sparse-MoE, and hybrid full+linear-attention architectures.
+
+    Simplifications & Omissions:
+        Memory reserve terms (``extra_weight_bytes``, ``graph_and_runtime_bytes``,
+        ``activation_scratch_bytes``) default to ``0`` unless explicitly configured by
+        the caller.
+    """
+
+    name: str
+    arch: ModelArch
+    device: DeviceSpec
+    quant: QuantPolicy = field(default_factory=QuantPolicy)
+    parallel: ParallelSpec = field(default_factory=ParallelSpec)
+    efficiency: EfficiencySpec = field(default_factory=EfficiencySpec)
+    kv_total_tokens: int = 0
+    recurrent_state_slots: int = 0
+    recurrent_state_multiplier: int | str | Fraction = 1
+    extra_weight_bytes: int = 0
+    graph_and_runtime_bytes: int = 0
+    activation_scratch_bytes: int = 0
+    usable_memory_fraction_bps: int = 10_000
+    high_watermark_bps: int = 9_500
+    routing_skew_bps: int = 0
+    attn_tile_union_factor: int | str | Fraction = 1
+
+    def __post_init__(self) -> None:
+        _validate_nonempty_str(self.name, "ModelProfile.name")
+
+    @classmethod
+    def from_hf_config(
+        cls,
+        name: str,
+        config: Mapping[str, Any],
+        device: DeviceSpec,
+        *,
+        quant: QuantPolicy | None = None,
+        **kwargs: Any,
+    ) -> ModelProfile:
+        """Build a ``ModelProfile`` from a HuggingFace ``config.json`` mapping.
+
+        When ``quant`` is ``None``, automatically derives quantization scopes via
+        ``QuantPolicy.from_hf_config(config)`` so quantized checkpoints are never
+        silently downgraded to BF16.
+        """
+        if not isinstance(config, Mapping):
+            raise ValueError(f"config must be a mapping, got {type(config).__name__}")
+        arch = ModelArch.from_hf_config(dict(config))
+        q_pol = QuantPolicy.from_hf_config(config) if quant is None else quant
+        return cls(name=name, arch=arch, device=device, quant=q_pol, **kwargs)
+
+
+def _operator_family_key(op_kind: str, sig: Mapping[str, Any]) -> tuple[str, str]:
+    if op_kind == "gqa_attention":
+        return ("gqa_attention", "indexer" if int(sig.get("include_pv", 1)) == 0 else "full")
+    return (op_kind, "default")
+
+
+def _precision_compute_key(op_kind: str, sig: Mapping[str, Any]) -> tuple[Any, ...]:
+    if op_kind in ("gemm", "grouped_moe"):
+        return (str(sig["weight_bits"]), str(sig["act_bits"]), str(sig["compute_key"]))
+    if op_kind == "gqa_attention":
+        return (
+            str(sig["kv_bits"]),
+            str(sig["act_bits"]),
+            str(sig["qk_compute_key"]),
+            str(sig["pv_compute_key"]),
+        )
+    if op_kind == "linear_attn":
+        return (str(sig["state_bits"]), str(sig["act_bits"]), str(sig["compute_key"]))
+    return ()
+
+
+def _memory_regime(budget: MemoryBudget, high_watermark_bps: int) -> str:
+    if budget.device_capacity_bytes is None or budget.utilization_bps is None:
+        return "unbounded"
+    if budget.exceeds_capacity:
+        return "overflow"
+    if budget.utilization_bps >= high_watermark_bps:
+        return "high_watermark"
+    return "safe"
+
+
+def _check_axis_range(vals: Sequence[int], target: int, label: str) -> str | None:
+    if not vals:
+        return f"no measured {label} points"
+    lo, hi = min(vals), max(vals)
+    if target < lo or target > hi:
+        return f"{label}={target} outside measured [{lo}, {hi}]"
+    return None
+
+
+def _ref_points_in_envelope(
+    op_kind: str,
+    params: Mapping[str, Any],
+    records: Sequence[CalibrationRecord],
+    *,
+    ref_prefill_tokens: int,
+    ref_decode_tokens: int,
+    ref_kv_len: int,
+) -> tuple[bool, list[str]]:
+    reasons: list[str] = []
+    if not records:
+        return False, ["no calibration records"]
+
+    if op_kind in ("gemm", "grouped_moe", "elementwise"):
+        toks = [int(r.point["tokens"]) for r in records]
+        if op_kind == "gemm" and params.get("token_mode") == "active_seqs":
+            for label, tgt in (("prefill_tokens", 1), ("decode_tokens", ref_decode_tokens)):
+                msg = _check_axis_range(toks, tgt, label)
+                if msg:
+                    reasons.append(msg)
+        else:
+            for label, tgt in (
+                ("prefill_tokens", ref_prefill_tokens),
+                ("decode_tokens", ref_decode_tokens),
+            ):
+                msg = _check_axis_range(toks, tgt, label)
+                if msg:
+                    reasons.append(msg)
+        return (len(reasons) == 0), reasons
+
+    if op_kind == "linear_attn":
+        pref_toks = [int(r.point["tokens"]) for r in records if r.point["phase"] in ("prefill", "any")]
+        dec_toks = [int(r.point["tokens"]) for r in records if r.point["phase"] in ("decode", "any")]
+        msg_p = _check_axis_range(pref_toks, ref_prefill_tokens, "prefill.tokens")
+        msg_d = _check_axis_range(dec_toks, ref_decode_tokens, "decode.tokens")
+        if msg_p:
+            reasons.append(msg_p)
+        if msg_d:
+            reasons.append(msg_d)
+        return (len(reasons) == 0), reasons
+
+    if op_kind == "gqa_attention":
+        pref_recs = [r for r in records if r.point["phase"] in ("prefill", "any")]
+        dec_recs = [r for r in records if r.point["phase"] in ("decode", "any")]
+        pref_kv = max(ref_kv_len, ref_prefill_tokens)
+        msg_pt = _check_axis_range([int(r.point["tokens"]) for r in pref_recs], ref_prefill_tokens, "prefill.tokens")
+        msg_pk = _check_axis_range([int(r.point["kv_len"]) for r in pref_recs], pref_kv, "prefill.kv_len")
+        msg_dt = _check_axis_range([int(r.point["tokens"]) for r in dec_recs], ref_decode_tokens, "decode.tokens")
+        msg_dk = _check_axis_range([int(r.point["kv_len"]) for r in dec_recs], ref_kv_len, "decode.kv_len")
+        for msg in (msg_pt, msg_pk, msg_dt, msg_dk):
+            if msg:
+                reasons.append(msg)
+        return (len(reasons) == 0), reasons
+
+    return False, [f"unsupported op_kind {op_kind!r}"]
+
+
+def _ref_roofline_points(
+    op_kind: str,
+    params: Mapping[str, Any],
+    *,
+    ref_prefill_tokens: int,
+    ref_decode_tokens: int,
+    ref_kv_len: int,
+) -> tuple[tuple[Any, ...], tuple[Any, ...]]:
+    if op_kind == "gemm":
+        if params.get("token_mode") == "active_seqs":
+            return (1,), (ref_decode_tokens,)
+        return (ref_prefill_tokens,), (ref_decode_tokens,)
+    if op_kind in ("grouped_moe", "elementwise"):
+        return (ref_prefill_tokens,), (ref_decode_tokens,)
+    if op_kind == "gqa_attention":
+        return (
+            ("prefill", ref_prefill_tokens, max(ref_kv_len, ref_prefill_tokens)),
+            ("decode", ref_decode_tokens, ref_kv_len),
+        )
+    if op_kind == "linear_attn":
+        return ("prefill", ref_prefill_tokens), ("decode", ref_decode_tokens)
+    raise ValueError(f"unsupported op_kind {op_kind!r}")
+
+
+def _numeric_delta(src: Any, tgt: Any) -> Any:
+    if src is None or tgt is None or isinstance(src, bool) or isinstance(tgt, bool):
+        return None
+    return tgt - src
+
+
+def _profile_memory_budget(profile: ModelProfile, layer_params: Mapping[str, Any]) -> MemoryBudget:
+    return estimate_memory_budget(
+        layer_params["summary"],
+        profile.device,
+        kv_total_tokens=profile.kv_total_tokens,
+        recurrent_state_slots=profile.recurrent_state_slots,
+        recurrent_state_multiplier=profile.recurrent_state_multiplier,
+        extra_weight_bytes=profile.extra_weight_bytes,
+        graph_and_runtime_bytes=profile.graph_and_runtime_bytes,
+        activation_scratch_bytes=profile.activation_scratch_bytes,
+        usable_memory_fraction_bps=profile.usable_memory_fraction_bps,
+        high_watermark_bps=profile.high_watermark_bps,
+    )
+
+
+def audit_model_migration(
+    source: ModelProfile,
+    target: ModelProfile,
+    *,
+    calibration: CalibrationStore | Path | str | None = None,
+    hardware_id: str | None = None,
+    backend: str | None = None,
+    ref_prefill_tokens: int = 2048,
+    ref_decode_tokens: int = 8,
+    ref_kv_len: int = 4096,
+    token_grid: Sequence[int] | None = None,
+    decode_token_grid: Sequence[int] | None = None,
+    kv_len_grid: Sequence[int] | None = None,
+    source_model: Mapping[str, Any] | Any | None = None,
+    target_model: Mapping[str, Any] | Any | None = None,
+) -> dict[str, Any]:
+    """Audit operator coverage, memory transitions, negative-transfer risks, and bench priority.
+
+    Mathematical Model:
+        Compares ``source`` and ``target`` profiles across five deterministic checks:
+        1. Full-stack memory footprint delta and regime transition
+           (``safe``, ``high_watermark``, ``overflow``, or ``unbounded``).
+        2. Four-tier operator migration coverage using structural ``family_key``
+           (splitting ``gqa_attention`` by ``include_pv`` into ``indexer`` vs ``full``)
+           with precedence ``exact_calibrated > same_family_extrapolated >
+           quant_or_backend_changed > unseen_operator_family``.
+        3. Deterministic negative-transfer risk register with unique ``risk_id`` keys
+           (``quant_changed:<role>``, ``unseen_family:<role>``,
+           ``memory_overflow:target``, ``memory_high_watermark:target``,
+           ``device_or_parallel_changed``, ``faster_than_roofline:<role>``,
+           ``out_of_envelope:<role>``).
+        4. Prioritized missing-operator microbench plan built via ``build_bench_plan()``
+           and ranked by descending ``max_roofline_share`` using
+           ``_single_layer_roofline_ns() * layers``. Roles with
+           ``token_mode == "active_seqs"`` (``lm_head``) evaluate prefill at
+           ``tokens = 1`` so prefill roofline share is never inflated by
+           ``ref_prefill_tokens``.
+        5. Optional Schema v1 ``model_diff(source_model, target_model)`` attachment.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V03B.md (Section 4.2),
+        infrarig/library/arch.py, and
+        infrarig/library/calibration.py.
+
+    Applicability:
+        Pre-deployment migration auditing across model families, quantization policies,
+        parallelism splits, and heterogeneous hardware targets. Raises ``ValueError``
+        when ``calibration`` is supplied without ``hardware_id``; synthesizes
+        ``f"{target.device.arch_family}_target"`` (default ``backend="default"``) when
+        both ``calibration`` and ``hardware_id`` are omitted.
+
+    Simplifications & Omissions:
+        - Assumes additive sequential layer roofline times when computing
+          ``max_roofline_share`` without modeling cross-operator fusion or overlap.
+        - Envelope membership checks per-phase min/max axis ranges rather than full
+          joint convex hulls.
+    """
+    if not isinstance(source, ModelProfile):
+        raise ValueError(f"source must be a ModelProfile, got {type(source).__name__}")
+    if not isinstance(target, ModelProfile):
+        raise ValueError(f"target must be a ModelProfile, got {type(target).__name__}")
+    _require_pos_int(ref_prefill_tokens, "ref_prefill_tokens")
+    _require_pos_int(ref_decode_tokens, "ref_decode_tokens")
+    _require_pos_int(ref_kv_len, "ref_kv_len")
+
+    if calibration is not None:
+        if not isinstance(hardware_id, str) or not hardware_id.strip():
+            raise ValueError("hardware_id is required when calibration is provided")
+        eff_hw_id = hardware_id.strip().lower()
+        store: CalibrationStore | None = (
+            CalibrationStore.open(calibration)
+            if isinstance(calibration, (str, Path))
+            else calibration
+        )
+    else:
+        if hardware_id is None or not str(hardware_id).strip():
+            eff_hw_id = f"{target.device.arch_family}_target"
+        else:
+            eff_hw_id = hardware_id.strip().lower()
+        store = None
+
+    eff_backend = (
+        "default" if backend is None or not str(backend).strip() else str(backend).strip().lower()
+    )
+
+    src_params = derive_layer_params(
+        source.arch,
+        source.device,
+        source.quant,
+        source.parallel,
+        source.efficiency,
+        routing_skew_bps=source.routing_skew_bps,
+        attn_tile_union_factor=source.attn_tile_union_factor,
+    )
+    tgt_params = derive_layer_params(
+        target.arch,
+        target.device,
+        target.quant,
+        target.parallel,
+        target.efficiency,
+        routing_skew_bps=target.routing_skew_bps,
+        attn_tile_union_factor=target.attn_tile_union_factor,
+    )
+
+    src_budget = _profile_memory_budget(source, src_params)
+    tgt_budget = _profile_memory_budget(target, tgt_params)
+    src_regime = _memory_regime(src_budget, source.high_watermark_bps)
+    tgt_regime = _memory_regime(tgt_budget, target.high_watermark_bps)
+
+    src_summary = src_params["summary"]
+    tgt_summary = tgt_params["summary"]
+    memory_comparison = {
+        "source_regime": src_regime,
+        "target_regime": tgt_regime,
+        "regime_transition": f"{src_regime} -> {tgt_regime}",
+        "source": {
+            "total_weight_bytes": src_summary["total_weight_bytes"],
+            "active_weight_bytes_t1": src_summary["active_weight_bytes_t1"],
+            "kv_bytes_per_token": src_summary["kv_bytes_per_token"],
+            "linear_state_bytes_per_seq": src_summary["linear_state_bytes_per_seq"],
+            **src_budget.to_dict(),
+        },
+        "target": {
+            "total_weight_bytes": tgt_summary["total_weight_bytes"],
+            "active_weight_bytes_t1": tgt_summary["active_weight_bytes_t1"],
+            "kv_bytes_per_token": tgt_summary["kv_bytes_per_token"],
+            "linear_state_bytes_per_seq": tgt_summary["linear_state_bytes_per_seq"],
+            **tgt_budget.to_dict(),
+        },
+        "delta": {
+            "total_weight_bytes": _numeric_delta(
+                src_summary["total_weight_bytes"], tgt_summary["total_weight_bytes"]
+            ),
+            "active_weight_bytes_t1": _numeric_delta(
+                src_summary["active_weight_bytes_t1"], tgt_summary["active_weight_bytes_t1"]
+            ),
+            "kv_bytes_per_token": _numeric_delta(
+                src_summary["kv_bytes_per_token"], tgt_summary["kv_bytes_per_token"]
+            ),
+            "linear_state_bytes_per_seq": _numeric_delta(
+                src_summary["linear_state_bytes_per_seq"],
+                tgt_summary["linear_state_bytes_per_seq"],
+            ),
+            "total_required_bytes": _numeric_delta(
+                src_budget.total_required_bytes, tgt_budget.total_required_bytes
+            ),
+            "headroom_bytes": _numeric_delta(
+                src_budget.headroom_bytes, tgt_budget.headroom_bytes
+            ),
+            "utilization_bps": _numeric_delta(
+                src_budget.utilization_bps, tgt_budget.utilization_bps
+            ),
+        },
+    }
+
+    source_specs = derive_operator_specs(
+        source.arch,
+        source.device,
+        source.quant,
+        source.parallel,
+        source.efficiency,
+        routing_skew_bps=source.routing_skew_bps,
+        attn_tile_union_factor=source.attn_tile_union_factor,
+    )
+    target_specs = derive_operator_specs(
+        target.arch,
+        target.device,
+        target.quant,
+        target.parallel,
+        target.efficiency,
+        routing_skew_bps=target.routing_skew_bps,
+        attn_tile_union_factor=target.attn_tile_union_factor,
+    )
+
+    source_by_family: dict[tuple[str, str], list[tuple[str, tuple[Any, ...]]]] = {}
+    for s_role, (s_kind, _s_params, s_sig, _s_unit) in source_specs.items():
+        fam = _operator_family_key(s_kind, s_sig)
+        source_by_family.setdefault(fam, []).append((s_role, _precision_compute_key(s_kind, s_sig)))
+    for fam in source_by_family:
+        source_by_family[fam].sort(key=lambda item: item[0])
+
+    # Compute exact theoretical roofline times and phase shares across target operators.
+    mem_bw = target.device.memory_tier().bandwidth
+    prefill_ns_by_role: dict[str, Fraction] = {}
+    decode_ns_by_role: dict[str, Fraction] = {}
+    for role, (op_kind, t_op_params, _t_sig, t_unit) in target_specs.items():
+        ref_c = 0 if op_kind == "elementwise" else target.device.compute_specs[t_unit].base_rate
+        layers = int(t_op_params.get("layers", 1))
+        pref_pt, dec_pt = _ref_roofline_points(
+            op_kind,
+            t_op_params,
+            ref_prefill_tokens=ref_prefill_tokens,
+            ref_decode_tokens=ref_decode_tokens,
+            ref_kv_len=ref_kv_len,
+        )
+        prefill_ns_by_role[role] = (
+            _single_layer_roofline_ns(op_kind, t_op_params, pref_pt, ref_c, mem_bw) * layers
+        )
+        decode_ns_by_role[role] = (
+            _single_layer_roofline_ns(op_kind, t_op_params, dec_pt, ref_c, mem_bw) * layers
+        )
+
+    total_prefill_ns = sum(prefill_ns_by_role.values(), Fraction(0))
+    total_decode_ns = sum(decode_ns_by_role.values(), Fraction(0))
+
+    operator_coverage: list[dict[str, Any]] = []
+    negative_transfer_risks: list[dict[str, Any]] = []
+    risk_ids_by_role: dict[str, list[str]] = {}
+
+    def _add_risk(
+        risk_id: str,
+        code: str,
+        severity: str,
+        message: str,
+        *,
+        role: str | None = None,
+        details: Mapping[str, Any] | None = None,
+    ) -> None:
+        negative_transfer_risks.append(
+            {
+                "risk_id": risk_id,
+                "code": code,
+                "severity": severity,
+                "role": role,
+                "message": message,
+                "details": _json_sanitize(dict(details or {})),
+            }
+        )
+        if role is not None:
+            risk_ids_by_role.setdefault(role, []).append(risk_id)
+
+    for role in sorted(target_specs):
+        op_kind, t_op_params, t_sig, t_unit = target_specs[role]
+        fam = _operator_family_key(op_kind, t_sig)
+        fam_label = f"{fam[0]}:{fam[1]}"
+        t_prec = _precision_compute_key(op_kind, t_sig)
+        pref_share = (
+            float(prefill_ns_by_role[role] / total_prefill_ns) if total_prefill_ns > 0 else 0.0
+        )
+        dec_share = (
+            float(decode_ns_by_role[role] / total_decode_ns) if total_decode_ns > 0 else 0.0
+        )
+        max_share = max(pref_share, dec_share)
+
+        recs = (
+            store.lookup_records(
+                hardware_id=eff_hw_id, backend=eff_backend, op_kind=op_kind, signature=t_sig
+            )
+            if store is not None
+            else []
+        )
+        pts = (
+            store.lookup(
+                hardware_id=eff_hw_id, backend=eff_backend, op_kind=op_kind, signature=t_sig
+            )
+            if store is not None
+            else []
+        )
+
+        matched_source_role: str | None = None
+        calib_diag: dict[str, Any] | None = None
+        in_envelope: bool | None = None
+        envelope_reasons: list[str] = []
+
+        if pts:
+            tier = "exact_calibrated"
+            ref_c = 0 if op_kind == "elementwise" else target.device.compute_specs[t_unit].base_rate
+            calib_diag = evaluate_calibration_diagnostics(op_kind, t_op_params, pts, ref_c, mem_bw)
+            in_envelope, envelope_reasons = _ref_points_in_envelope(
+                op_kind,
+                t_op_params,
+                recs,
+                ref_prefill_tokens=ref_prefill_tokens,
+                ref_decode_tokens=ref_decode_tokens,
+                ref_kv_len=ref_kv_len,
+            )
+            if calib_diag.get("faster_than_roofline"):
+                _add_risk(
+                    f"faster_than_roofline:{role}",
+                    "faster_than_roofline",
+                    "medium",
+                    calib_diag.get(
+                        "warning",
+                        f"Calibration for '{role}' includes points faster than nominal 100% roofline.",
+                    ),
+                    role=role,
+                    details={
+                        "max_roofline_eff_pct": calib_diag.get("max_roofline_eff_pct"),
+                        "points": calib_diag.get("points"),
+                    },
+                )
+            if not in_envelope:
+                _add_risk(
+                    f"out_of_envelope:{role}",
+                    "out_of_envelope",
+                    "medium",
+                    (
+                        f"Reference point(s) for calibrated role '{role}' fall outside the "
+                        f"measured envelope: {'; '.join(envelope_reasons)}."
+                    ),
+                    role=role,
+                    details={"reasons": envelope_reasons},
+                )
+        else:
+            candidates = source_by_family.get(fam, [])
+            if not candidates:
+                tier = "unseen_operator_family"
+                _add_risk(
+                    f"unseen_family:{role}",
+                    "unseen_operator_family",
+                    "high",
+                    (
+                        f"Target role '{role}' introduces operator family '{fam_label}' "
+                        f"absent from source '{source.name}'; zero empirical transfer basis."
+                    ),
+                    role=role,
+                    details={"family_key": fam_label, "op_kind": op_kind},
+                )
+            else:
+                same_name = next((item for item in candidates if item[0] == role), None)
+                if same_name is not None:
+                    matched_source_role = same_name[0]
+                    if same_name[1] == t_prec:
+                        tier = "same_family_extrapolated"
+                    else:
+                        tier = "quant_or_backend_changed"
+                else:
+                    prec_match = next((item for item in candidates if item[1] == t_prec), None)
+                    if prec_match is not None:
+                        matched_source_role = prec_match[0]
+                        tier = "same_family_extrapolated"
+                    else:
+                        matched_source_role = candidates[0][0]
+                        tier = "quant_or_backend_changed"
+
+                if tier == "quant_or_backend_changed":
+                    s_prec = dict(candidates)[matched_source_role]
+                    _add_risk(
+                        f"quant_changed:{role}",
+                        "quant_or_backend_changed",
+                        "high",
+                        (
+                            f"Target role '{role}' changed precision/compute key relative to "
+                            f"source '{matched_source_role}' ({s_prec} -> {t_prec}); source "
+                            f"efficiency coefficients are invalidated."
+                        ),
+                        role=role,
+                        details={
+                            "family_key": fam_label,
+                            "source_role": matched_source_role,
+                            "source_precision": list(s_prec),
+                            "target_precision": list(t_prec),
+                        },
+                    )
+
+        operator_coverage.append(
+            {
+                "role": role,
+                "op_kind": op_kind,
+                "family_key": fam_label,
+                "tier": tier,
+                "matched_source_role": matched_source_role,
+                "signature": dict(t_sig),
+                "compute_unit": t_unit,
+                "layers": int(t_op_params.get("layers", 1)),
+                "token_mode": t_op_params.get("token_mode"),
+                "calibrated_points": len(pts),
+                "ref_points_in_envelope": in_envelope,
+                "out_of_envelope_reasons": envelope_reasons,
+                "calibration_diagnostics": calib_diag,
+                "prefill_roofline_ns": _json_number(prefill_ns_by_role[role]),
+                "decode_roofline_ns": _json_number(decode_ns_by_role[role]),
+                "prefill_roofline_share": pref_share,
+                "decode_roofline_share": dec_share,
+                "max_roofline_share": max_share,
+            }
+        )
+
+    # High-severity memory transition risks (intentionally NOT linked to operator bench tasks).
+    if tgt_regime == "overflow":
+        _add_risk(
+            "memory_overflow:target",
+            "memory_overflow",
+            "high",
+            (
+                f"Target '{target.name}' requires {tgt_budget.total_required_bytes} B exceeding "
+                f"usable capacity {tgt_budget.usable_capacity_bytes} B by {tgt_budget.overflow_bytes} B; "
+                f"source no-paging assumptions are invalidated."
+            ),
+            details={
+                "regime_transition": memory_comparison["regime_transition"],
+                "overflow_bytes": tgt_budget.overflow_bytes,
+                "utilization_bps": tgt_budget.utilization_bps,
+            },
+        )
+    elif tgt_regime == "high_watermark":
+        _add_risk(
+            "memory_high_watermark:target",
+            "memory_high_watermark",
+            "high",
+            (
+                f"Target '{target.name}' memory utilization reached {tgt_budget.utilization_bps} bps "
+                f"(watermark {target.high_watermark_bps} bps, headroom {tgt_budget.headroom_bytes} B); "
+                f"source stability assumptions may fail under fragmentation."
+            ),
+            details={
+                "regime_transition": memory_comparison["regime_transition"],
+                "headroom_bytes": tgt_budget.headroom_bytes,
+                "utilization_bps": tgt_budget.utilization_bps,
+            },
+        )
+
+    device_changed = source.device != target.device
+    parallel_changed = source.parallel != target.parallel
+    if device_changed or parallel_changed:
+        _add_risk(
+            "device_or_parallel_changed",
+            "device_or_parallel_changed",
+            "medium",
+            (
+                f"Hardware or parallelism split changed "
+                f"(device_changed={device_changed}, "
+                f"parallel={source.parallel.tp}/{source.parallel.ep} -> "
+                f"{target.parallel.tp}/{target.parallel.ep}); host/communication overlap "
+                f"priors from source require re-validation."
+            ),
+            details={
+                "device_changed": device_changed,
+                "parallel_changed": parallel_changed,
+                "source_arch_family": source.device.arch_family,
+                "target_arch_family": target.device.arch_family,
+                "source_parallel": {"tp": source.parallel.tp, "ep": source.parallel.ep},
+                "target_parallel": {"tp": target.parallel.tp, "ep": target.parallel.ep},
+            },
+        )
+
+    negative_transfer_risks.sort(
+        key=lambda r: (_SEVERITY_RANK.get(r["severity"], 99), r["risk_id"])
+    )
+
+    # Build incremental microbench plan and prioritize missing roles by max_roofline_share.
+    bp_kwargs: dict[str, Any] = {
+        "hardware_id": eff_hw_id,
+        "backend": eff_backend,
+        "existing": store,
+        "routing_skew_bps": target.routing_skew_bps,
+    }
+    if token_grid is not None:
+        bp_kwargs["token_grid"] = token_grid
+    if decode_token_grid is not None:
+        bp_kwargs["decode_token_grid"] = decode_token_grid
+    if kv_len_grid is not None:
+        bp_kwargs["kv_len_grid"] = kv_len_grid
+
+    bench_plan = build_bench_plan(
+        target.arch,
+        target.device,
+        target.quant,
+        target.parallel,
+        **bp_kwargs,
+    )
+    tasks_by_role: dict[str, list[str]] = {}
+    for task in bench_plan.tasks:
+        for role in task.op_roles:
+            tasks_by_role.setdefault(role, []).append(task.task_id)
+
+    prioritized_bench_plan: list[dict[str, Any]] = []
+    for cov in operator_coverage:
+        if cov["tier"] == "exact_calibrated":
+            continue
+        role = cov["role"]
+        role_task_ids = tasks_by_role.get(role, [])
+        prioritized_bench_plan.append(
+            {
+                "role": role,
+                "op_kind": cov["op_kind"],
+                "family_key": cov["family_key"],
+                "tier": cov["tier"],
+                "max_roofline_share": cov["max_roofline_share"],
+                "prefill_roofline_share": cov["prefill_roofline_share"],
+                "decode_roofline_share": cov["decode_roofline_share"],
+                "task_count": len(role_task_ids),
+                "sample_task_ids": role_task_ids[:3],
+                "addresses_risk_ids": sorted(risk_ids_by_role.get(role, [])),
+                "signature": dict(cov["signature"]),
+            }
+        )
+    prioritized_bench_plan.sort(key=lambda item: (-item["max_roofline_share"], item["role"]))
+
+    tier_counts = Counter(item["tier"] for item in operator_coverage)
+    coverage_summary = {tier: tier_counts.get(tier, 0) for tier in _MIGRATION_TIERS}
+    risk_summary = {
+        "total": len(negative_transfer_risks),
+        "high": sum(1 for r in negative_transfer_risks if r["severity"] == "high"),
+        "medium": sum(1 for r in negative_transfer_risks if r["severity"] == "medium"),
+        "info": sum(1 for r in negative_transfer_risks if r["severity"] == "info"),
+    }
+
+    attached_diff: dict[str, Any] | None = None
+    if source_model is not None and target_model is not None:
+        attached_diff = model_diff(
+            source_model,
+            target_model,
+            base_label=source.name,
+            target_label=target.name,
+        )
+
+    result: dict[str, Any] = {
+        "schema": 1,
+        "source_name": source.name,
+        "target_name": target.name,
+        "hardware_id": eff_hw_id,
+        "backend": eff_backend,
+        "reference_points": {
+            "prefill_tokens": ref_prefill_tokens,
+            "decode_tokens": ref_decode_tokens,
+            "kv_len": ref_kv_len,
+        },
+        "source_parallel": {"tp": source.parallel.tp, "ep": source.parallel.ep},
+        "target_parallel": {"tp": target.parallel.tp, "ep": target.parallel.ep},
+        "device_changed": device_changed,
+        "parallel_changed": parallel_changed,
+        "memory_comparison": memory_comparison,
+        "operator_coverage": operator_coverage,
+        "coverage_summary": coverage_summary,
+        "negative_transfer_risks": negative_transfer_risks,
+        "risk_summary": risk_summary,
+        "prioritized_bench_plan": prioritized_bench_plan,
+        "bench_plan_summary": {
+            "hardware_id": bench_plan.hardware_id,
+            "backend": bench_plan.backend,
+            "unique_operators": bench_plan.unique_operators,
+            "skipped_cached": bench_plan.skipped_cached,
+            "total_tasks": len(bench_plan.tasks),
+        },
+        "model_diff": attached_diff,
+    }
+    json.dumps(result, sort_keys=True, allow_nan=False)
+    return result
+
+
+@dataclass(frozen=True)
+class VariantSpec:
+    """Declarative specification for one structurally distinct study variant.
+
+    Mathematical Model:
+        Pairs a unique identifier ``variant_id`` with a graph constructor
+        ``build_model(scenario) -> Model | Workspace`` so heterogeneous topologies,
+        custom ``Workspace(extra=...)`` prototypes, and alternative control paths
+        can be evaluated side by side within a single study.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V03B.md (Section 4.3).
+
+    Applicability:
+        Inputs to ``run_research_study()`` for multi-optimization comparison,
+        migration evaluation, or hybrid replay diagnosis.
+
+    Simplifications & Omissions:
+        Does not restrict graph structure across variants; structural comparability
+        (workload parity and shared-resource integrity) is audited downstream by
+        ``model_diff()`` and ``review_checklist``.
+    """
+
+    variant_id: str
+    label: str
+    build_model: Callable[[dict[str, Any]], Model | Workspace]
+    evidence: str = "workspace_des"
+    assumptions: tuple[str, ...] = ()
+    metric_focus: tuple[str, ...] = ()
+    params: dict[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        _validate_nonempty_str(self.variant_id, "VariantSpec.variant_id")
+        _validate_nonempty_str(self.label, "VariantSpec.label")
+        if not callable(self.build_model):
+            raise TypeError(f"VariantSpec.build_model must be callable, got {type(self.build_model).__name__}")
+        _validate_nonempty_str(self.evidence, "VariantSpec.evidence")
+        object.__setattr__(self, "assumptions", tuple(str(a) for a in self.assumptions))
+        object.__setattr__(self, "metric_focus", tuple(str(m) for m in self.metric_focus))
+        if not isinstance(self.params, Mapping):
+            raise ValueError("VariantSpec.params must be a mapping")
+        object.__setattr__(self, "params", dict(self.params))
+
+
+def _auto_decision_regret_span(
+    hypotheses: Sequence[HypothesisSpec],
+    hyp_eval: Mapping[str, Any] | None,
+    records_by_scenario: Mapping[str, Sequence[EvaluationRecord]],
+    primary_obj: ObjectiveSpec,
+    shortlist_raw: Mapping[str, Any],
+    evaluated_vids: set[str],
+) -> float:
+    if hyp_eval is not None:
+        live_set = {str(x) for x in hyp_eval.get("live_hypothesis_ids", ())}
+    else:
+        live_set = {h.hypothesis_id for h in hypotheses}
+
+    decisions = sorted(
+        {
+            h.predicted_decision
+            for h in hypotheses
+            if h.hypothesis_id in live_set
+            and h.predicted_decision is not None
+            and h.predicted_decision in evaluated_vids
+        }
+    )
+    if len(decisions) >= 2:
+        max_span = 0.0
+        for recs in records_by_scenario.values():
+            rec_by_id = {r.candidate_id: r for r in recs}
+            for d1, d2 in itertools.combinations(decisions, 2):
+                r1 = rec_by_id.get(d1)
+                r2 = rec_by_id.get(d2)
+                if r1 is None or r2 is None:
+                    continue
+                if r1.status != "feasible" or r2.status != "feasible":
+                    return 1.0
+                z1 = float(_signed_value(r1.objectives[primary_obj.name], primary_obj.direction))
+                z2 = float(_signed_value(r2.objectives[primary_obj.name], primary_obj.direction))
+                best = min(z1, z2)
+                pair_regret = abs(z1 - z2) / max(abs(best), _EPS_DENOM)
+                if not math.isfinite(pair_regret):
+                    return 1.0
+                if pair_regret > max_span:
+                    max_span = pair_regret
+        return 0.0 if max_span == 0.0 else max_span
+
+    wcr = shortlist_raw.get("worst_case_regret")
+    if isinstance(wcr, (int, float)) and not isinstance(wcr, bool) and math.isfinite(wcr):
+        return float(max(0.0, wcr))
+    return 0.0
+
+
+def run_research_study(
+    variants: Sequence[VariantSpec],
+    extract_metrics: Callable[
+        [dict[str, Any], dict[str, Any], dict[str, Any]],
+        tuple[dict[str, int | float | Fraction], dict[str, Any]],
+    ],
+    *,
+    baseline_id: str,
+    scenarios: Mapping[str, Mapping[str, Any]],
+    objectives: Sequence[ObjectiveSpec],
+    constraints: Sequence[ConstraintSpec] = (),
+    budget_k: int = 1,
+    tie_fraction: float = 0.03,
+    study_kind: StudyKind = "optimization_comparison",
+    diff_scenario_id: str | None = None,
+    migration_audit: Mapping[str, Any] | None = None,
+    acknowledged_risks: Mapping[str, str] | None = None,
+    hypotheses: Sequence[HypothesisSpec] = (),
+    anchor_predictions: Mapping[str, Mapping[str, float]] | None = None,
+    observations: Sequence[ObservationAnchor] = (),
+    probes: Sequence[ProbeCandidate] = (),
+    probe_predictions: Mapping[str, Mapping[str, Mapping[str, float]]] | None = None,
+    decision_regret_span: float | None = None,
+    reversal_boundaries: Sequence[Mapping[str, Any]] = (),
+    verify_simpy_sample: int = 0,
+    scheduler=HeapScheduler,
+    replay_fn: Callable[[Model], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Orchestrate a heterogeneous multi-variant research study into a ``schema: 1`` report.
+
+    Mathematical Model:
+        Compiles each ``(variant, scenario)`` pair into a Schema v1 ``Model``,
+        memoizing replays strictly by canonical ``model.sha256`` (via
+        ``replay_with_artifacts`` or optional ``v0.2B`` ``replay_fn``). Invokes
+        ``extract_metrics(artifacts, {"variant_id": variant.variant_id, **variant.params}, scenario)``
+        and forwards exact ``int``/``Fraction`` objective and constraint values to
+        Layer 1 three-valued constraint evaluation, Pareto partitioning, and
+        Minimax-Regret Top-K shortlisting. Generates structural ``model_diff()``
+        audits relative to ``baseline_id`` at ``diff_scenario_id``, detects
+        bottleneck shifts, optionally evaluates competing hypotheses and ranks
+        discriminating probes using auto-derived ``R_span`` when
+        ``decision_regret_span is None``, and optionally validates up to
+        ``verify_simpy_sample`` models against ``SimPyScheduler``.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V03B.md (Section 4.3),
+        infrarig/analysis/research.py, and
+        infrarig/library/dse.py.
+
+    Applicability:
+        Multi-optimization structural comparisons, cross-model migration studies,
+        and hybrid-replay diagnosis over arbitrary InfraRig ``Workspace`` or
+        ``Model`` graphs.
+
+    Simplifications & Omissions:
+        - Auto-derived ``R_span`` truncates infeasible cross-hypothesis decision
+          comparisons to ``1.0`` rather than ``+infinity``.
+        - ``SimPyScheduler`` parity checks are skipped when a custom ``replay_fn``
+          is supplied or when ``simpy`` is unavailable.
+    """
+    if study_kind not in _VALID_STUDY_KINDS:
+        raise ValueError(f"study_kind must be one of {_VALID_STUDY_KINDS}, got {study_kind!r}")
+    variant_list = list(variants)
+    if not variant_list:
+        raise ValueError("variants must be non-empty")
+    seen_vids: set[str] = set()
+    for v in variant_list:
+        if not isinstance(v, VariantSpec):
+            raise TypeError(f"expected VariantSpec, got {type(v).__name__}")
+        if v.variant_id in seen_vids:
+            raise ValueError(f"duplicate variant_id: {v.variant_id!r}")
+        seen_vids.add(v.variant_id)
+    if baseline_id not in seen_vids:
+        raise ValueError(f"baseline_id {baseline_id!r} not found in variants")
+    if not scenarios:
+        raise ValueError("scenarios must be non-empty")
+
+    objs = _validate_objectives(objectives)
+    primary_obj = objs[0]
+    _validate_nonneg_int(budget_k, "budget_k", minimum=1)
+    tf = float(_validate_finite_real(tie_fraction, "tie_fraction"))
+    if tf < 0.0:
+        raise ValueError(f"tie_fraction must be >= 0, got {tie_fraction!r}")
+    _validate_nonneg_int(verify_simpy_sample, "verify_simpy_sample", minimum=0)
+
+    diff_sid = diff_scenario_id if diff_scenario_id is not None else next(iter(scenarios))
+    if diff_sid not in scenarios:
+        raise ValueError(f"diff_scenario_id {diff_sid!r} not found in scenarios")
+
+    if not acknowledged_risks:
+        ack_map: dict[str, str] = {}
+    elif isinstance(acknowledged_risks, Mapping):
+        ack_map = {str(k): str(v) for k, v in acknowledged_risks.items()}
+    else:
+        raise ValueError("acknowledged_risks must be a mapping or None")
+
+    t_total_start = time.perf_counter()
+    replay_cache: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
+    model_cache: dict[str, tuple[Model, dict[str, Any], dict[str, Any]]] = {}
+    compiled_models: dict[tuple[str, str], Model] = {}
+    sha_by_var_scen: dict[tuple[str, str], str] = {}
+    cache_hits = 0
+    exact_runs = 0
+    exact_wall_s = 0.0
+
+    records_by_scenario: dict[str, list[EvaluationRecord]] = {sid: [] for sid in scenarios}
+    evaluations: list[dict[str, Any]] = []
+
+    for sid, sparams in scenarios.items():
+        s_dict = dict(sparams)
+        for v in variant_list:
+            model = _compile_model(v.build_model(dict(s_dict)))
+            sha = model.sha256
+            compiled_models[(v.variant_id, sid)] = model
+            sha_by_var_scen[(v.variant_id, sid)] = sha
+
+            if sha in replay_cache:
+                cache_hits += 1
+                artifacts, bottleneck = replay_cache[sha]
+                wall = 0.0
+            else:
+                exact_runs += 1
+                t0 = time.perf_counter()
+                if replay_fn is not None:
+                    artifacts = replay_fn(model)
+                else:
+                    artifacts = replay_with_artifacts(model, scheduler=scheduler)
+                wall = max(0.0, time.perf_counter() - t0)
+                exact_wall_s += wall
+                bottleneck = extract_bottleneck(artifacts)
+                replay_cache[sha] = (artifacts, bottleneck)
+                model_cache[sha] = (
+                    model,
+                    {"variant_id": v.variant_id, **v.params},
+                    dict(s_dict),
+                )
+
+            call_params = {"variant_id": v.variant_id, **v.params}
+            obj_map, metrics_map = extract_metrics(artifacts, dict(call_params), dict(s_dict))
+            c_map, status = evaluate_constraints(metrics_map, constraints)
+            fidelity = _infer_fidelity(artifacts, v.evidence, replay_fn is not None)
+            rec = EvaluationRecord(
+                candidate_id=v.variant_id,
+                scenario_id=sid,
+                params=dict(call_params),
+                objectives=dict(obj_map),
+                constraints=c_map,
+                status=status,
+                model_sha256=sha,
+                bottleneck=bottleneck,
+                eval_wall_s=wall,
+                fidelity=fidelity,
+                evidence=v.evidence,
+            )
+            records_by_scenario[sid].append(rec)
+            evaluations.append(_record_to_dict(rec))
+
+    # Auto structural model_diff relative to baseline_id at diff_sid.
+    base_model = compiled_models[(baseline_id, diff_sid)]
+    model_diffs: dict[str, dict[str, Any]] = {}
+    for v in variant_list:
+        if v.variant_id == baseline_id:
+            continue
+        model_diffs[v.variant_id] = model_diff(
+            base_model,
+            compiled_models[(v.variant_id, diff_sid)],
+            base_label=baseline_id,
+            target_label=v.variant_id,
+        )
+
+    shortlist_raw = select_shortlist(
+        records_by_scenario,
+        objs,
+        budget_k=budget_k,
+        tie_fraction=tf,
+        primary_objective=primary_obj.name,
+    )
+    pareto_by_scenario = shortlist_raw["pareto_by_scenario"]
+    bottleneck_shifts = detect_bottleneck_shifts(evaluations, reference_id=baseline_id)
+
+    # Optional competing-hypothesis evaluation and VoI probe planning.
+    hyp_eval: dict[str, Any] | None = None
+    if hypotheses:
+        hyp_eval = evaluate_hypotheses(
+            hypotheses,
+            anchor_predictions or {},
+            observations,
+        )
+
+    probe_plan: dict[str, Any] | None = None
+    if hypotheses and probes and probe_predictions is not None:
+        if decision_regret_span is None:
+            r_span = _auto_decision_regret_span(
+                hypotheses,
+                hyp_eval,
+                records_by_scenario,
+                primary_obj,
+                shortlist_raw,
+                seen_vids,
+            )
+        else:
+            r_span = float(_validate_finite_real(decision_regret_span, "decision_regret_span"))
+        probe_plan = plan_discriminating_probes(
+            hypotheses,
+            probe_predictions,
+            probes,
+            evaluation=hyp_eval,
+            decision_regret_span=r_span,
+        )
+
+    # Optional dual-backend SimPyScheduler parity check (lazy import only).
+    if verify_simpy_sample == 0:
+        simpy_parity: dict[str, Any] = {
+            "status": "not_run",
+            "requested": 0,
+            "checked": 0,
+            "checked_models": [],
+            "mismatches": [],
+        }
+    elif replay_fn is not None:
+        simpy_parity = {
+            "status": "skipped_custom_replay_fn",
+            "requested": verify_simpy_sample,
+            "checked": 0,
+            "checked_models": [],
+            "mismatches": [],
+        }
+    else:
+        try:
+            import simpy as _simpy  # noqa: F401
+            from infrarig.core.schedulers import SimPyScheduler
+        except ImportError:
+            simpy_parity = {
+                "status": "skipped_missing_simpy",
+                "requested": verify_simpy_sample,
+                "checked": 0,
+                "checked_models": [],
+                "mismatches": [],
+            }
+        else:
+            priority_shas: list[str] = []
+            seen_sha: set[str] = set()
+            for sid in scenarios:
+                sha = sha_by_var_scen.get((baseline_id, sid))
+                if sha and sha not in seen_sha:
+                    seen_sha.add(sha)
+                    priority_shas.append(sha)
+            for vid in shortlist_raw["shortlist_ids"]:
+                for sid in scenarios:
+                    sha = sha_by_var_scen.get((vid, sid))
+                    if sha and sha not in seen_sha:
+                        seen_sha.add(sha)
+                        priority_shas.append(sha)
+            for sid in scenarios:
+                for vid in pareto_by_scenario[sid]["front_ids"]:
+                    sha = sha_by_var_scen.get((vid, sid))
+                    if sha and sha not in seen_sha:
+                        seen_sha.add(sha)
+                        priority_shas.append(sha)
+            for sha in sorted(model_cache):
+                if sha not in seen_sha:
+                    seen_sha.add(sha)
+                    priority_shas.append(sha)
+
+            sample_shas = priority_shas[:verify_simpy_sample]
+            mismatches: list[dict[str, Any]] = []
+            for sha in sample_shas:
+                model, cparams, sparams = model_cache[sha]
+                heap_art, _ = replay_cache[sha]
+                simpy_art = replay_with_artifacts(model, scheduler=SimPyScheduler)
+                heap_end = heap_art["report"].get("simulation_end_ns")
+                simpy_end = simpy_art["report"].get("simulation_end_ns")
+                if heap_end != simpy_end:
+                    mismatches.append(
+                        {
+                            "model_sha256": sha,
+                            "field": "simulation_end_ns",
+                            "heap": _json_sanitize(heap_end),
+                            "simpy": _json_sanitize(simpy_end),
+                        }
+                    )
+                heap_objs, _ = extract_metrics(heap_art, dict(cparams), dict(sparams))
+                simpy_objs, _ = extract_metrics(simpy_art, dict(cparams), dict(sparams))
+                for obj in objs:
+                    hv = heap_objs.get(obj.name)
+                    sv = simpy_objs.get(obj.name)
+                    if hv is None or sv is None or not _obj_numeric_equal(hv, sv):
+                        mismatches.append(
+                            {
+                                "model_sha256": sha,
+                                "field": f"objective:{obj.name}",
+                                "heap": _json_sanitize(hv),
+                                "simpy": _json_sanitize(sv),
+                            }
+                        )
+            simpy_parity = {
+                "status": "passed" if not mismatches else "failed",
+                "requested": verify_simpy_sample,
+                "checked": len(sample_shas),
+                "checked_models": sample_shas,
+                "mismatches": mismatches,
+            }
+
+    total_wall_s = max(0.0, time.perf_counter() - t_total_start)
+    variants_meta = [
+        {
+            "variant_id": v.variant_id,
+            "label": v.label,
+            "evidence": v.evidence,
+            "assumptions": list(v.assumptions),
+            "metric_focus": list(v.metric_focus),
+            "params": _json_sanitize(dict(v.params)),
+        }
+        for v in variant_list
+    ]
+    artifacts_sha256 = {
+        f"{vid}@{sid}": sha for (vid, sid), sha in sorted(sha_by_var_scen.items())
+    }
+    cost_accounting = {
+        "variants_count": len(variant_list),
+        "scenarios_count": len(scenarios),
+        "total_pairs": len(variant_list) * len(scenarios),
+        "unique_models": len(replay_cache),
+        "cache_hits": cache_hits,
+        "exact_runs": exact_runs,
+        "exact_wall_s": exact_wall_s,
+        "total_wall_s": total_wall_s,
+        "simpy_parity_status": simpy_parity["status"],
+    }
+
+    report = build_research_report(
+        study_kind=study_kind,
+        baseline_id=baseline_id,
+        objectives=objs,
+        constraints=constraints,
+        records_by_scenario=records_by_scenario,
+        model_diffs=model_diffs,
+        variants=variants_meta,
+        migration_audit=migration_audit,
+        acknowledged_risks=ack_map,
+        hypothesis_evaluation=hyp_eval,
+        probe_plan=probe_plan,
+        reversal_boundaries=reversal_boundaries,
+        bottleneck_shifts=bottleneck_shifts,
+        simpy_parity=simpy_parity,
+        cost_accounting=cost_accounting,
+        artifacts_sha256=artifacts_sha256,
+        budget_k=budget_k,
+        tie_fraction=tf,
+        primary_objective=primary_obj.name,
+        metadata={
+            "diff_scenario_id": diff_sid,
+            "scenarios": _json_sanitize({sid: dict(sp) for sid, sp in scenarios.items()}),
+        },
+    )
+    json.dumps(report, sort_keys=True, allow_nan=False)
+    return report
+
+
+__all__ = [
+    "ModelProfile",
+    "VariantSpec",
+    "audit_model_migration",
+    "device_from_dict",
+    "quant_policy_from_spec",
+    "run_research_study",
+]

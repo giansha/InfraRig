@@ -58,6 +58,14 @@ from .quant import (
     QuantRule,
 )
 from .recipes import paired_windows
+from .research import (
+    ModelProfile,
+    VariantSpec,
+    audit_model_migration,
+    device_from_dict,
+    quant_policy_from_spec,
+    run_research_study,
+)
 from .runner import replay
 from .workspace import Block, Workspace, subsystem
 from .analytical import execution_device, routed_device
@@ -111,6 +119,7 @@ __all__ = [
     "MemoryBudget",
     "MemoryTierSpec",
     "ModelArch",
+    "ModelProfile",
     "NPU",
     "NVFP4",
     "NodePorts",
@@ -120,8 +129,10 @@ __all__ = [
     "QuantRule",
     "TPU",
     "TokenBatch",
+    "VariantSpec",
     "W4A16_G128",
     "Workspace",
+    "audit_model_migration",
     "build_bench_plan",
     "components",
     "derive_layer_params",
@@ -129,6 +140,7 @@ __all__ = [
     "describe",
     "detect_bottleneck_shifts",
     "device",
+    "device_from_dict",
     "estimate_memory_budget",
     "extract_bottleneck",
     "gpu",
@@ -136,9 +148,11 @@ __all__ = [
     "make_pytorch_runner",
     "node",
     "paired_windows",
+    "quant_policy_from_spec",
     "refine",
     "replay",
     "run_microbench",
+    "run_research_study",
     "run_workspace_dse",
     "subsystem",
     "templates",
