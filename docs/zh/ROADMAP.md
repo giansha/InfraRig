@@ -43,7 +43,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 | **v0.1** | 在独立 Python 工作区用 7 层标准积木与 `@subsystem` 拼装单卡与多卡拓扑（算子流水线、MoE EP、PD 分离、连续组批、分层缓存、投机解码与突发/闭环负载），支持微基准 CSV 标定回退、JSON 独立重放及 L1 观测导出（Perfetto / Mermaid / DOT / SVG） | 阶段 2–3 |
 | **v0.2A · 解析性能预测** | 从算法工作量、实现路径和硬件资源预测未见形状及优化的成本变化。按决策敏感性混用不同保真度，显式报告假设、适用范围与仿真开销。见[架构草案](ARCHITECTURE_V02A.md)与[验收矩阵](ARCHITECTURE_V02A.md#acceptance) | 阶段 3 · [首轮结果](T4_T6_RESULTS.md) |
 | **v0.2B · 实机对照与混合轨迹回放** | 导入 Profile 与 Trace，提供 Chakra 风格的混合轨迹回放（非关注段锁实测、候选段换解析模型）与按作用域定位最早分歧能力，区分结构、参数、计量口径和运行状态变化，打通算子与服务两线衔接 | 阶段 3（最小核心）–4 |
-| **v0.3A · 设计空间探索** | 先交付[首选方案建议](#first-trial)；阶段 3 收口后优先交付无 Agent 的工作区约束搜索、Pareto 前沿与反转边界扫描（覆盖分块 × 并发 × QoS 水位线等组合），不依赖 Agent 独立重放 | 最小闭环在阶段 3，完整搜索对应阶段 4 优先项 |
+| **v0.3A · 仿真器原生约束 DSE** | 阶段 3 收口后交付不依赖 Agent 的双层原生 DSE（详见正式规格 [ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)）：`infrarig/analysis/dse.py`（纯约束 Pareto、一致排除、Minimax-Regret 短名单与 1D/2D 反转边界二分扫描）+ `infrarig/library/dse.py`（直接驱动 `Workspace`/`Model` 重放、`model_sha256` 缓存、瓶颈转移归因与粗到细两阶段筛选）。历史 [first_trial.py](FIRST_TRIAL.md) 仅作为外部回调辅助保留，不作 `v0.3A` 底座 | 阶段 4 首要交付 |
 | **v0.3B · Agent 自主研究** | 建在 `v0.3A` 与 `v0.2B` 之上：由 Agent 组合模型、提出候选与竞争假设、选择局部细化和最小补测。通过模型结构差异与证据支持人机审阅 | 阶段 4（紧随 `v0.3A`） |
 | **v0.4** | 跨架构复用结构、先验、反例和失效条件，验证迁移收益及负迁移成本。提供图形化拓扑编辑与工作区双向同步 | 阶段 5 |
 | **v0.5a · 单机混部与故障注入** | `ResourcePolicy`（`shared` / `fatpipe` / `nonlinear`）、`qos_controller@1` 延迟遥测闭环压制与 `fault_profile@1` 定时降级/断流/恢复，已在 RTX 5090 D 活体 SGLang 上完成闭环实测验证，可直接服务阶段 3–4 的单机混部 DSE | **单卡底座已完成**（服务阶段 3–4） |
@@ -58,7 +58,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 
 首选方案建议与 **v0.2A 解析精度**并行交付，分别验收。首选比较在同一目标、负载、证据和实测预算下，与简单规则或现有规划方法对照，报告选型损失、推荐覆盖率和实际验证成本。解析线在未见形状、实现和硬件上检验延迟误差、收益幅度与仿真开销。优先细化足以改变排序或可行性的局部代价，同时保留对绝对精度的独立评分。
 
-当前执行入口为[工作区最小接口](FIRST_TRIAL.md)、[Strata 专家预取协议](../../experiments/strata/FIRST_TRIAL_PROTOCOL.md)与[Grouped GEMM V3 协议](../../experiments/grouped/V3_PROTOCOL.md)。
+当前历史入口为[工作区最小接口](FIRST_TRIAL.md)、[Strata 专家预取协议](../../experiments/strata/FIRST_TRIAL_PROTOCOL.md)与[Grouped GEMM V3 协议](../../experiments/grouped/V3_PROTOCOL.md)。**注：**`infrarig/analysis/first_trial.py` 仅为早期面向 Strata / EvoEngine 的 2–4 候选外部回调比较器（不耦合仿真内核，因历史冻结哈希锁定保持不变）；真正的 `v0.3A` 原生仿真 DSE 见 [ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)。
 
 首轮 Strata 实测已揭晓。两种模型均弃权，两个状态都没有唯一实测赢家。Grouped GEMM 的向量化 V3 也已揭晓，两负载均触发波动上限，时延误差未较简单基线改善。[Strata 结果](../../experiments/strata/FIRST_TRIAL_RESULTS.md) · [V3 结果](../../experiments/grouped/V3_RESULTS.md)
 

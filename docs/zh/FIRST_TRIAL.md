@@ -1,5 +1,7 @@
 # 首选方案建议的最小交付
 
+> **定位说明（与 `v0.3A` 原生仿真 DSE 的区别）。** `infrarig/analysis/first_trial.py` 是为 **Strata 专家预取首轮对照** 及探索 **向 EvoEngine 提供“单次试验先试哪个”规划输入** 而编写的 125 行**外部回调决策辅助函数**——它不调用 `Simulation`、`Workspace` 或 `Model`，仅对调用方传入的 2–4 个外部估算回调结果做并列带与跨情景一致胜者判定。因历史冻结文件 `experiments/strata/first_trial_frozen.json` 已锁定其 SHA-256（`9c2a4f4e...`），该模块保持原封不动仅作兼容保留。InfraRig 面向 `Workspace` / Schema v1 `Model` 的**仿真器原生约束 DSE 架构（`v0.3A`）**另见正式规格 [ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)。
+
 用户要在有限实测预算内决定先试哪个方案。首版在 Python 工作区显式比较 2～4 个候选。候选模型由工作区组装，沿用公开组件、DES 与原有重放入口。
 
 | 输入 | 最小契约 |
