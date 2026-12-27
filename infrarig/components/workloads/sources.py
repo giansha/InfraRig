@@ -50,8 +50,14 @@ def request_source(ctx: Binding):
     """Exact trace-replay workload driver for external ``request@1`` streams with SLO accounting.
 
     Mathematical Model:
-        Forwards externally scheduled ``request@1`` arrivals verbatim at ``view.now`` and upon
-        ``done`` records exact end-to-end metrics relative to source entry time ``t_arr``:
+        Forwards externally scheduled ``request@1`` arrivals at ``view.now + delta_in``, where the
+        optional per-request client-side ingress delay (e.g. tokenization / JSON deserialization) is:
+
+            delta_in = prompt_tokens * ingress_ns_per_token
+
+        When ``ingress_ns_per_token == 0`` (default), ``delta_in = 0`` and ``send`` is emitted
+        immediately at ``view.now``. Upon ``done``, records exact end-to-end metrics relative to
+        source entry time ``t_arr``:
 
             ttft_ns    = first_token_ns - t_arr
             latency_ns = completed_ns - t_arr
@@ -62,21 +68,33 @@ def request_source(ctx: Binding):
 
     Applicability:
         Replaying real captured timestamped arrival traces against ``request_ingress`` /
-        ``state_pool_gate`` / serving batchers.
+        ``state_pool_gate`` / serving batchers, with optional client-side ingress delay modeled
+        separately from engine compute.
 
     Simplifications & Omissions:
-        No client-side concurrency limits or cancellation/abandonment upon SLO expiration.
+        - No client-side concurrency limits or cancellation/abandonment upon SLO expiration.
+        - Models optional ingress delay as independent per-request ``prompt_tokens * ingress_ns_per_token``
+          without contending on a shared host CPU tokenizer thread pool.
     """
-    if ctx.params:
-        raise ValueError("request_source has no parameters")
+    if not set(ctx.params.keys()).issubset({"ingress_ns_per_token"}):
+        raise ValueError("unexpected request_source parameters")
+    ingress_ns_per_token = ctx.params.get("ingress_ns_per_token", 0)
+    if not _nonneg_int(ingress_ns_per_token):
+        raise ValueError("ingress_ns_per_token must be a nonnegative integer")
 
     def react(state, event, view):
         pending, done = state or ({}, {})
         if isinstance(event, Message) and event.port == "arrive":
-            req_id, _, _, _, _, slo_ns = event.payload
+            req_id, prompt_tokens, _, _, _, slo_ns = event.payload
             if req_id in pending or req_id in done:
                 raise ValueError(f"duplicate request id {req_id!r}")
-            return ({**pending, req_id: (view.now, slo_ns)}, done), (Emit("send", event.payload),)
+            delay_ns = prompt_tokens * ingress_ns_per_token if ingress_ns_per_token > 0 else 0
+            effect = (
+                Emit("send", event.payload, delay=delay_ns)
+                if delay_ns > 0
+                else Emit("send", event.payload)
+            )
+            return ({**pending, req_id: (view.now, slo_ns)}, done), (effect,)
         if isinstance(event, Message) and event.port == "done":
             req_id, prompt, gen, _, first_token_ns, completed_ns = event.payload
             if req_id not in pending:

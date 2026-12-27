@@ -251,20 +251,79 @@ def tiered_cache(
     write_policy="write_back",
     restore_overhead_ns=0,
     evict_overhead_ns=0,
+    write_through_min_hits=0,
+    write_through_async=False,
+    aux_state_bytes_per_entry=0,
 ):
     """Build a two-tier ``tiered_cache@1`` (L1 GPU / L2 Host) with LRU & async link contention.
 
     ``write_policy`` selects ``'write_back' | 'write_through' | 'none'``; ``evict_link`` defaults to
-    ``restore_link``. Full protocol, equations, and omissions live in
+    ``restore_link``. Optional ``write_through_min_hits``, ``write_through_async``, and
+    ``aux_state_bytes_per_entry`` are emitted only when non-default to keep default model JSON
+    unchanged. Full protocol, equations, and omissions live in
     ``infrarig.components.device.tiered_cache.tiered_cache``.
     """
+    params = dict(
+        write_policy=write_policy,
+        restore_overhead_ns=restore_overhead_ns,
+        evict_overhead_ns=evict_overhead_ns,
+    )
+    if write_through_min_hits != 0 or isinstance(write_through_min_hits, bool):
+        params["write_through_min_hits"] = write_through_min_hits
+    if write_through_async is not False:
+        params["write_through_async"] = write_through_async
+    if aux_state_bytes_per_entry != 0 or isinstance(aux_state_bytes_per_entry, bool):
+        params["aux_state_bytes_per_entry"] = aux_state_bytes_per_entry
     return Block(
         "tiered_cache@1",
-        dict(
-            write_policy=write_policy,
-            restore_overhead_ns=restore_overhead_ns,
-            evict_overhead_ns=evict_overhead_ns,
-        ),
+        params,
+        {
+            "l1_pool": l1_pool,
+            "l2_pool": l2_pool,
+            "restore_link": restore_link,
+            "evict_link": evict_link or restore_link,
+        },
+    )
+
+
+def radix_prefix_cache(
+    l1_pool,
+    l2_pool,
+    restore_link,
+    *,
+    evict_link=None,
+    write_policy="write_back",
+    restore_overhead_ns=0,
+    evict_overhead_ns=0,
+    write_through_min_hits=0,
+    write_through_async=False,
+    aux_state_bytes_per_entry=0,
+    aux_state_capacity=0,
+):
+    """Build a hierarchical two-tier ``radix_prefix_cache@1`` over L1/L2 pools and links.
+
+    Plug-compatible with ``cached_serving_batcher@1`` and ``spec_serving_batcher@1`` via the
+    ``cache_op@1`` / ``cache_slice@1`` protocol. Supports ``'/'``-delimited prefix trees,
+    leaf-first LRU eviction, optional deferred/async write-through, auxiliary checkpoint transfer
+    bytes, and bounded hybrid recurrent-state LRU capacity (``aux_state_capacity > 0``). Full
+    equations and omissions live in ``infrarig.components.device.radix_cache.radix_prefix_cache``.
+    """
+    params = dict(
+        write_policy=write_policy,
+        restore_overhead_ns=restore_overhead_ns,
+        evict_overhead_ns=evict_overhead_ns,
+    )
+    if write_through_min_hits != 0 or isinstance(write_through_min_hits, bool):
+        params["write_through_min_hits"] = write_through_min_hits
+    if write_through_async is not False:
+        params["write_through_async"] = write_through_async
+    if aux_state_bytes_per_entry != 0 or isinstance(aux_state_bytes_per_entry, bool):
+        params["aux_state_bytes_per_entry"] = aux_state_bytes_per_entry
+    if aux_state_capacity != 0 or isinstance(aux_state_capacity, bool):
+        params["aux_state_capacity"] = aux_state_capacity
+    return Block(
+        "radix_prefix_cache@1",
+        params,
         {
             "l1_pool": l1_pool,
             "l2_pool": l2_pool,

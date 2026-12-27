@@ -151,6 +151,8 @@ class _CacheState:
     writing_back: frozenset[str] = frozenset()
     restoring: frozenset[str] = frozenset()
     putting: frozenset[str] = frozenset()
+    wt_in_flight: frozenset[str] = frozenset()
+    l1_hits_by_key: dict[str, int] = field(default_factory=dict)
     pins: dict[str, tuple[str, int]] = field(default_factory=dict)  # op_id -> (key, read_lease)
     pin_by_key: dict[str, tuple[str, ...]] = field(default_factory=dict)  # key -> (pin_op_id, ...)
     pending_acquires: dict[tuple[str, int], _PendingOp] = field(default_factory=dict)
@@ -209,15 +211,22 @@ def tiered_cache(ctx: Binding):
           ``hit2.units`` free pages, acquires ``Borrow(L2, READ) + Allocate(L1, units)``, runs
           optional ``Fixed(restore_overhead_ns)`` then ``Flow(size_bytes, ((restore_link, 1),))``,
           publishes L1 version, releases leases, and wakes coalesced blocked waiters as L1 hits.
-        - ``put``: writes L1; ``write_through`` immediately initiates L1->L2 copy on ``evict_link``
-          before releasing the L1 write protection; ``write_back`` marks L1 dirty and defers L1->L2
-          write-back (``Fixed(evict_overhead_ns) + Flow(size_bytes, ((evict_link, 1),))``) until L1
-          eviction pressure targets that victim.
+        - ``put``: writes L1; ``write_through`` initiates L1->L2 copy on ``evict_link`` under a
+          ``Borrow(READ)`` lease (either immediately on ``put`` when ``write_through_min_hits=0``,
+          or deferred until a key reaches ``>= write_through_min_hits`` L1 hits when ``>= 1``).
+          Setting ``write_through_async=True`` explicitly marks non-blocking background backup
+          under the ``Borrow(READ)`` lease so L1 cannot evict the block until backup completes
+          while ``evict_link`` shares bandwidth with concurrent DMA transfers.
+          ``write_back`` marks L1 dirty and defers L1->L2 write-back
+          (``Fixed(evict_overhead_ns) + Flow(size_bytes + aux_state_bytes_per_entry,
+          ((evict_link, 1),))``) until L1 eviction pressure targets that victim.
+        - ``aux_state_bytes_per_entry`` adds fixed auxiliary checkpoint bytes to every L1->L2 and
+          L2->L1 transfer ``Flow`` (``0`` = KV pages only).
         - Pinned blocks (active ``Borrow(READ)`` leases) cannot be evicted until ``unpin``.
 
     Reference(s):
-        - Zheng et al., SGLang RadixAttention & HiCache (multi-tier GPU/Host/Remote KV caching);
-          LMCache; lease safety aligned with vLLM ``KVConnector`` & SGLang Issue ``#46952``.
+        - Prefix-sharing multi-tier GPU/Host KV cache hierarchy with lease-protected eviction
+          and deferred/threshold write-through admission (two-queue / hit-threshold admission).
 
     Applicability:
         L1 GPU + L2 Host (or remote staging) hierarchical KV prefix caching sharing PCIe/NIC links
@@ -225,25 +234,34 @@ def tiered_cache(ctx: Binding):
 
     Simplifications & Omissions:
         - Keys map to flat page-aligned cache entries rather than character/token radix trie nodes
-          capable of partial suffix reuse within a single key.
+          capable of partial suffix reuse within a single key (use ``radix_prefix_cache@1`` for
+          hierarchical prefix reuse).
         - L1/L2 eviction and LRU metadata scan take zero host CPU cycles (attach explicit host thread
           overheads separately if modeling host eviction stalls like synchronous heap rebuilds).
         - Models strict L1<->L2 transfers (no native L3 storage tier or async speculative prefetch
           cancellation inside one actor).
     """
-    expected = {"write_policy", "restore_overhead_ns", "evict_overhead_ns"}
+    required = {"write_policy", "restore_overhead_ns", "evict_overhead_ns"}
+    optional = {"write_through_min_hits", "write_through_async", "aux_state_bytes_per_entry"}
     p = ctx.params
     if (
-        p.keys() != expected
+        not (required <= p.keys() <= (required | optional))
         or p["write_policy"] not in ("none", "write_through", "write_back")
         or not _nonneg_int(p["restore_overhead_ns"])
         or not _nonneg_int(p["evict_overhead_ns"])
+        or not _nonneg_int(p.get("write_through_min_hits", 0))
+        or not isinstance(p.get("write_through_async", False), bool)
+        or not _nonneg_int(p.get("aux_state_bytes_per_entry", 0))
     ):
         raise ValueError("invalid tiered_cache parameters")
 
     write_policy = p["write_policy"]
     restore_overhead = p["restore_overhead_ns"]
     evict_overhead = p["evict_overhead_ns"]
+    write_through_min_hits = p.get("write_through_min_hits", 0)
+    write_through_async = p.get("write_through_async", False)
+    aux_state_bytes = p.get("aux_state_bytes_per_entry", 0)
+    _ = write_through_async
     l1_pool = ctx.resources["l1_pool"]
     l2_pool = ctx.resources["l2_pool"]
     restore_link = ctx.resources["restore_link"]
@@ -323,6 +341,7 @@ def tiered_cache(ctx: Binding):
         l1 = state.l1
         l1_lru = state.l1_lru
         l1_dirty = state.l1_dirty
+        l1_hits_by_key = state.l1_hits_by_key
         evicted = state.l1_evictions
         wb_started = False
 
@@ -348,15 +367,21 @@ def tiered_cache(ctx: Binding):
             )
             if needs_wb:
                 state = replace(
-                    state, l1=l1, l1_lru=l1_lru, l1_dirty=l1_dirty, l1_evictions=evicted
+                    state,
+                    l1=l1,
+                    l1_lru=l1_lru,
+                    l1_dirty=l1_dirty,
+                    l1_hits_by_key=l1_hits_by_key,
+                    l1_evictions=evicted,
                 )
                 state, wb_eff = _start_writeback(state, victim, view)
                 effects.extend(wb_eff)
                 wb_started = True
-                l1, l1_lru, l1_dirty, evicted = (
+                l1, l1_lru, l1_dirty, l1_hits_by_key, evicted = (
                     state.l1,
                     state.l1_lru,
                     state.l1_dirty,
+                    state.l1_hits_by_key,
                     state.l1_evictions,
                 )
                 continue
@@ -369,12 +394,64 @@ def tiered_cache(ctx: Binding):
                 l1 = nxt_l1
                 l1_lru = _drop_lru(l1_lru, victim)
                 l1_dirty = l1_dirty - {victim}
+                if victim in l1_hits_by_key:
+                    l1_hits_by_key = {k: v for k, v in l1_hits_by_key.items() if k != victim}
                 effects.append(retire)
                 free += entry.units
                 evicted += 1
 
-        state = replace(state, l1=l1, l1_lru=l1_lru, l1_dirty=l1_dirty, l1_evictions=evicted)
+        state = replace(
+            state,
+            l1=l1,
+            l1_lru=l1_lru,
+            l1_dirty=l1_dirty,
+            l1_hits_by_key=l1_hits_by_key,
+            l1_evictions=evicted,
+        )
         return state, effects, free, wb_started
+
+    def _schedule_write_through(
+        state: _CacheState,
+        op_id: str,
+        key: str,
+        units: int,
+        size_bytes: int,
+        l1_ref: ObjectRef,
+        view,
+    ):
+        """Launch L1->L2 write-through copy under a shared READ lease if not already resident/in-flight."""
+        if (
+            write_policy != "write_through"
+            or key in state.wt_in_flight
+            or key in state.writing_back
+        ):
+            return state, []
+        old_l2 = state.l2._find(key)
+        if old_l2 is not None and old_l2.units >= units:
+            return state, []
+        effects: list = []
+        if old_l2 is not None:
+            nxt_l2, retire_l2 = state.l2.evict(key, view)
+            if retire_l2 is not None:
+                state = replace(state, l2=nxt_l2, l2_lru=_drop_lru(state.l2_lru, key))
+                effects.append(retire_l2)
+            else:
+                return state, []
+        state, l2_eff, _ = _evict_l2_for(state, units, key, view)
+        effects.extend(l2_eff)
+        state, wt_attempt = _next_attempt(state, "wt")
+        wt_pending = {
+            **state.pending_acquires,
+            wt_attempt: _PendingOp("wt_l2", op_id, key, units, size_bytes, l1_ref=l1_ref),
+        }
+        state = replace(
+            state,
+            wt_in_flight=state.wt_in_flight | {key},
+            pending_acquires=wt_pending,
+        )
+        claims = (Borrow(l1_ref, "READ"), Allocate(l2_pool, units))
+        effects.append(Acquire(wt_attempt, claims, mode="ATOMIC", on_busy="REJECT"))
+        return state, effects
 
     def _handle_op(
         state: _CacheState,
@@ -456,10 +533,27 @@ def tiered_cache(ctx: Binding):
                 return replace(state, blocked=(*state.blocked, payload)), []
             hit1 = state.l1.lookup(key, view)
             if hit1 is not None:
-                state = replace(state, l1_lru=_touch(state.l1_lru, key), l1_hits=state.l1_hits + 1)
-                return state, [
+                hits = state.l1_hits_by_key.get(key, 0) + 1
+                state = replace(
+                    state,
+                    l1_lru=_touch(state.l1_lru, key),
+                    l1_hits=state.l1_hits + 1,
+                    l1_hits_by_key={**state.l1_hits_by_key, key: hits},
+                )
+                effects: list = [
                     Emit("result", (op_id, key, "l1_hit", hit1.units, 0, hit1.ref, hit1.version))
                 ]
+                if (
+                    write_policy == "write_through"
+                    and write_through_min_hits >= 1
+                    and hits >= write_through_min_hits
+                ):
+                    meta_bytes = state.meta[key].size_bytes if key in state.meta else size_bytes
+                    state, wt_eff = _schedule_write_through(
+                        state, op_id, key, hit1.units, meta_bytes, hit1.ref, view
+                    )
+                    effects.extend(wt_eff)
+                return state, effects
             if key in state.restoring:
                 return replace(state, blocked=(*state.blocked, payload)), []
             hit2 = state.l2.lookup(key, view)
@@ -546,6 +640,7 @@ def tiered_cache(ctx: Binding):
                     l1=SlotCache(remaining),
                     l1_lru=_drop_lru(state.l1_lru, key),
                     l1_dirty=state.l1_dirty - {key},
+                    l1_hits_by_key={k: v for k, v in state.l1_hits_by_key.items() if k != key},
                 )
                 replace_eff.append(Retire(hit1.ref))
                 reclaimed = hit1.units
@@ -625,6 +720,7 @@ def tiered_cache(ctx: Binding):
         l2_ref,
         l2_lease,
     ):
+        xfer_bytes = size_bytes + aux_state_bytes
         if kind == "restore":
             if restore_overhead > 0:
                 name = f"{actor}:{op_id}:restore_setup"
@@ -635,7 +731,7 @@ def tiered_cache(ctx: Binding):
                         op_id,
                         key,
                         units,
-                        size_bytes,
+                        xfer_bytes,
                         l1_ref,
                         l1_lease,
                         l2_ref,
@@ -649,11 +745,11 @@ def tiered_cache(ctx: Binding):
                     ),
                 )
             name = f"{actor}:{op_id}:restore"
-            work = Flow(size_bytes, ((restore_link, 1),)) if size_bytes > 0 else Fixed(0)
+            work = Flow(xfer_bytes, ((restore_link, 1),)) if xfer_bytes > 0 else Fixed(0)
             return (
                 name,
                 _ActiveTransfer(
-                    "restore", op_id, key, units, size_bytes, l1_ref, l1_lease, l2_ref, l2_lease
+                    "restore", op_id, key, units, xfer_bytes, l1_ref, l1_lease, l2_ref, l2_lease
                 ),
                 Start(name, work, (l1_lease, l2_lease), correlation_ids=(op_id,)),
             )
@@ -667,7 +763,7 @@ def tiered_cache(ctx: Binding):
                         op_id,
                         key,
                         units,
-                        size_bytes,
+                        xfer_bytes,
                         l1_ref,
                         l1_lease,
                         l2_ref,
@@ -678,20 +774,20 @@ def tiered_cache(ctx: Binding):
                     ),
                 )
             name = f"{actor}:{op_id}:writeback"
-            work = Flow(size_bytes, ((evict_link, 1),)) if size_bytes > 0 else Fixed(0)
+            work = Flow(xfer_bytes, ((evict_link, 1),)) if xfer_bytes > 0 else Fixed(0)
             return (
                 name,
                 _ActiveTransfer(
-                    "wb", op_id, key, units, size_bytes, l1_ref, l1_lease, l2_ref, l2_lease
+                    "wb", op_id, key, units, xfer_bytes, l1_ref, l1_lease, l2_ref, l2_lease
                 ),
                 Start(name, work, (l1_lease, l2_lease), correlation_ids=(op_id,)),
             )
         name = f"{actor}:{op_id}:write_through"
-        work = Flow(size_bytes, ((evict_link, 1),)) if size_bytes > 0 else Fixed(0)
+        work = Flow(xfer_bytes, ((evict_link, 1),)) if xfer_bytes > 0 else Fixed(0)
         return (
             name,
             _ActiveTransfer(
-                "wt", op_id, key, units, size_bytes, l1_ref, l1_lease, l2_ref, l2_lease
+                "wt", op_id, key, units, xfer_bytes, l1_ref, l1_lease, l2_ref, l2_lease
             ),
             Start(name, work, (l1_lease, l2_lease), correlation_ids=(op_id,)),
         )
@@ -772,30 +868,11 @@ def tiered_cache(ctx: Binding):
                     else:
                         other_blocked.append(payload)
                 cur = replace(cur, blocked=tuple(other_blocked))
-                old_l2 = cur.l2._find(req.key)
-                if write_policy == "write_through" and (old_l2 is None or old_l2.units < req.units):
-                    if old_l2 is not None:
-                        nxt_l2, retire_l2 = cur.l2.evict(req.key, view)
-                        if retire_l2 is not None:
-                            cur = replace(cur, l2=nxt_l2, l2_lru=_drop_lru(cur.l2_lru, req.key))
-                            effects.append(retire_l2)
-                    cur, l2_eff, _ = _evict_l2_for(cur, req.units, req.key, view)
-                    effects.extend(l2_eff)
-                    cur, wt_attempt = _next_attempt(cur, "wt")
-                    wt_pending = {
-                        **cur.pending_acquires,
-                        wt_attempt: _PendingOp(
-                            "wt_l2",
-                            req.op_id,
-                            req.key,
-                            req.units,
-                            req.size_bytes,
-                            l1_ref=l1_ref,
-                        ),
-                    }
-                    cur = replace(cur, pending_acquires=wt_pending)
-                    claims = (Borrow(l1_ref, "READ"), Allocate(l2_pool, req.units))
-                    effects.append(Acquire(wt_attempt, claims, mode="ATOMIC", on_busy="REJECT"))
+                if write_policy == "write_through" and write_through_min_hits == 0:
+                    cur, wt_eff = _schedule_write_through(
+                        cur, req.op_id, req.key, req.units, req.size_bytes, l1_ref, view
+                    )
+                    effects.extend(wt_eff)
                 return cur, tuple(effects)
 
             if req.kind == "restore_l1":
@@ -976,6 +1053,7 @@ def tiered_cache(ctx: Binding):
                         cur,
                         l2=l2,
                         l2_lru=_touch(cur.l2_lru, xfer.key),
+                        wt_in_flight=cur.wt_in_flight - {xfer.key},
                         next_version=ver + 1,
                         write_throughs=cur.write_throughs + 1,
                         written_back_bytes=cur.written_back_bytes + xfer.size_bytes,
@@ -1002,6 +1080,9 @@ def tiered_cache(ctx: Binding):
                         l1_lru=_drop_lru(cur.l1_lru, xfer.key),
                         l2_lru=_touch(cur.l2_lru, xfer.key),
                         l1_dirty=cur.l1_dirty - {xfer.key},
+                        l1_hits_by_key={
+                            k: v for k, v in cur.l1_hits_by_key.items() if k != xfer.key
+                        },
                         writing_back=cur.writing_back - {xfer.key},
                         next_version=ver + 1,
                         l1_evictions=cur.l1_evictions + 1,
@@ -1053,6 +1134,7 @@ def cache_report(state: _CacheState | None, params: dict) -> dict:
         or state.writing_back
         or state.restoring
         or state.putting
+        or state.wt_in_flight
     ):
         raise RuntimeError("tiered cache did not drain")
     if state.pins:

@@ -211,9 +211,50 @@ class ModelArch:
         if self.indexer_num_heads < 0 or self.indexer_kv_heads < 0 or self.indexer_head_dim < 0:
             raise ValueError("indexer geometry values must be nonnegative")
 
+    def effective_kv_page_size(self, base_page_size: int) -> int:
+        """Compute KV page size aligned to any compressed sparse indexer block stride.
+
+        Mathematical Model:
+            When a compressed sparse KV indexer is present (``indexer_num_heads > 0``,
+            ``indexer_head_dim > 0``, and ``sigma = indexer_compress_ratio > 1``), aligns the
+            logical KV page size to an exact multiple of the compression ratio:
+
+                page_size_eff = base_page_size * sigma
+
+            Otherwise returns ``base_page_size`` unchanged.
+
+        Reference(s):
+            Compressed sparse-indexer KV paging alignment paired with PagedAttention
+            (Kwon et al., SOSP 2023).
+
+        Applicability:
+            Determining effective KV cache page granularity for serving batchers and memory
+            pool sizing on dense or hybrid architectures with compressed sparse indexers.
+
+        Simplifications & Omissions:
+            - Returns ``base_page_size * sigma`` rather than ``lcm(base_page_size, sigma)`` so
+              every compressed indexer entry spans whole logical pages without partial-page
+              masking.
+        """
+        if type(base_page_size) is not int or base_page_size < 1:
+            raise ValueError(f"base_page_size must be an integer >= 1, got {base_page_size!r}")
+        if (
+            self.indexer_num_heads > 0
+            and self.indexer_head_dim > 0
+            and self.indexer_compress_ratio > 1
+        ):
+            return base_page_size * self.indexer_compress_ratio
+        return base_page_size
+
     @classmethod
     def from_hf_config(cls, config: dict) -> ModelArch:
-        """Build ModelArch from a HuggingFace-style config.json dict (supports text_config)."""
+        """Build ModelArch from a HuggingFace-style config.json dict (supports text_config).
+
+        Also maps standard Mamba-2 HF/GGUF SSM keys (``ssm_heads``, ``ssm_head_dim``,
+        ``ssm_d_state``) onto ``linear_num_v_heads``, ``linear_num_k_heads``,
+        ``linear_value_head_dim``, and ``linear_key_head_dim`` when the explicit
+        ``linear_*`` keys are absent or zero.
+        """
         cfg = config.get("text_config", config)
         hidden = int(cfg["hidden_size"])
         num_layers = int(cfg["num_hidden_layers"])
@@ -276,6 +317,14 @@ class ModelArch:
         idx_hd = int(cfg.get("indexer_head_dim") or 0)
         idx_ratio = int(cfg.get("indexer_compress_ratio") or 1)
 
+        ssm_heads = int(cfg.get("ssm_heads") or 0)
+        ssm_head_dim = int(cfg.get("ssm_head_dim") or 0)
+        ssm_d_state = int(cfg.get("ssm_d_state") or 0)
+        lin_k_heads = int(cfg.get("linear_num_key_heads") or ssm_heads or 0)
+        lin_v_heads = int(cfg.get("linear_num_value_heads") or ssm_heads or 0)
+        lin_k_dim = int(cfg.get("linear_key_head_dim") or ssm_d_state or 0)
+        lin_v_dim = int(cfg.get("linear_value_head_dim") or ssm_head_dim or 0)
+
         return cls(
             hidden_size=hidden,
             num_layers=num_layers,
@@ -286,10 +335,10 @@ class ModelArch:
             intermediate_size=int(cfg.get("intermediate_size") or 0),
             full_attn_layers=full_layers,
             linear_attn_layers=linear_layers,
-            linear_num_k_heads=int(cfg.get("linear_num_key_heads") or 0),
-            linear_num_v_heads=int(cfg.get("linear_num_value_heads") or 0),
-            linear_key_head_dim=int(cfg.get("linear_key_head_dim") or 0),
-            linear_value_head_dim=int(cfg.get("linear_value_head_dim") or 0),
+            linear_num_k_heads=lin_k_heads,
+            linear_num_v_heads=lin_v_heads,
+            linear_key_head_dim=lin_k_dim,
+            linear_value_head_dim=lin_v_dim,
             linear_conv_kernel=int(cfg.get("linear_conv_kernel_dim", 4)),
             num_experts=num_experts,
             top_k=top_k,
@@ -735,6 +784,10 @@ def derive_layer_params(
 
         and per-rank exact device memory footprint accounting:
         - ``kv_bytes_per_token``: ``ceil(L_full * 2 * H_kv_local * d_h * kv_cache.bytes_per_element)``
+        - ``indexer_kv_bytes_per_token``: ``ceil(L_full * H_idx_kv * d_idx * idx_kv_dtype.bytes_per_element / sigma)``
+          when a compressed/score-only indexer is present (else ``0``), using
+          ``quant.rule_for('attn_indexer').weight`` if set else ``quant.activation_for('attn_indexer')``
+          (matching ``derive_operator_specs()`` ``kv_bits`` exactly).
         - ``linear_state_bytes_per_seq``: ``ceil(L_lin * H_v_local * d_k * d_v * rec_state.bytes_per_element)``
         - ``total_weight_bytes``: sum of full/linear projections, all local experts (+ shared),
           or dense FFN, plus local ``lm_head`` weights.
@@ -812,6 +865,7 @@ def derive_layer_params(
     total_weight_bytes = Fraction(0)
     active_weight_t1 = Fraction(0)
     kv_bytes_per_token = Fraction(0)
+    indexer_kv_bytes_per_token = Fraction(0)
     linear_state_bytes_per_seq = Fraction(0)
 
     full_layers = arch.full_attn_layers or 0
@@ -829,16 +883,28 @@ def derive_layer_params(
             idx_hkv = _shard(
                 arch.indexer_kv_heads or 1, tp, "indexer_kv_heads", allow_replicate=True
             )
+            idx_hkv_eff = min(idx_hkv, idx_hq)
             idx_w = quant.weight_for("attn_indexer")
             idx_proj_w = (
                 full_layers
                 * h
-                * (idx_hq + min(idx_hkv, idx_hq))
+                * (idx_hq + idx_hkv_eff)
                 * arch.indexer_head_dim
                 * idx_w.bytes_per_element
             )
             total_weight_bytes += idx_proj_w
             active_weight_t1 += idx_proj_w
+            idx_rule = quant.rule_for("attn_indexer")
+            idx_kv_dtype = (
+                idx_rule.weight
+                if idx_rule.weight is not None
+                else quant.activation_for("attn_indexer")
+            )
+            indexer_kv_bytes_per_token += (
+                Fraction(full_layers * idx_hkv_eff * arch.indexer_head_dim)
+                * idx_kv_dtype.bytes_per_element
+                / arch.indexer_compress_ratio
+            )
 
     if arch.linear_attn_layers > 0:
         hv_local = _shard(arch.linear_num_v_heads, tp, "linear_num_v_heads")
@@ -926,9 +992,13 @@ def derive_layer_params(
     cap = device.memory_capacity_bytes()
     headroom = None if cap is None else max(0, cap - total_w_int)
     out["routing"] = routing
+    has_indexer = full_layers > 0 and arch.indexer_num_heads > 0 and arch.indexer_head_dim > 0
     out["summary"] = dict(
         arch_family=device.arch_family,
         kv_bytes_per_token=max(1, _ceil_int(kv_bytes_per_token)) if full_layers > 0 else 0,
+        indexer_kv_bytes_per_token=(
+            max(1, _ceil_int(indexer_kv_bytes_per_token)) if has_indexer else 0
+        ),
         linear_state_bytes_per_seq=_ceil_int(linear_state_bytes_per_seq),
         total_weight_bytes=total_w_int,
         active_weight_bytes_t1=_ceil_int(active_weight_t1),
@@ -1102,12 +1172,14 @@ class MemoryBudget:
         activation/workspace scratchpad, and optional colocated draft/auxiliary model memory:
 
             kv_pool_bytes        = kv_total_tokens * kv_bytes_per_token
+            indexer_kv_bytes     = kv_total_tokens * indexer_kv_bytes_per_token
             recurrent_pool_bytes = ceil(recurrent_state_slots * linear_state_bytes_per_seq * m_rec)
             draft_memory_bytes   = estimate_draft_memory_bytes(draft_memory, device)["total_bytes"] (else 0)
             total_required_bytes = (
                 model_weight_bytes
                 + extra_weight_bytes
                 + kv_pool_bytes
+                + indexer_kv_bytes
                 + recurrent_pool_bytes
                 + graph_and_runtime_bytes
                 + activation_scratch_bytes
@@ -1172,6 +1244,7 @@ class MemoryBudget:
     offload_weight_bytes: int = 0
     host_pin_overflow_bytes: int = 0
     host_pin_exceeds: bool = False
+    indexer_kv_bytes: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize budget breakdown into a JSON-compatible dictionary."""
@@ -1186,6 +1259,7 @@ class MemoryBudget:
             "model_weight_bytes": self.model_weight_bytes,
             "extra_weight_bytes": self.extra_weight_bytes,
             "kv_pool_bytes": self.kv_pool_bytes,
+            "indexer_kv_bytes": self.indexer_kv_bytes,
             "recurrent_pool_bytes": self.recurrent_pool_bytes,
             "graph_and_runtime_bytes": self.graph_and_runtime_bytes,
             "activation_scratch_bytes": self.activation_scratch_bytes,
@@ -1212,6 +1286,7 @@ def estimate_memory_budget(
     kv_total_tokens: int = 0,
     recurrent_state_slots: int = 0,
     recurrent_state_multiplier: int | str | Fraction = 1,
+    recurrent_state_factor: int | str | Fraction = 1,
     extra_weight_bytes: int = 0,
     graph_and_runtime_bytes: int = 0,
     activation_scratch_bytes: int = 0,
@@ -1248,12 +1323,21 @@ def estimate_memory_budget(
     """
     model_w = _nonneg_int(summary["total_weight_bytes"], "summary.total_weight_bytes")
     kv_bpt = _nonneg_int(summary.get("kv_bytes_per_token", 0), "summary.kv_bytes_per_token")
+    idx_kv_bpt = _nonneg_int(
+        summary.get("indexer_kv_bytes_per_token", 0), "summary.indexer_kv_bytes_per_token"
+    )
     lin_bps = _nonneg_int(
         summary.get("linear_state_bytes_per_seq", 0), "summary.linear_state_bytes_per_seq"
     )
     kv_toks = _nonneg_int(kv_total_tokens, "kv_total_tokens")
     rec_slots = _nonneg_int(recurrent_state_slots, "recurrent_state_slots")
     rec_mult = _pos_rational_ge_one(recurrent_state_multiplier, "recurrent_state_multiplier")
+    rec_factor = _pos_rational_ge_one(recurrent_state_factor, "recurrent_state_factor")
+    if rec_mult != 1 and rec_factor != 1:
+        raise ValueError(
+            "specify only one of recurrent_state_multiplier or recurrent_state_factor"
+        )
+    eff_rec_mult = rec_mult if rec_mult != 1 else rec_factor
     extra_w = _nonneg_int(extra_weight_bytes, "extra_weight_bytes")
     rt_bytes = _nonneg_int(graph_and_runtime_bytes, "graph_and_runtime_bytes")
     act_bytes = _nonneg_int(activation_scratch_bytes, "activation_scratch_bytes")
@@ -1281,8 +1365,11 @@ def estimate_memory_budget(
         draft_warnings = list(draft_info["warnings"])
 
     kv_pool_b = kv_toks * kv_bpt
-    rec_pool_b = _ceil_int(Fraction(rec_slots * lin_bps) * rec_mult)
-    total_req = model_w + extra_w + kv_pool_b + rec_pool_b + rt_bytes + act_bytes + draft_bytes
+    idx_kv_b = kv_toks * idx_kv_bpt
+    rec_pool_b = _ceil_int(Fraction(rec_slots * lin_bps) * eff_rec_mult)
+    total_req = (
+        model_w + extra_w + kv_pool_b + idx_kv_b + rec_pool_b + rt_bytes + act_bytes + draft_bytes
+    )
 
     cap = device.memory_capacity_bytes()
     warnings_list: list[str] = []
@@ -1323,7 +1410,7 @@ def estimate_memory_budget(
             warnings_list.append(
                 f"offloaded weight footprint ({offload_w} B) exceeds page-locked host RAM budget "
                 f"({usable_host_pin} B) by {host_pin_overflow} B: DMA transfers fall back to "
-                f"unpinned/mmap staging (effective H2D bandwidth may drop to ~1 GB/s)"
+                f"unpinned/mmap staging (effective H2D bandwidth may drop to ~0.5 GB/s)"
             )
 
     warnings_list.extend(draft_warnings)
@@ -1350,4 +1437,5 @@ def estimate_memory_budget(
         offload_weight_bytes=offload_w,
         host_pin_overflow_bytes=host_pin_overflow,
         host_pin_exceeds=host_pin_exceeds,
+        indexer_kv_bytes=idx_kv_b,
     )

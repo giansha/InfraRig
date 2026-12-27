@@ -34,6 +34,7 @@ class DType:
         - ``NVFP4``:      ``4 + 8 / 16   = '9/2'``  (4-bit E2M1 + FP8 E4M3 scale per 16 elems)
         - ``MXFP4``:      ``4 + 8 / 32   = '17/4'`` (4-bit E2M1 + E8M0 scale per 32 elems)
         - ``W4A16_G128``: ``4 + 16 / 128 = '33/8'`` (4-bit int + FP16 scale per 128 elems)
+        - ``Q8_0``:       ``8 + 16 / 32  = '17/2'`` (8-bit int + FP16 scale per 32 elems)
 
     Reference(s):
         - NVIDIA Blackwell Microscaling (NVFP4 E2M1+E4M3); OCP Microscaling (MX) Spec v1.0 (MXFP4).
@@ -74,6 +75,7 @@ INT8 = DType("int8", 8, "int8")
 NVFP4 = DType("nvfp4", "9/2", "fp4")  # 4-bit E2M1 + 1 FP8 E4M3 scale / 16 elems = 4.5 bits
 MXFP4 = DType("mxfp4", "17/4", "fp4")  # 4-bit E2M1 + 1 E8M0 scale / 32 elems = 4.25 bits
 W4A16_G128 = DType("w4a16_g128", "33/8", "fp16")  # 4-bit + FP16 scale / 128 elems = 4.125 bits
+Q8_0 = DType("q8_0", "17/2", "int8")  # 8-bit int + 1 FP16 scale / 32 elems = 8.5 bits
 
 
 @dataclass(frozen=True)

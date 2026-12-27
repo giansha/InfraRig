@@ -14,6 +14,7 @@ from .batching import (
     validate_step_done,
 )
 from .cache import Entry, SlotCache
+from .radix_cache import radix_prefix_cache, radix_prefix_cache_report
 from .stages import compute, staging
 from .state_pool import state_pool_gate, state_pool_gate_report
 from .tiered_cache import (
@@ -41,6 +42,8 @@ __all__ = [
     "driver_report",
     "prefix_cache",
     "prefix_cache_report",
+    "radix_prefix_cache",
+    "radix_prefix_cache_report",
     "serving_batcher",
     "spec_batcher",
     "spec_serving_batcher",

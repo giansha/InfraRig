@@ -184,6 +184,8 @@ def gqa_attention_op(
     kv_stride=1,
     include_pv=True,
     tile_union_factor=1,
+    topk_select_budget=0,
+    sparse_gather_mbu_bps=0,
     mfu_bps=10_000,
     mbu_bps=10_000,
     streams=1,
@@ -196,31 +198,39 @@ def gqa_attention_op(
 
     Supports ``kv_budget`` bounded attention, ``tile_union_factor`` block-sparse prefill union
     amplification, ``kv_stride`` compressed indexers, ``include_pv=False`` score-only mode (QK^T
-    + K-only traffic), speculative KV tile sharing, and optional 2D ``calib_points``
-    ``[['prefill'|'decode'|'any', tokens, kv_len, ns]]``. Full formulas and omissions live in
+    + K-only traffic), optional ``topk_select_budget`` sparse-indexer Top-K selection overhead,
+    optional ``sparse_gather_mbu_bps`` for sparse KV cache reads, speculative KV tile sharing, and
+    optional 2D ``calib_points`` ``[['prefill'|'decode'|'any', tokens, kv_len, ns]]``. Zero-valued
+    ``topk_select_budget`` and ``sparse_gather_mbu_bps`` are omitted from ``Block.params`` to
+    preserve frozen Model JSON hashes. Full formulas and omissions live in
     ``infrarig.components.operators.attention.gqa_attention_op``.
     """
+    params = dict(
+        num_q_heads=num_q_heads,
+        num_kv_heads=num_kv_heads,
+        head_dim=head_dim,
+        layers=layers,
+        kv_bits=kv_bits,
+        act_bits=act_bits,
+        qk_precision_mult=qk_precision_mult,
+        pv_precision_mult=pv_precision_mult,
+        kv_budget=kv_budget,
+        kv_stride=kv_stride,
+        include_pv=include_pv,
+        tile_union_factor=tile_union_factor,
+        mfu_bps=mfu_bps,
+        mbu_bps=mbu_bps,
+        streams=streams,
+        stage=stage,
+    )
+    if type(topk_select_budget) is bool or topk_select_budget != 0:
+        params["topk_select_budget"] = topk_select_budget
+    if type(sparse_gather_mbu_bps) is bool or sparse_gather_mbu_bps != 0:
+        params["sparse_gather_mbu_bps"] = sparse_gather_mbu_bps
     return Block(
         "gqa_attention_op@1",
         _attach_calib(
-            dict(
-                num_q_heads=num_q_heads,
-                num_kv_heads=num_kv_heads,
-                head_dim=head_dim,
-                layers=layers,
-                kv_bits=kv_bits,
-                act_bits=act_bits,
-                qk_precision_mult=qk_precision_mult,
-                pv_precision_mult=pv_precision_mult,
-                kv_budget=kv_budget,
-                kv_stride=kv_stride,
-                include_pv=include_pv,
-                tile_union_factor=tile_union_factor,
-                mfu_bps=mfu_bps,
-                mbu_bps=mbu_bps,
-                streams=streams,
-                stage=stage,
-            ),
+            params,
             calib_points,
             calib_ref_memory_rate,
             calib_ref_compute_rate,

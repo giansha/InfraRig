@@ -11,12 +11,21 @@ def operator_source():
     return Block("operator_source@1")
 
 
-def request_source():
+def request_source(*, ingress_ns_per_token=0):
     """Build a ``request_source@1`` external trace driver computing TTFT, latency, and SLO timeouts.
 
-    See ``infrarig.components.workloads.sources.request_source`` and ``MODEL_LIBRARY.md``.
+    Optional ``ingress_ns_per_token`` (> 0) delays emitting each arrived request by
+    ``prompt_tokens * ingress_ns_per_token`` ns to model client-side tokenization or JSON
+    deserialization separately from engine compute. When ``0`` (default), ``params`` stays empty
+    for exact backward compatibility. See ``infrarig.components.workloads.sources.request_source``
+    and ``MODEL_LIBRARY.md``.
     """
-    return Block("request_source@1")
+    params = (
+        {"ingress_ns_per_token": ingress_ns_per_token}
+        if (type(ingress_ns_per_token) is bool or ingress_ns_per_token != 0)
+        else {}
+    )
+    return Block("request_source@1", params)
 
 
 def open_workload(

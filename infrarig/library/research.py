@@ -492,10 +492,10 @@ class ModelProfile:
         together with serving pool parameters ``(kv_total_tokens, recurrent_state_slots,
         recurrent_state_multiplier, extra_weight_bytes, graph_and_runtime_bytes,
         activation_scratch_bytes, usable_memory_fraction_bps, high_watermark_bps,
-        draft_memory)`` so ``audit_model_migration()`` evaluates operator signatures
+        draft_memory, host_memory_bytes, host_pin_fraction_bps, offload_weight_bytes,
+        resident_cache_bytes)`` so ``audit_model_migration()`` evaluates operator signatures
         and memory headroom transitions (including optional colocated speculative
-        draft VRAM: weights + KV ring + recurrent state + workspace) reproducibly
-        from one value object.
+        draft VRAM and hybrid CPU/GPU offload residency) reproducibly from one value object.
 
     Reference(s):
         docs/zh/ARCHITECTURE_V03B.md (Section 4.2) and infrarig/library/arch.py.
@@ -532,9 +532,11 @@ class ModelProfile:
     host_memory_bytes: int | None = None
     host_pin_fraction_bps: int = 10_000
     offload_weight_bytes: int = 0
+    resident_cache_bytes: int = 0
 
     def __post_init__(self) -> None:
         _validate_nonempty_str(self.name, "ModelProfile.name")
+        _require_nonneg_int(self.resident_cache_bytes, "ModelProfile.resident_cache_bytes")
 
     @classmethod
     def from_hf_config(
@@ -817,6 +819,61 @@ def audit_model_migration(
 
     src_summary = src_params["summary"]
     tgt_summary = tgt_params["summary"]
+
+    hybrid_info: dict[str, Any] | None = None
+    hybrid_gpu_fits: bool | None = None
+    hybrid_gpu_total_required_bytes: int | None = None
+    hybrid_gpu_overflow_bytes: int | None = None
+    if target.offload_weight_bytes > 0:
+        hybrid_gpu_resident_bytes = (
+            max(0, tgt_budget.model_weight_bytes - target.offload_weight_bytes)
+            + target.resident_cache_bytes
+        )
+        non_model_gpu_bytes = (
+            tgt_budget.extra_weight_bytes
+            + tgt_budget.kv_pool_bytes
+            + tgt_budget.recurrent_pool_bytes
+            + tgt_budget.graph_and_runtime_bytes
+            + tgt_budget.activation_scratch_bytes
+            + tgt_budget.draft_memory_bytes
+        )
+        hybrid_gpu_total_required_bytes = hybrid_gpu_resident_bytes + non_model_gpu_bytes
+        if tgt_budget.usable_capacity_bytes is not None:
+            hybrid_gpu_overflow_bytes = max(
+                0, hybrid_gpu_total_required_bytes - tgt_budget.usable_capacity_bytes
+            )
+            hybrid_gpu_fits = hybrid_gpu_total_required_bytes <= tgt_budget.usable_capacity_bytes
+        hybrid_info = {
+            "resident_cache_bytes": target.resident_cache_bytes,
+            "hybrid_gpu_resident_bytes": hybrid_gpu_resident_bytes,
+            "hybrid_gpu_total_required_bytes": hybrid_gpu_total_required_bytes,
+            "hybrid_gpu_overflow_bytes": hybrid_gpu_overflow_bytes,
+            "hybrid_gpu_fits": hybrid_gpu_fits,
+        }
+
+    suppress_gpu_overflow = (
+        target.offload_weight_bytes > 0
+        and target.resident_cache_bytes > 0
+        and hybrid_gpu_fits is True
+    )
+    hybrid_gpu_overflow = (
+        target.offload_weight_bytes > 0
+        and target.resident_cache_bytes > 0
+        and hybrid_gpu_fits is False
+    )
+
+    target_mem_dict: dict[str, Any] = {
+        "total_weight_bytes": tgt_summary["total_weight_bytes"],
+        "active_weight_bytes_t1": tgt_summary["active_weight_bytes_t1"],
+        "kv_bytes_per_token": tgt_summary["kv_bytes_per_token"],
+        "linear_state_bytes_per_seq": tgt_summary["linear_state_bytes_per_seq"],
+        **tgt_budget.to_dict(),
+    }
+    if hybrid_info is not None:
+        target_mem_dict.update(hybrid_info)
+        if suppress_gpu_overflow and tgt_regime == "overflow":
+            target_mem_dict["memory_overflow_suppressed_by_hybrid_offload"] = True
+
     memory_comparison = {
         "source_regime": src_regime,
         "target_regime": tgt_regime,
@@ -828,13 +885,7 @@ def audit_model_migration(
             "linear_state_bytes_per_seq": src_summary["linear_state_bytes_per_seq"],
             **src_budget.to_dict(),
         },
-        "target": {
-            "total_weight_bytes": tgt_summary["total_weight_bytes"],
-            "active_weight_bytes_t1": tgt_summary["active_weight_bytes_t1"],
-            "kv_bytes_per_token": tgt_summary["kv_bytes_per_token"],
-            "linear_state_bytes_per_seq": tgt_summary["linear_state_bytes_per_seq"],
-            **tgt_budget.to_dict(),
-        },
+        "target": target_mem_dict,
         "delta": {
             "total_weight_bytes": _numeric_delta(
                 src_summary["total_weight_bytes"], tgt_summary["total_weight_bytes"]
@@ -1101,23 +1152,38 @@ def audit_model_migration(
                 "warnings": draft_warns,
             },
         )
-    if tgt_regime == "overflow":
+    if (tgt_regime == "overflow" and not suppress_gpu_overflow) or hybrid_gpu_overflow:
+        if hybrid_gpu_overflow and hybrid_gpu_overflow_bytes is not None:
+            ov_req = hybrid_gpu_total_required_bytes
+            ov_bytes = hybrid_gpu_overflow_bytes
+            ov_msg = (
+                f"Target '{target.name}' hybrid GPU-resident footprint ({ov_req} B, "
+                f"including {target.resident_cache_bytes} B resident cache) exceeds "
+                f"usable capacity {tgt_budget.usable_capacity_bytes} B by {ov_bytes} B; "
+                f"source no-paging assumptions are invalidated."
+            )
+        else:
+            ov_bytes = tgt_budget.overflow_bytes
+            ov_msg = (
+                f"Target '{target.name}' requires {tgt_budget.total_required_bytes} B exceeding "
+                f"usable capacity {tgt_budget.usable_capacity_bytes} B by {ov_bytes} B; "
+                f"source no-paging assumptions are invalidated."
+            )
+        ov_details: dict[str, Any] = {
+            "regime_transition": memory_comparison["regime_transition"],
+            "overflow_bytes": ov_bytes,
+            "utilization_bps": tgt_budget.utilization_bps,
+        }
+        if hybrid_info is not None:
+            ov_details.update(hybrid_info)
         _add_risk(
             "memory_overflow:target",
             "memory_overflow",
             "high",
-            (
-                f"Target '{target.name}' requires {tgt_budget.total_required_bytes} B exceeding "
-                f"usable capacity {tgt_budget.usable_capacity_bytes} B by {tgt_budget.overflow_bytes} B; "
-                f"source no-paging assumptions are invalidated."
-            ),
-            details={
-                "regime_transition": memory_comparison["regime_transition"],
-                "overflow_bytes": tgt_budget.overflow_bytes,
-                "utilization_bps": tgt_budget.utilization_bps,
-            },
+            ov_msg,
+            details=ov_details,
         )
-    elif tgt_regime == "high_watermark":
+    elif tgt_regime == "high_watermark" and not suppress_gpu_overflow:
         _add_risk(
             "memory_high_watermark:target",
             "memory_high_watermark",
@@ -1135,6 +1201,15 @@ def audit_model_migration(
         )
 
     if tgt_budget.host_pin_exceeds:
+        hp_details: dict[str, Any] = {
+            "host_memory_bytes": tgt_budget.host_memory_bytes,
+            "usable_host_pin_bytes": tgt_budget.usable_host_pin_bytes,
+            "offload_weight_bytes": tgt_budget.offload_weight_bytes,
+            "host_pin_overflow_bytes": tgt_budget.host_pin_overflow_bytes,
+            "recommended_h2d_floor_gbps": 0.5,
+        }
+        if hybrid_info is not None:
+            hp_details.update(hybrid_info)
         _add_risk(
             "host_pin_overflow:target",
             "host_pin_overflow",
@@ -1144,15 +1219,9 @@ def audit_model_migration(
                 f"exceed page-locked host RAM budget ({tgt_budget.usable_host_pin_bytes} B) by "
                 f"{tgt_budget.host_pin_overflow_bytes} B; pinned PCIe H2D priors are invalidated "
                 f"under unpinned/mmap staging fallback — extend H2D bandwidth sensitivity lower "
-                f"bound down to ~1 GB/s."
+                f"bound down to ~0.5 GB/s."
             ),
-            details={
-                "host_memory_bytes": tgt_budget.host_memory_bytes,
-                "usable_host_pin_bytes": tgt_budget.usable_host_pin_bytes,
-                "offload_weight_bytes": tgt_budget.offload_weight_bytes,
-                "host_pin_overflow_bytes": tgt_budget.host_pin_overflow_bytes,
-                "recommended_h2d_floor_gbps": 1.0,
-            },
+            details=hp_details,
         )
 
     device_changed = source.device != target.device

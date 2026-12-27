@@ -377,6 +377,19 @@ def inference_cards():
         ("cache",),
         finish=device.cache_report,
     )
+    r_cache = ComponentType(
+        device.radix_prefix_cache,
+        {"request": _CACHE_OP},
+        {"result": _CACHE_SLICE},
+        {
+            "l1_pool": ("pool", "page"),
+            "l2_pool": ("pool", "page"),
+            "restore_link": _BANDWIDTH,
+            "evict_link": _BANDWIDTH,
+        },
+        ("cache",),
+        finish=device.radix_prefix_cache_report,
+    )
     comm_drv = ComponentType(
         comm.comm_driver,
         {"arrive": replace(_COMM, external=True), "done": _COMM},
@@ -721,6 +734,8 @@ def inference_cards():
                 "kv_stride",
                 "include_pv",
                 "tile_union_factor",
+                "topk_select_budget",
+                "sparse_gather_mbu_bps",
                 "mfu_bps",
                 "mbu_bps",
                 "streams",
@@ -752,6 +767,14 @@ def inference_cards():
                 "tile_union_factor": (
                     "int>=1 or 'p/q' rational >= 1 (default 1): prefill block-sparse tile-union "
                     "amplification factor scaling effective prefill kv_budget (capped by causal length)."
+                ),
+                "topk_select_budget": (
+                    "int>=0 (default 0): when include_pv=False and >0, adds O((L/kv_stride)*log2(k)) "
+                    "sparse-indexer Top-K score buffer I/O and comparison selection work."
+                ),
+                "sparse_gather_mbu_bps": (
+                    "int in 0..10000 (default 0): optional distinct MBU in bps for sparse KV reads "
+                    "when kv_budget > 0; 0 reuses mbu_bps."
                 ),
                 "mfu_bps": "int in 1..10000 (default 10000): achievable compute utilization in bps.",
                 "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
@@ -1368,13 +1391,82 @@ def inference_cards():
                 "nonblocking_probe",
                 "blocking_restore",
                 "lease_protected_eviction",
+                "deferred_async_write_through",
             ),
-            "Two-tier SlotCache over kernel L1/L2 page pools with restore, write_through and write_back.",
-            ("write_policy", "restore_overhead_ns", "evict_overhead_ns"),
+            "Two-tier SlotCache over kernel L1/L2 page pools with restore, write_through (blocking/async/hit-threshold) and write_back.",
+            (
+                "write_policy",
+                "restore_overhead_ns",
+                "evict_overhead_ns",
+                "write_through_min_hits",
+                "write_through_async",
+                "aux_state_bytes_per_entry",
+            ),
             param_specs={
                 "write_policy": "'write_back' (default) | 'write_through' | 'none'.",
                 "restore_overhead_ns": "int>=0 (default 0): fixed setup latency before L2->L1 restore.",
                 "evict_overhead_ns": "int>=0 (default 0): fixed setup latency before L1->L2 write-back.",
+                "write_through_min_hits": (
+                    "int>=0 (default 0): 0 writes through on put; >=1 defers L1->L2 copy until "
+                    "the entry reaches >= write_through_min_hits L1 hits."
+                ),
+                "write_through_async": (
+                    "bool (default False): when True, runs write-through L1->L2 Flow concurrently "
+                    "under a Borrow(READ) lease without blocking the triggering cache_op response."
+                ),
+                "aux_state_bytes_per_entry": (
+                    "int>=0 (default 0): auxiliary per-entry checkpoint state bytes added to L1<->L2 "
+                    "transfer Flows (e.g. hybrid recurrent SSM state)."
+                ),
+            },
+            layer="device",
+        ),
+        "radix_prefix_cache@1": Card(
+            r_cache,
+            "cache",
+            (
+                "radix_prefix_tree",
+                "partial_prefix_hit",
+                "leaf_first_lru_eviction",
+                "l1_l2_hierarchy",
+                "deferred_async_write_through",
+                "coupled_aux_state_eviction",
+            ),
+            (
+                "Hierarchical /-delimited Radix prefix tree over L1/L2 kernel page pools supporting "
+                "longest-prefix partial hits, leaf-first LRU eviction, async/threshold write-through, "
+                "L2 suffix restore, and optional coupled recurrent-state slot eviction."
+            ),
+            (
+                "write_policy",
+                "restore_overhead_ns",
+                "evict_overhead_ns",
+                "write_through_min_hits",
+                "write_through_async",
+                "aux_state_bytes_per_entry",
+                "aux_state_capacity",
+            ),
+            param_specs={
+                "write_policy": "'write_back' (default) | 'write_through' | 'none'.",
+                "restore_overhead_ns": "int>=0 (default 0): fixed setup latency before L2->L1 suffix restore.",
+                "evict_overhead_ns": "int>=0 (default 0): fixed setup latency before L1->L2 write-back.",
+                "write_through_min_hits": (
+                    "int>=0 (default 0): 0 writes through on put; >=1 defers L1->L2 copy until "
+                    "the prefix branch reaches >= write_through_min_hits L1 hits."
+                ),
+                "write_through_async": (
+                    "bool (default False): when True, runs write-through L1->L2 Flow concurrently "
+                    "under Borrow(READ) leases without blocking the triggering cache_op response."
+                ),
+                "aux_state_bytes_per_entry": (
+                    "int>=0 (default 0): auxiliary per-entry checkpoint state bytes added to L1<->L2 "
+                    "transfer Flows."
+                ),
+                "aux_state_capacity": (
+                    "int>=0 (default 0): 0 = disabled (pure Transformer); >0 = bounded LRU auxiliary "
+                    "recurrent-state slots whose eviction truncates usable prefix depth to the "
+                    "deepest surviving checkpoint."
+                ),
             },
             layer="device",
         ),
@@ -1628,8 +1720,15 @@ def inference_cards():
         "request_source@1": Card(
             req_src,
             "workload",
-            ("trace_replay", "slo_tracking"),
+            ("trace_replay", "slo_tracking", "optional_ingress_delay"),
             "Exact external request@1 trace driver feeding serving_batcher@1.",
+            ("ingress_ns_per_token",),
+            param_specs={
+                "ingress_ns_per_token": (
+                    "int>=0 (default 0): optional client-side ingress/serialization delay per "
+                    "prompt token emitted before handing the request to the scheduler."
+                ),
+            },
             layer="workload",
         ),
         "open_workload@1": Card(
