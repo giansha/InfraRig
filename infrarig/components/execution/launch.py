@@ -96,7 +96,7 @@ def launch_overhead_op(ctx: Binding):
     decode_fixed = p.get("decode_fixed_host_ns", 0)
 
     def work(batch):
-        _, prefill, decode, _, active_seqs, _ = batch
+        _, prefill, decode, _, active_seqs, _ = batch[:6]
         tokens = prefill + decode
         has_graph = graph_max_tokens > 0 or graph_max_seqs > 0
         within_tokens = graph_max_tokens == 0 or tokens <= graph_max_tokens

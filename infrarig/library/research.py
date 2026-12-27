@@ -122,6 +122,7 @@ from infrarig.analysis.uncertainty import (
     summarize_uncertainty_sensitivity,
 )
 from infrarig.assembly import Model
+from infrarig.components.operators.moe import _expected_active_experts, _expert_cache_hit_rate
 from infrarig.core.schedulers import HeapScheduler
 
 from .arch import (
@@ -1964,10 +1965,156 @@ def run_uncertainty_sensitivity(
     return result
 
 
+def _parse_pos_rational_rate(value: int | str | Fraction, label: str) -> Fraction:
+    if isinstance(value, bool):
+        raise ValueError(f"{label} must be a positive rational, got {value!r}")
+    if isinstance(value, Fraction):
+        if value <= 0:
+            raise ValueError(f"{label} must be positive, got {value!r}")
+        return value
+    if type(value) is int:
+        if value <= 0:
+            raise ValueError(f"{label} must be positive, got {value!r}")
+        return Fraction(value)
+    if isinstance(value, str) and "/" in value:
+        parts = value.split("/")
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            n, d = int(parts[0]), int(parts[1])
+            if n > 0 and d > 0:
+                return Fraction(n, d)
+    raise ValueError(f"{label} must be a positive int, 'p/q' string, or Fraction, got {value!r}")
+
+
+def derive_two_phase_offload_params(
+    *,
+    cold_transfer_bytes: int,
+    cold_observed_ns: int,
+    warm_decode_tokens: int,
+    num_experts: int,
+    top_k: int,
+    cache_slots: int,
+    expert_weight_bytes: int,
+    layers: int,
+    warm_link_rate: int | str | Fraction,
+    warm_transfer_ns: int,
+) -> dict[str, Any]:
+    """Derive exact two-phase (cold fill + warm decode) ``expert_cache_op@1`` calibration parameters.
+
+    Mathematical Model:
+        Separates cold cache-warming throughput constraints from steady-state warm decode reuse so
+        phase asymmetry does not collapse both regimes into a single biased bandwidth or hit rate:
+
+        1. Cold-fill effective bandwidth ceiling (exact rational ``B/ns``):
+               cold_max_rate = cold_transfer_bytes / cold_observed_ns
+           Returned as ``int`` when integral or exact ``'p/q'`` rational string otherwise.
+        2. Warm decode miss rate per layer on the unthrottled steady-state link ``R_warm``:
+               warm_bytes     = warm_transfer_ns * R_warm
+               miss_per_layer = warm_bytes / (expert_weight_bytes * layers)
+        3. Monotone inversion of the analytical LRU occupancy law over integer basis points
+           ``s_bps in [0, 10_000]``:
+               m(s_bps) = E_active(N, K, T_warm, s_bps) * (1 - h(N, S, E_active, s_bps))
+           Because ``m(s_bps)`` is monotonically non-increasing in ``s_bps``, binary search locates
+           the integer ``routing_skew_bps in [0, 10_000]`` minimizing ``|m(s_bps) - miss_per_layer|``
+           (clamped to ``0`` when ``miss_per_layer >= m(0)`` and ``10_000`` when
+           ``miss_per_layer <= m(10_000)``).
+        4. Corresponding warm decode hit rate:
+               decode_hit_bps = clamp(round((1 - miss_per_layer / E_active(s_bps)) * 10_000), 0, 10_000)
+           (returning ``10_000`` if ``S >= N`` and ``0`` if ``S == 0``).
+
+    Reference(s):
+        InfraRig ``infrarig/components/operators/moe.py`` (``_expected_active_experts`` and
+        ``_expert_cache_hit_rate``); two-phase cold/warm hybrid MoE offloading calibration methodology.
+
+    Applicability:
+        Vendor-neutral parameter recovery for ``expert_cache_op@1`` when both a cold cache-fill
+        anchor and a steady-state warm decode anchor are measured on GPU, NPU, or TPU offload links.
+
+    Simplifications & Omissions:
+        - Assumes ``warm_transfer_ns`` reflects link-bound transfer time at ``warm_link_rate`` with
+          negligible per-miss driver staging overhead (subtract ``miss_overhead_ns`` beforehand if
+          significant).
+        - Quantizes ``routing_skew_bps`` and ``decode_hit_bps`` to integer basis points ``[0, 10_000]``.
+    """
+    _require_pos_int(cold_transfer_bytes, "cold_transfer_bytes")
+    _require_pos_int(cold_observed_ns, "cold_observed_ns")
+    _require_pos_int(warm_decode_tokens, "warm_decode_tokens")
+    _require_pos_int(num_experts, "num_experts")
+    _require_pos_int(top_k, "top_k")
+    if top_k > num_experts:
+        raise ValueError(f"top_k ({top_k}) must not exceed num_experts ({num_experts})")
+    _require_nonneg_int(cache_slots, "cache_slots")
+    if cache_slots > num_experts:
+        raise ValueError(f"cache_slots ({cache_slots}) must not exceed num_experts ({num_experts})")
+    _require_pos_int(expert_weight_bytes, "expert_weight_bytes")
+    _require_pos_int(layers, "layers")
+    _require_nonneg_int(warm_transfer_ns, "warm_transfer_ns")
+    link_rate = _parse_pos_rational_rate(warm_link_rate, "warm_link_rate")
+
+    cold_rate = Fraction(cold_transfer_bytes, cold_observed_ns)
+    cold_max_rate: int | str = (
+        cold_rate.numerator
+        if cold_rate.denominator == 1
+        else f"{cold_rate.numerator}/{cold_rate.denominator}"
+    )
+
+    warm_bytes = Fraction(warm_transfer_ns) * link_rate
+    miss_per_layer = warm_bytes / (expert_weight_bytes * layers)
+
+    def _misses_at(skew_bps: int) -> Fraction:
+        active = _expected_active_experts(num_experts, top_k, warm_decode_tokens, skew_bps)
+        hit = _expert_cache_hit_rate(
+            num_experts=num_experts,
+            cache_slots=cache_slots,
+            active_experts=active,
+            routing_skew_bps=skew_bps,
+            is_prefill=False,
+            prefill_hit_bps=None,
+            decode_hit_bps=None,
+        )
+        return active * (Fraction(1) - hit)
+
+    m_lo = _misses_at(0)
+    m_hi = _misses_at(10_000)
+    if miss_per_layer >= m_lo:
+        best_skew = 0
+    elif miss_per_layer <= m_hi:
+        best_skew = 10_000
+    else:
+        lo, hi = 0, 10_000
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if _misses_at(mid) > miss_per_layer:
+                lo = mid + 1
+            else:
+                hi = mid
+        cand_lo = max(0, lo - 1)
+        best_skew = (
+            cand_lo
+            if abs(_misses_at(cand_lo) - miss_per_layer) <= abs(_misses_at(lo) - miss_per_layer)
+            else lo
+        )
+
+    if cache_slots >= num_experts:
+        decode_hit_bps = 10_000
+    elif cache_slots == 0:
+        decode_hit_bps = 0
+    else:
+        active_hat = _expected_active_experts(num_experts, top_k, warm_decode_tokens, best_skew)
+        hit_obs = Fraction(1) - (miss_per_layer / active_hat) if active_hat > 0 else Fraction(1)
+        decode_hit_bps = max(0, min(10_000, round(hit_obs * 10_000)))
+
+    return {
+        "cold_max_rate": cold_max_rate,
+        "decode_hit_bps": decode_hit_bps,
+        "routing_skew_bps": best_skew,
+    }
+
+
 __all__ = [
     "ModelProfile",
     "VariantSpec",
     "audit_model_migration",
+    "derive_two_phase_offload_params",
     "device_from_dict",
     "quant_policy_from_spec",
     "run_research_study",

@@ -110,7 +110,7 @@ def gemm_op(ctx: Binding):
         return flops / precision_mult, weight_bytes + act_bytes
 
     def work(batch):
-        _, prefill, decode, _, active_seqs, _ = batch
+        _, prefill, decode, _, active_seqs, _ = batch[:6]
         if token_mode == "all":
             tokens = prefill + decode
         elif token_mode == "prefill_only":

@@ -67,20 +67,55 @@ def _bounded_prefill_pairs(
     return below * cf + below * (below + 1) / 2 + above * bf
 
 
+def _resolve_prefill_slices(
+    batch: tuple,
+    prefill: int,
+    cached: int,
+    decode: int,
+    active_seqs: int,
+    mode: str,
+) -> tuple[tuple[int, int], ...]:
+    """Resolve per-request ``(p_i, c_i)`` prefill slices from a 7-tuple batch or mode."""
+    if prefill <= 0:
+        return ()
+    if len(batch) == 7 and batch[6]:
+        return tuple((p_i, c_i) for p_i, c_i in batch[6])
+    if mode == "balanced":
+        pref_seqs = active_seqs if decode == 0 else 1
+        if pref_seqs > 1:
+            out: list[tuple[int, int]] = []
+            for i in range(pref_seqs):
+                p_i = prefill // pref_seqs + (1 if i < prefill % pref_seqs else 0)
+                c_i = cached // pref_seqs + (1 if i < cached % pref_seqs else 0)
+                if p_i > 0:
+                    out.append((p_i, c_i))
+            return tuple(out)
+    return ((prefill, cached),)
+
+
 def gqa_attention_op(ctx: Binding):
     """MHA / GQA / Sliding-Window / Sparse / Score-Only Indexer Roofline with split QK^T & PV precisions.
 
     Mathematical Model:
-        For ``batch@1 = (id, p, d, c, B_seq, S_kv)``, ``L = layers``, query heads ``H_q``, KV heads
-        ``H_kv``, head dimension ``d_h``, KV budget ``B_kv = kv_budget``, KV compression stride
-        ``sigma = kv_stride``, ``include_pv in {True, False}``, prefill block-sparse tile-union
-        amplification ``u = tile_union_factor >= 1``, precision multipliers ``(S_QK, S_PV)``,
-        bitwidths ``(b_kv, b_a)``, optional sparse-indexer Top-K selection budget
-        ``k = topk_select_budget >= 0``, and optional sparse KV gather utilization
-        ``sparse_gather_mbu_bps in {0} U [1, 10000]``:
+        For ``batch@1 = (id, p, d, c, B_seq, S_kv[, prefill_slices])``, ``L = layers``, query heads
+        ``H_q``, KV heads ``H_kv``, head dimension ``d_h``, KV budget ``B_kv = kv_budget``, KV
+        compression stride ``sigma = kv_stride``, ``include_pv in {True, False}``, prefill
+        block-sparse tile-union amplification ``u = tile_union_factor >= 1``, precision multipliers
+        ``(S_QK, S_PV)``, bitwidths ``(b_kv, b_a)``, optional sparse-indexer Top-K selection budget
+        ``k = topk_select_budget >= 0``, optional sparse KV gather utilization
+        ``sparse_gather_mbu_bps in {0} U [1, 10000]``, optional sparse KV sector alignment
+        ``sector_bytes >= 0``, and ``multi_req_prefill_mode in {'aggregate', 'balanced'}``:
 
         - Effective prefill KV budget: ``B_pref = B_kv * u`` when ``B_kv > 0`` else ``0``.
-        - Causal Prefill pairs: ``P_pref = _bounded_prefill_pairs(p, c, B_pref) / sigma``.
+        - Per-request prefill slice resolution (when ``p > 0``):
+          - If ``batch@1`` carries a 7th-element ``prefill_slices = ((p_i, c_i), ...)``:
+            ``P_pref = sum_i _bounded_prefill_pairs(p_i, c_i, B_pref) / sigma`` and
+            ``pref_kv_read = sum_i (min(c_i + p_i, B_pref) if B_pref > 0 else c_i + p_i)``.
+          - Else if ``multi_req_prefill_mode == 'balanced'`` and ``B_pref_seqs > 1``
+            (``B_pref_seqs = B_seq`` if ``d == 0`` else ``1``): partitions ``p`` and ``c`` into
+            balanced integer slices ``(p_i, c_i)`` and sums identically per slice.
+          - Else (``'aggregate'``): single-slice ``_bounded_prefill_pairs(p, c, B_pref) / sigma``
+            and ``pref_kv_read = min(c + p, B_pref_seqs * B_pref)`` (if ``B_pref > 0`` else ``c + p``).
         - Decode KV scan: ``K_dec = S_kv - c - p``; bounded per-seq effective KV
           ``K_eff = min(K_dec, B_dec * B_kv)`` (if ``B_kv > 0`` else ``K_dec``).
           Under pure-decode speculative verification (``d > B_seq``, ``p == 0`` uncalibrated or decode
@@ -91,22 +126,25 @@ def gqa_attention_op(ctx: Binding):
             ``kv_factor = 2`` (K + V), ``act_factor = 2`` (Q + O).
           - Score-only / top-K indexer (``include_pv = False``): ``inv_prec = 1 / S_QK`` (QK^T only),
             ``kv_factor = 1`` (K only), ``act_factor = 1`` (Q only).
+        - Sparse KV read sector alignment (active when ``B_kv > 0`` and ``sector_bytes > 0``):
+          Let ``tok_kv_b = kv_factor * H_kv * d_h * (b_kv / 8)`` [bytes/token/layer]. Amplifies
+          sparse KV read bytes by ``sector_factor = ceil(tok_kv_b / sector_bytes) * sector_bytes / tok_kv_b``
+          while leaving sequential KV writes, activations, and Top-K buffer traffic unamplified.
         - Optional sparse-indexer Top-K page-selection phase (active only when ``include_pv = False``
           and ``k = topk_select_budget > 0``), modeling the generic ``O((L / sigma) * log2(k))``
-          selection cost of compressed sparse indexers (DSA/NSA/QSA/Quest/SeerAttention) with no
-          hardware-specific constants:
+          selection cost of compressed sparse indexers with no hardware-specific constants:
           - Let ``pairs_scored = P_pref + P_dec`` and ``c_log = ceil(log2(max(2, k)))``.
           - Score-buffer memory traffic per layer writes and scans ``pairs_scored`` scores at
-            ``b_a / 8`` bytes/score (e.g., 2 B for FP16/BF16) and reads selected 32-bit indices
-            ``n_sel = min(P_pref, p * k) + d * min(K_eff / (B_dec * sigma), k)`` (4 B/index):
+            ``b_a / 8`` bytes/score and reads selected 32-bit indices
+            ``n_sel = sum_i min(P_pref_i, p_i * k) + d * min(K_eff / (B_dec * sigma), k)`` (4 B/index):
                 topk_mem_bytes = L * (2 * pairs_scored * (b_a / 8) + 4 * n_sel)
           - Comparison/selection compute (1 base-precision FLOP-equivalent per comparison):
                 topk_compute_ops = L * pairs_scored * c_log
         - Total compute work (base-precision equivalent FLOPs):
               raw_c = L * 2 * H_q * d_h * (P_pref + P_dec) * inv_prec + topk_compute_ops
         - Total memory bytes (KV read + new KV write + Q[/O] activations + optional Top-K traffic):
-              kv_read       = pref_kv_read + K_eff   (pref_kv_read = min(c + p, B_pref_seqs * B_pref) if B_pref > 0 else c + p)
-              kv_read_bytes = L * kv_factor * H_kv * d_h * (kv_read / sigma) * (b_kv / 8)
+              kv_read       = pref_kv_read + K_eff
+              kv_read_bytes = L * kv_factor * H_kv * d_h * (kv_read / sigma) * (b_kv / 8) * sector_factor
               kv_wr_bytes   = L * kv_factor * H_kv * d_h * (n_tokens / sigma) * (b_kv / 8)
               act_bytes     = L * act_factor * H_q * d_h * n_tokens * (b_a / 8)
               other_bytes   = kv_wr_bytes + act_bytes + topk_mem_bytes
@@ -125,19 +163,19 @@ def gqa_attention_op(ctx: Binding):
     Reference(s):
         - Vaswani et al. (2017); Ainslie et al. GQA (arXiv:2305.13245); Dao FlashAttention-2/3.
         - FlashInfer / NVIDIA AIConfigurator ``context_attention`` & ``generation_attention``.
-        - Sparse compressed key-scoring indexers and Top-K page selection (DSA, NSA, QSA, Quest,
-          SeerAttention) and block-sparse multi-query tile-union sparse prefill kernels.
+        - GPGPU-Sim ``abstract_hardware_model.cc`` sector transaction rounding for sparse gathers.
+        - Vidur multi-request prefill decomposition & sparse compressed key-scoring indexers.
 
     Applicability:
-        MHA, GQA, MQA, sliding-window/Top-K sparse attention (with optional tile-union amplification
-        and distinct gather MBU), and score-only sparse indexers (``include_pv=False``,
+        MHA, GQA, MQA, sliding-window/Top-K sparse attention (with optional tile-union amplification,
+        sector alignment, and distinct gather MBU), and score-only sparse indexers (``include_pv=False``,
         ``kv_stride>=1``, optional ``topk_select_budget>0``) during cold prefill, prefix-cached
-        chunked prefill, decode, and speculative tree/block verification.
+        chunked prefill, multi-request mixed batches, decode, and speculative verification.
 
     Simplifications & Omissions:
         - Omits non-GEMM transcendental/SFU work (``exp``, online softmax max/sum rescaling, RoPE
           if not in ``elementwise_op``) and paged KV page-table indirection / irregular GQA split-KV
-          reduction overheads beyond the optional scalar ``sparse_gather_mbu_bps``.
+          reduction overheads beyond the optional scalar ``sparse_gather_mbu_bps`` and ``sector_bytes``.
         - Approximates Top-K selection via ``pairs_scored * ceil(log2(max(2, k)))`` scalar
           comparison-equivalent ops and a single score-buffer write+scan pass rather than modeling
           warp-level radix histograms, bitonic sort networks, or fused online score-to-TopK kernels.
@@ -145,8 +183,8 @@ def gqa_attention_op(ctx: Binding):
           tree-mask causal sparsity overhead within the draft block.
         - Applies ``tile_union_factor`` as a constant scalar multiplier to prefill ``kv_budget`` rather
           than simulating query-dependent block overlap distributions.
-        - In mixed prefill+decode batches (``p > 0`` and ``d > 0``), uncalibrated mode sums into one ``Flow``
-          while calibrated mode approximates ``dec_seqs = max(1, B_seq - 1)`` assuming a single chunked prefill seq.
+        - In mixed prefill+decode batches without 7-tuple ``prefill_slices``, ``'aggregate'`` treats
+          all prefill tokens as one sequence and ``'balanced'`` splits uniformly across ``B_pref_seqs``.
     """
     required = {
         "num_q_heads",
@@ -169,6 +207,8 @@ def gqa_attention_op(ctx: Binding):
         "tile_union_factor",
         "topk_select_budget",
         "sparse_gather_mbu_bps",
+        "sector_bytes",
+        "multi_req_prefill_mode",
         "calib_points",
         "calib_ref_compute_rate",
         "calib_ref_memory_rate",
@@ -176,6 +216,8 @@ def gqa_attention_op(ctx: Binding):
     p = ctx.params
     topk_budget = p.get("topk_select_budget", 0)
     sparse_mbu_bps = p.get("sparse_gather_mbu_bps", 0)
+    sector_bytes = p.get("sector_bytes", 0)
+    multi_req_mode = p.get("multi_req_prefill_mode", "aggregate")
     if (
         not required.issubset(p.keys())
         or not set(p.keys()).issubset(required | optional)
@@ -190,6 +232,8 @@ def gqa_attention_op(ctx: Binding):
         or not nonneg_int(topk_budget)
         or not nonneg_int(sparse_mbu_bps)
         or (sparse_mbu_bps != 0 and not (1 <= sparse_mbu_bps <= 10_000))
+        or not nonneg_int(sector_bytes)
+        or multi_req_mode not in ("aggregate", "balanced")
         or not pos_int(p["streams"])
         or not valid_stage(p["stage"])
     ):
@@ -225,6 +269,11 @@ def gqa_attention_op(ctx: Binding):
     inv_prec = Fraction(1) / qk_mult + (Fraction(1) / pv_mult if include_pv else Fraction(0))
     kv_factor = 2 if include_pv else 1
     act_factor = 2 if include_pv else 1
+    tok_kv_b = kv_factor * hkv * dh * kv_bytes_per_elem
+    if sector_bytes > 0 and kv_budget > 0 and tok_kv_b > 0:
+        sector_factor = Fraction(math.ceil(tok_kv_b / sector_bytes) * sector_bytes) / tok_kv_b
+    else:
+        sector_factor = Fraction(1)
 
     def topk_overhead(
         pairs_scored: Fraction, selected_indices: Fraction
@@ -251,7 +300,9 @@ def gqa_attention_op(ctx: Binding):
         raw_c = Fraction(layers * 2 * hq * dh) * pairs * inv_prec
         kv_end = Fraction(cached_len) + qf
         kv_read = min(kv_end, pref_budget) if pref_budget > 0 else kv_end
-        kv_read_b = layers * kv_factor * hkv * dh * (kv_read / kv_stride) * kv_bytes_per_elem
+        kv_read_b = (
+            layers * kv_factor * hkv * dh * (kv_read / kv_stride) * kv_bytes_per_elem * sector_factor
+        )
         other_b = (
             layers * kv_factor * hkv * dh * (qf / kv_stride) * kv_bytes_per_elem
             + layers * act_factor * hq * dh * qf * act_bytes_per_elem
@@ -273,7 +324,9 @@ def gqa_attention_op(ctx: Binding):
         verify_mult = df / dseqs if df > dseqs else Fraction(1)
         pairs = eff_kv * verify_mult / kv_stride
         raw_c = Fraction(layers * 2 * hq * dh) * pairs * inv_prec
-        kv_read_b = layers * kv_factor * hkv * dh * (eff_kv / kv_stride) * kv_bytes_per_elem
+        kv_read_b = (
+            layers * kv_factor * hkv * dh * (eff_kv / kv_stride) * kv_bytes_per_elem * sector_factor
+        )
         other_b = (
             layers * kv_factor * hkv * dh * (df / kv_stride) * kv_bytes_per_elem
             + layers * act_factor * hq * dh * df * act_bytes_per_elem
@@ -287,13 +340,40 @@ def gqa_attention_op(ctx: Binding):
         return raw_c, kv_read_b, other_b
 
     def work(batch):
-        _, prefill, decode, cached, active_seqs, total_kv = batch
+        _, prefill, decode, cached, active_seqs, total_kv = batch[:6]
         n_tokens = prefill + decode
         if n_tokens == 0:
             return None
+        has_slices = len(batch) == 7 and bool(batch[6])
+        p_slices = _resolve_prefill_slices(batch, prefill, cached, decode, active_seqs, multi_req_mode)
         if not calib_pts:
             decode_kv = total_kv - cached - prefill
-            prefill_pairs = _bounded_prefill_pairs(prefill, cached, pref_budget)
+            if p_slices:
+                if has_slices or (multi_req_mode == "balanced" and len(p_slices) > 1):
+                    prefill_pairs = sum(
+                        (_bounded_prefill_pairs(p_i, c_i, pref_budget) for p_i, c_i in p_slices),
+                        Fraction(0),
+                    )
+                    pref_kv_read = sum(
+                        (
+                            min(Fraction(c_i + p_i), pref_budget)
+                            if pref_budget > 0
+                            else Fraction(c_i + p_i)
+                        )
+                        for p_i, c_i in p_slices
+                    )
+                else:
+                    prefill_pairs = _bounded_prefill_pairs(prefill, cached, pref_budget)
+                    pref_seqs = active_seqs if decode == 0 else 1
+                    pref_kv_end = Fraction(cached + prefill)
+                    pref_kv_read = (
+                        min(pref_kv_end, pref_seqs * pref_budget)
+                        if pref_budget > 0
+                        else pref_kv_end
+                    )
+            else:
+                prefill_pairs = Fraction(0)
+                pref_kv_read = Fraction(0)
             dec_seqs = active_seqs if prefill == 0 else max(1, active_seqs - 1)
             eff_decode_kv = (
                 min(Fraction(decode_kv), Fraction(dec_seqs * kv_budget))
@@ -306,16 +386,15 @@ def gqa_attention_op(ctx: Binding):
                 verify_mult = Fraction(1)
             pairs = (prefill_pairs + eff_decode_kv * verify_mult) / kv_stride
             raw_compute = Fraction(layers * 2 * hq * dh) * pairs * inv_prec
-            pref_seqs = active_seqs if decode == 0 else 1
-            pref_kv_end = Fraction(cached + prefill) if prefill > 0 else Fraction(0)
-            pref_kv_read = (
-                min(pref_kv_end, pref_seqs * pref_budget)
-                if (prefill > 0 and pref_budget > 0)
-                else pref_kv_end
-            )
             kv_read = pref_kv_read + eff_decode_kv
             kv_read_bytes = (
-                layers * kv_factor * hkv * dh * (kv_read / kv_stride) * kv_bytes_per_elem
+                layers
+                * kv_factor
+                * hkv
+                * dh
+                * (kv_read / kv_stride)
+                * kv_bytes_per_elem
+                * sector_factor
             )
             kv_write_bytes = (
                 layers * kv_factor * hkv * dh * (Fraction(n_tokens) / kv_stride) * kv_bytes_per_elem
@@ -323,10 +402,15 @@ def gqa_attention_op(ctx: Binding):
             act_bytes = layers * act_factor * hq * dh * n_tokens * act_bytes_per_elem
             other_bytes = kv_write_bytes + act_bytes
             if use_topk:
-                pref_sel = (
-                    min(prefill_pairs / kv_stride, Fraction(prefill * topk_budget))
-                    if prefill > 0
-                    else Fraction(0)
+                pref_sel = sum(
+                    (
+                        min(
+                            _bounded_prefill_pairs(p_i, c_i, pref_budget) / kv_stride,
+                            Fraction(p_i * topk_budget),
+                        )
+                        for p_i, c_i in p_slices
+                    ),
+                    Fraction(0),
                 )
                 dec_sel = (
                     Fraction(decode)
@@ -344,7 +428,14 @@ def gqa_attention_op(ctx: Binding):
         eff_c = Fraction(0)
         eff_m = Fraction(0)
         if prefill > 0:
-            raw_c, kv_read_b, other_b = prefill_parts(prefill, cached)
+            raw_c = Fraction(0)
+            kv_read_b = Fraction(0)
+            other_b = Fraction(0)
+            for p_i, c_i in p_slices:
+                sc, skr, sob = prefill_parts(p_i, c_i)
+                raw_c += sc
+                kv_read_b += skr
+                other_b += sob
             raw_m = kv_read_b + other_b
             if pref_slices:
                 kv_len = cached + prefill
@@ -382,10 +473,15 @@ def gqa_attention_op(ctx: Binding):
 
 
 def _coarse_attention_flow(compute: str, memory: str, batch: tuple, params: dict) -> Flow | None:
-    _, prefill, decode, cached, _, total_kv = batch
+    _, prefill, decode, cached, active_seqs, total_kv = batch[:6]
     n_tokens = prefill + decode
     decode_kv = total_kv - cached - prefill
-    prefill_pairs = prefill * cached + Fraction(prefill * (prefill + 1), 2)
+    mode = params.get("multi_req_prefill_mode", "aggregate")
+    p_slices = _resolve_prefill_slices(batch, prefill, cached, decode, active_seqs, mode)
+    prefill_pairs = sum(
+        (p_i * c_i + Fraction(p_i * (p_i + 1), 2) for p_i, c_i in p_slices),
+        Fraction(0),
+    )
     flops = n_tokens * params["flops_per_token"] + params["attention_flops_per_kv_token"] * (
         decode_kv + prefill_pairs
     )
@@ -401,15 +497,18 @@ def attention_op(ctx: Binding):
     """Coarse single-block hybrid-batch projection + two-regime attention Roofline model.
 
     Mathematical Model:
-        Given ``batch@1 = (batch_id, p, d, c, B_seq, S_kv)`` with ``n = p + d`` and
-        ``decode_kv = S_kv - c - p``:
+        Given ``batch@1 = (batch_id, p, d, c, B_seq, S_kv[, prefill_slices])`` with ``n = p + d``,
+        ``decode_kv = S_kv - c - p``, and ``multi_req_prefill_mode in {'aggregate', 'balanced'}``:
 
-            prefill_pairs = p * c + p * (p + 1) / 2
+            prefill_pairs = sum_i (p_i * c_i + p_i * (p_i + 1) / 2)
             FLOPs         = n * flops_per_token + attention_flops_per_kv_token * (decode_kv + prefill_pairs)
             traffic       = weight_bytes + (S_kv + n) * kv_bytes_per_token
 
-        Emits ``Flow(FLOPs, ((compute, 1), (memory, traffic / FLOPs)))`` (or pure memory flow if
-        ``FLOPs == 0``), optionally preceded on the same FIFO stream lane by ``Fixed(launch_overhead_ns)``.
+        where ``(p_i, c_i)`` comes from the 7th-element ``prefill_slices`` when present, a balanced
+        integer partition across ``B_pref_seqs`` when ``multi_req_prefill_mode == 'balanced'``, or
+        the single aggregate slice ``(p, c)`` otherwise. Emits ``Flow(FLOPs, ((compute, 1),
+        (memory, traffic / FLOPs)))`` (or pure memory flow if ``FLOPs == 0``), optionally preceded
+        on the same FIFO stream lane by ``Fixed(launch_overhead_ns)``.
 
     Reference(s):
         Coarse two-phase Transformer Roofline (Williams et al., 2009; vLLM/Sarathi-Serve hybrid batch
@@ -425,7 +524,7 @@ def attention_op(ctx: Binding):
         - Does not adjust per-step active weights for sparse MoE routing amplification (``E_active``),
           quantized precision ratios, sparse KV budgets, or speculative verification KV tile reuse.
     """
-    expected = {
+    required = {
         "flops_per_token",
         "attention_flops_per_kv_token",
         "weight_bytes",
@@ -434,14 +533,17 @@ def attention_op(ctx: Binding):
         "streams",
         "stage",
     }
+    optional = {"multi_req_prefill_mode"}
     p = ctx.params
     if (
-        p.keys() != expected
+        not required.issubset(p.keys())
+        or not set(p.keys()).issubset(required | optional)
         or not nonneg_int(p["flops_per_token"])
         or not nonneg_int(p["attention_flops_per_kv_token"])
         or not nonneg_int(p["weight_bytes"])
         or not nonneg_int(p["kv_bytes_per_token"])
         or not nonneg_int(p["launch_overhead_ns"])
+        or p.get("multi_req_prefill_mode", "aggregate") not in ("aggregate", "balanced")
         or not pos_int(p["streams"])
         or not valid_stage(p["stage"])
         or p["stage"] == "launch"

@@ -73,40 +73,69 @@ def _expected_active_experts(
     return (1 - skew) * unif_frac + skew * top_k
 
 
+def _parse_pos_rate(value, label: str) -> Fraction:
+    """Parse a positive rational rate or weight (positive int, ``'p/q'`` str, or positive Fraction)."""
+    if isinstance(value, Fraction):
+        if value <= 0:
+            raise ValueError(f"{label} must be positive, got {value!r}")
+        return value
+    try:
+        return pos_rational(value)
+    except ValueError as exc:
+        raise ValueError(f"invalid {label}: {value!r}") from exc
+
+
+def _parse_opt_pos_rate(value, label: str) -> Fraction | None:
+    if value is None:
+        return None
+    return _parse_pos_rate(value, label)
+
+
+def _sector_round_up(bytes_val: Fraction, sector_bytes: int) -> Fraction:
+    """Round a non-negative byte quantity up to the next integer multiple of ``sector_bytes``."""
+    if sector_bytes <= 0 or bytes_val <= 0:
+        return bytes_val
+    return Fraction(math.ceil(bytes_val / sector_bytes) * sector_bytes)
+
+
 def grouped_moe_op(ctx: Binding):
     """Sparse Mixture-of-Experts + optional shared-expert Roofline operator on ``batch@1``.
 
     Mathematical Model:
         For total step tokens ``T = prefill + decode``, ``L = layers``, ``M = matrices_per_expert``,
-        hidden width ``H``, routed intermediate ``I_moe``, shared intermediate ``I_shared``, and
-        expected unique active experts ``E_active = _expected_active_experts(N, K, T, skew_bps)``:
+        hidden width ``H``, routed intermediate ``I_moe``, shared intermediate ``I_shared``,
+        optional sector granularity ``S_sec = sector_bytes`` (``>= 0`` B), and expected unique
+        active experts ``E_active = _expected_active_experts(N, K, T, skew_bps)``:
 
             FLOPs      = L * M * 2 * T * H * (K * I_moe + I_shared)
             raw_c      = FLOPs / S_prec
             W_bytes    = L * M * H * (E_active * I_moe + I_shared) * (b_w / 8)
-            A_bytes    = L * M * T * (K * (H + I_moe) + 1_{I_shared > 0} * (H + I_shared)) * (b_a / 8)
-            raw_m      = W_bytes + A_bytes
+            A_shared   = L * M * T * 1_{I_shared > 0} * (H + I_shared) * (b_a / 8)
+            If S_sec == 0:
+                A_routed = L * M * T * K * (H + I_moe) * (b_a / 8)
+            If S_sec > 0 and T > 0:
+                exp_act_b = M * ((T * K) / E_active) * (H + I_moe) * (b_a / 8)
+                A_routed  = ceil(exp_act_b / S_sec) * S_sec * E_active * L
+            raw_m      = W_bytes + A_routed + A_shared
 
         Uncalibrated execution divides by ``(MFU, MBU)``; when 1D ``calib_points`` are provided,
         rescales ``(raw_c, raw_m)`` via ``calibrate_work()`` anchored at ``interp_1d_clamped(..., T)``.
-        When speculative decoding feeds ``T = active_seqs * (k + 1)``, ``E_active`` automatically
-        captures the grouped-GEMM weight-loading amplification penalty.
+        Safely unpacks ``batch[:6]`` and forwards the full incoming ``batch@1`` tuple unchanged.
 
     Reference(s):
-        Vidur & NVIDIA AIConfigurator MoE Roofline models; Mixtral (Jiang et al., 2024),
-        DeepSeek-V3 (arXiv:2412.19437), and Qwen3.5/Qwen4 sparse MoE kernels (e.g. CUTLASS/Triton
-        grouped GEMM).
+        Vidur MoE Roofline analytical estimators; GPGPU-Sim ``abstract_hardware_model.cc``
+        (sector-aligned global memory transaction rounding); Mixtral (Jiang et al., 2024) and
+        DeepSeek-V3 (arXiv:2412.19437).
 
     Applicability:
         Single-device or TP/EP-sharded sparse MoE FFN stages driven by token-count batches without
-        explicit per-token routing score matrices.
+        explicit per-token routing score matrices, across GPU, NPU, and TPU device models.
 
     Simplifications & Omissions:
         - Omits token-to-expert routing gate GEMM/Top-K softmax overhead and token gather/scatter
           permutation kernels unless charged in ``gemm_op`` / ``elementwise_op``.
-        - Uses expected active expert count rather than skewed per-expert token padding/alignment or
-          CUDA threadblock wave imbalance across uneven expert bucket sizes (absorbed into ``MFU``/
-          ``MBU`` or ``calib_points``).
+        - Applies sector rounding to the expected per-expert activation slice rather than concrete
+          per-bucket token histograms; weight loading assumes full contiguous expert tiles.
         - Assumes permanently active shared experts run at the same quantization precision as routed
           experts unless ``shared_intermediate_size=0`` and split into a separate ``gemm_op``.
     """
@@ -127,8 +156,9 @@ def grouped_moe_op(ctx: Binding):
         "streams",
         "stage",
     }
-    optional = {"calib_points", "calib_ref_compute_rate", "calib_ref_memory_rate"}
+    optional = {"calib_points", "calib_ref_compute_rate", "calib_ref_memory_rate", "sector_bytes"}
     p = ctx.params
+    sector_bytes = p.get("sector_bytes", 0)
     if (
         not required.issubset(p.keys())
         or not set(p.keys()).issubset(required | optional)
@@ -142,6 +172,7 @@ def grouped_moe_op(ctx: Binding):
         or not pos_int(p["layers"])
         or not pos_int(p["streams"])
         or not valid_stage(p["stage"])
+        or not nonneg_int(sector_bytes)
     ):
         raise ValueError("invalid grouped_moe_op parameters")
 
@@ -161,7 +192,8 @@ def grouped_moe_op(ctx: Binding):
     top_k = p["top_k"]
     skew_bps = p["routing_skew_bps"]
     layers = p["layers"]
-    scale = layers * p["matrices_per_expert"]
+    matrices = p["matrices_per_expert"]
+    scale = layers * matrices
     compute, memory = ctx.resources["compute"], ctx.resources["memory"]
 
     def raw_work(tok: int | Fraction) -> tuple[Fraction, Fraction]:
@@ -170,16 +202,25 @@ def grouped_moe_op(ctx: Binding):
         weight_bytes = (
             scale * hidden * (active_experts * moe_inter + shared_inter) * weight_bytes_per_elem
         )
-        act_bytes = (
-            scale
-            * tok
-            * (top_k * (hidden + moe_inter) + (hidden + shared_inter if shared_inter else 0))
-            * act_bytes_per_elem
+        shared_act_bytes = (
+            scale * tok * (hidden + shared_inter) * act_bytes_per_elem
+            if shared_inter
+            else Fraction(0)
         )
-        return flops / precision_mult, weight_bytes + act_bytes
+        if sector_bytes > 0 and tok > 0:
+            exp_act_b = (
+                Fraction(matrices)
+                * (Fraction(tok * top_k) / active_experts)
+                * (hidden + moe_inter)
+                * act_bytes_per_elem
+            )
+            routed_act_bytes = _sector_round_up(exp_act_b, sector_bytes) * active_experts * layers
+        else:
+            routed_act_bytes = scale * tok * top_k * (hidden + moe_inter) * act_bytes_per_elem
+        return flops / precision_mult, weight_bytes + routed_act_bytes + shared_act_bytes
 
     def work(batch):
-        _, prefill, decode, _, _, _ = batch
+        _, prefill, decode, _, _, _ = batch[:6]
         tokens = prefill + decode
         if tokens == 0:
             return None
@@ -206,78 +247,90 @@ class _ExpertCacheState:
     total_expert_fetches: Fraction = Fraction(0)
     total_expert_misses: Fraction = Fraction(0)
     total_h2d_bytes: Fraction = Fraction(0)
+    resident_slots: Fraction = Fraction(0)
 
 
 def _expert_cache_hit_rate(
     *,
     num_experts: int,
-    cache_slots: int,
+    cache_slots: int | Fraction,
     active_experts: Fraction,
     routing_skew_bps: int,
     is_prefill: bool,
     prefill_hit_bps: int | None,
     decode_hit_bps: int | None,
 ) -> Fraction:
-    if cache_slots >= num_experts:
+    occ = Fraction(cache_slots)
+    if occ >= num_experts:
         return Fraction(1)
-    if cache_slots == 0:
+    if occ <= 0:
         return Fraction(0)
     if is_prefill and prefill_hit_bps is not None:
         return Fraction(prefill_hit_bps, BPS_SCALE)
     if (not is_prefill) and decode_hit_bps is not None:
         return Fraction(decode_hit_bps, BPS_SCALE)
-    f_res = Fraction(cache_slots, num_experts)
+    f_res = occ / num_experts
     if routing_skew_bps == 0 or active_experts <= 0:
         return f_res
     skew = Fraction(routing_skew_bps, BPS_SCALE)
-    fit_factor = min(Fraction(1), Fraction(cache_slots) / active_experts)
+    fit_factor = min(Fraction(1), occ / active_experts)
     return min(Fraction(1), f_res + (Fraction(1) - f_res) * skew * fit_factor)
 
 
 def expert_cache_op(ctx: Binding):
-    """CPU/GPU hybrid MoE expert LRU cache & H2D transfer stage on ``batch@1``.
+    """Host/device hybrid MoE expert LRU cache & transfer stage on ``batch@1``.
 
     Mathematical Model:
-        For step batch ``(batch_id, prefill, decode, cached, active_seqs, total_kv_tokens)``
-        with active tokens ``T = prefill + decode``, total routed experts per layer ``N = num_experts``,
-        activated experts per token ``K = top_k``, GPU-resident cache slots per layer
-        ``S = cache_slots in [0, N]``, MoE layer count ``L = layers``, per-expert weight size
-        ``B_e = expert_weight_bytes``, and routing skew ``s = routing_skew_bps / 10_000``:
+        For step batch ``(batch_id, prefill, decode, cached, active_seqs, total_kv_tokens, ...)``
+        (unpacking ``batch[:6]`` and forwarding ``batch`` intact) with active tokens
+        ``T = prefill + decode``, total routed experts per layer ``N = num_experts``,
+        activated experts per token ``K = top_k``, cache capacity ``S = cache_slots in [0, N]``,
+        MoE layer count ``L = layers``, per-expert weight size ``B_e = expert_weight_bytes``,
+        and routing skew ``s = routing_skew_bps / 10_000``:
 
         1. Expected unique routed experts touched per layer via coupon-collector + skew:
                E_active = _expected_active_experts(N, K, T, routing_skew_bps).
-        2. Effective cache hit rate ``h in [0, 1]``:
-               h = 1                                         if S >= N (fully resident)
-               h = 0                                         if S == 0 (pure CPU offload)
-               h = prefill_hit_bps / 10_000                  if prefill > 0 and override given
-               h = decode_hit_bps / 10_000                   if prefill == 0 and override given
-               h = f_res + (1 - f_res) * s * min(1, S / E_active)   otherwise, where f_res = S / N.
-           This analytical LRU occupancy law preserves monotonicity in ``S``, reduces to uniform
-           ``S / N`` when ``s = 0``, rewards skewed decode reuse when ``E_active <= S``, and
-           captures working-set thrashing / coupon-collector miss collapse when large prefill or
-           speculative verify steps push ``E_active > S``.
-        3. Step transfer volume and optional per-miss host/driver staging overhead:
-               E_miss_total   = L * E_active * (1 - h)
+        2. Occupied slot count ``S_occ`` and effective cache hit rate ``h in [0, 1]``:
+           - Stateless (``stateful_warmup=False``, default): ``S_occ = S``.
+           - Stateful (``stateful_warmup=True``): tracks exact rational ``resident_slots``
+             initialized to ``initial_resident_slots in [0, S]`` with ``S_occ = min(S, resident_slots)``.
+           - Hit rate:
+               h = 1                                             if S_occ >= N
+               h = 0                                             if S_occ <= 0
+               h = prefill_hit_bps / 10_000                      if prefill > 0 and override given
+               h = decode_hit_bps / 10_000                       if prefill == 0 and override given
+               h = f_res + (1 - f_res) * s * min(1, S_occ / E_active)   otherwise, f_res = S_occ / N.
+           - Per-layer misses ``m = E_active * (1 - h)`` advance stateful occupancy:
+               cold_fill      = min(m, max(0, S - S_occ))
+               resident_slots = min(S, S_occ + m)
+        3. Transfer volume, staging overhead, and rate-capped flow isolation:
+               E_miss_total   = L * m
                transfer_bytes = E_miss_total * B_e
                overhead_ns    = E_miss_total * miss_overhead_ns
-           Transfers contend via exact max-min sharing on the bound ``link`` flow (``B/ns``),
-           allowing direct modeling of both page-locked PCIe H2D and unpinned/mmap host-RAM cliffs
-           as well as link degradation via ``fault_profile@1``.
+           Steady-state rate ceiling combines optional explicit ``max_rate`` and Little's Law
+           cap ``max_inflight_bytes / link_latency_ns`` via ``min`` (rejecting partial pairs).
+           During stateful warming when ``cold_max_rate`` is set and ``cold_fill > 0``:
+               cold_cap      = cold_max_rate * (m / cold_fill)
+               effective_cap = min(steady_cap, cold_cap)   (or cold_cap when steady_cap is None).
+           Submits ``Flow(transfer_bytes, ((link, 1),), weight=flow_weight, max_rate=effective_cap)``,
+           ensuring transfer time is at least ``max(transfer_bytes / C_link, cold_bytes / cold_max_rate)``
+           while allowing weighted foreground demand vs. background prefetch isolation on ``link``.
 
     Reference(s):
-        InfraRig ``MODEL_LIBRARY.md``; CPU/GPU hybrid MoE LRU offloading (Strata / llama.cpp MoE
-        offload / Fiddler / Mixtral-Offloading) and v0.4 RTX 5090 D Strata reveal.
+        gem5 ``src/mem/cache/mshr_queue.cc`` (``demandReserve`` foreground/prefetch isolation);
+        SimGrid ``src/kernel/lmm/maxmin.cpp`` (weighted max-min fairness with per-flow caps);
+        InfraRig ``MODEL_LIBRARY.md`` analytical hybrid MoE offloading model.
 
     Applicability:
         Single- or multi-stream hybrid MoE offloading pipelines on ``batch@1`` (serial or
-        overlapped with compute via ``batch_fork@1`` + ``batch_join@1``) and no-prior sensitivity
-        sweeps over H2D bandwidth and hit-rate regimes.
+        overlapped with compute via ``batch_fork@1`` + ``batch_join@1``) across GPU, NPU, and TPU
+        models, including cold-to-warm page-in transitions and foreground/prefetch link contention.
 
     Simplifications & Omissions:
-        - Models steady-state expected hit rate per step rather than simulating a discrete
-          per-expert LRU eviction table over concrete token routing IDs.
-        - Does not model dynamic OS standby-RAM cache warming across chunk sizes unless captured
-          via explicit ``prefill_hit_bps`` / ``decode_hit_bps`` or link-rate scenarios.
+        - Models expected occupancy ``resident_slots`` and hit rate per step rather than simulating
+          a discrete per-expert LRU eviction table over concrete token routing IDs.
+        - Uses a single scalar ``cold_max_rate`` for first-time cold slot fills; once
+          ``resident_slots >= cache_slots``, ``cold_max_rate`` no longer constrains transfers.
     """
     required = {
         "num_experts",
@@ -290,8 +343,22 @@ def expert_cache_op(ctx: Binding):
         "streams",
         "stage",
     }
-    optional = {"prefill_hit_bps", "decode_hit_bps"}
+    optional = {
+        "prefill_hit_bps",
+        "decode_hit_bps",
+        "stateful_warmup",
+        "initial_resident_slots",
+        "cold_max_rate",
+        "max_rate",
+        "max_inflight_bytes",
+        "link_latency_ns",
+        "flow_weight",
+    }
     p = ctx.params
+    stateful_warmup = p.get("stateful_warmup", False)
+    initial_resident_slots = p.get("initial_resident_slots", 0)
+    max_inflight_bytes = p.get("max_inflight_bytes", 0)
+    link_latency_ns = p.get("link_latency_ns", 0)
     if (
         not required.issubset(p.keys())
         or not set(p.keys()).issubset(required | optional)
@@ -305,6 +372,12 @@ def expert_cache_op(ctx: Binding):
         or not nonneg_int(p["miss_overhead_ns"])
         or not pos_int(p["streams"])
         or not valid_stage(p["stage"])
+        or type(stateful_warmup) is not bool
+        or not nonneg_int(initial_resident_slots)
+        or initial_resident_slots > p["cache_slots"]
+        or not nonneg_int(max_inflight_bytes)
+        or not nonneg_int(link_latency_ns)
+        or (max_inflight_bytes > 0) != (link_latency_ns > 0)
     ):
         raise ValueError("invalid expert_cache_op parameters")
 
@@ -315,6 +388,17 @@ def expert_cache_op(ctx: Binding):
         bps(prefill_hit, allow_zero=True)
     if decode_hit is not None:
         bps(decode_hit, allow_zero=True)
+
+    cold_max_rate = _parse_opt_pos_rate(p.get("cold_max_rate"), "cold_max_rate")
+    explicit_max_rate = _parse_opt_pos_rate(p.get("max_rate"), "max_rate")
+    little_cap = (
+        Fraction(max_inflight_bytes, link_latency_ns) if max_inflight_bytes > 0 else None
+    )
+    if explicit_max_rate is not None and little_cap is not None:
+        steady_cap: Fraction | None = min(explicit_max_rate, little_cap)
+    else:
+        steady_cap = explicit_max_rate if explicit_max_rate is not None else little_cap
+    flow_weight = _parse_pos_rate(p.get("flow_weight", 1), "flow_weight")
 
     num_experts = p["num_experts"]
     top_k = p["top_k"]
@@ -327,38 +411,59 @@ def expert_cache_op(ctx: Binding):
     stage = p["stage"]
     overhead_stage = f"{stage}_miss_oh"
     link = ctx.resources["link"]
+    init_resident = Fraction(initial_resident_slots) if stateful_warmup else Fraction(cache_slots)
 
     def react(state: _ExpertCacheState | None, event, view):
-        cur = state or _ExpertCacheState(lanes=(StreamQueue(),) * count, jobs={})
+        cur = state or _ExpertCacheState(
+            lanes=(StreamQueue(),) * count, jobs={}, resident_slots=init_resident
+        )
         lanes = list(cur.lanes)
         jobs = dict(cur.jobs)
         steps = cur.steps
         total_fetches = cur.total_expert_fetches
         total_misses = cur.total_expert_misses
         total_bytes = cur.total_h2d_bytes
+        resident_slots = cur.resident_slots
         effects = []
 
         if isinstance(event, Message) and event.port == "work":
             batch = event.payload
-            batch_id, prefill, decode, _, _, _ = batch
+            batch_id, prefill, decode, _, _, _ = batch[:6]
             tokens = prefill + decode
             if tokens == 0:
                 return cur, (Emit("next", batch),)
 
+            s_occ = (
+                min(Fraction(cache_slots), cur.resident_slots)
+                if stateful_warmup
+                else Fraction(cache_slots)
+            )
             active = _expected_active_experts(num_experts, top_k, tokens, routing_skew_bps)
             hit_rate = _expert_cache_hit_rate(
                 num_experts=num_experts,
-                cache_slots=cache_slots,
+                cache_slots=s_occ,
                 active_experts=active,
                 routing_skew_bps=routing_skew_bps,
                 is_prefill=prefill > 0,
                 prefill_hit_bps=prefill_hit,
                 decode_hit_bps=decode_hit,
             )
+            miss_per_layer = active * (Fraction(1) - hit_rate)
+            if stateful_warmup:
+                cold_fill = min(miss_per_layer, max(Fraction(0), Fraction(cache_slots) - s_occ))
+                resident_slots = min(Fraction(cache_slots), s_occ + miss_per_layer)
+            else:
+                cold_fill = Fraction(0)
+
             step_fetches = layers * active
-            step_misses = step_fetches * (Fraction(1) - hit_rate)
+            step_misses = layers * miss_per_layer
             step_bytes = step_misses * expert_weight_bytes
             step_oh_ns = step_misses * miss_overhead_ns
+
+            effective_cap = steady_cap
+            if cold_max_rate is not None and cold_fill > 0:
+                cold_cap = cold_max_rate * (miss_per_layer / cold_fill)
+                effective_cap = cold_cap if effective_cap is None else min(effective_cap, cold_cap)
 
             steps += 1
             total_fetches += step_fetches
@@ -372,6 +477,7 @@ def expert_cache_op(ctx: Binding):
                 total_expert_fetches=total_fetches,
                 total_expert_misses=total_misses,
                 total_h2d_bytes=total_bytes,
+                resident_slots=resident_slots,
             )
             if step_bytes == 0 and step_oh_ns == 0:
                 return next_state, (Emit("next", batch),)
@@ -380,6 +486,7 @@ def expert_cache_op(ctx: Binding):
                 range(count),
                 key=lambda i: len(lanes[i].pending) + (lanes[i].active is not None),
             )
+            flow_spec = Flow(step_bytes, ((link, 1),), weight=flow_weight, max_rate=effective_cap)
             if step_oh_ns > 0 and step_bytes > 0:
                 oh_name = f"{view.actor}:{batch_id}:{overhead_stage}"
                 xfer_name = f"{view.actor}:{batch_id}:{stage}"
@@ -391,7 +498,7 @@ def expert_cache_op(ctx: Binding):
                 lanes[lane] = lanes[lane].submit(
                     Start(
                         xfer_name,
-                        Flow(step_bytes, ((link, 1),)),
+                        flow_spec,
                         dependencies=(oh_name,),
                         correlation_ids=(batch_id,),
                     )
@@ -400,7 +507,7 @@ def expert_cache_op(ctx: Binding):
                 xfer_name = f"{view.actor}:{batch_id}:{stage}"
                 jobs[xfer_name] = (lane, batch, "xfer")
                 lanes[lane] = lanes[lane].submit(
-                    Start(xfer_name, Flow(step_bytes, ((link, 1),)), correlation_ids=(batch_id,))
+                    Start(xfer_name, flow_spec, correlation_ids=(batch_id,))
                 )
             else:
                 oh_name = f"{view.actor}:{batch_id}:{overhead_stage}"
@@ -432,6 +539,7 @@ def expert_cache_op(ctx: Binding):
                 total_expert_fetches=total_fetches,
                 total_expert_misses=total_misses,
                 total_h2d_bytes=total_bytes,
+                resident_slots=resident_slots,
             ),
             tuple(effects),
         )
@@ -440,15 +548,22 @@ def expert_cache_op(ctx: Binding):
 
 
 def expert_cache_report(state: _ExpertCacheState | None, params: dict) -> dict:
-    """Verify all H2D expert cache transfers drained and summarize fetch/miss/hit statistics."""
+    """Verify all expert cache transfers drained and summarize fetch/miss/hit/warmup statistics."""
+    stateful = bool(params.get("stateful_warmup", False))
+    cache_slots = Fraction(params.get("cache_slots", 0))
     if state is None:
-        return {
+        report: dict[str, object] = {
             "steps": 0,
             "total_expert_fetches": Fraction(0),
             "total_expert_misses": Fraction(0),
             "effective_hit_rate": Fraction(1),
             "total_h2d_bytes": Fraction(0),
         }
+        if stateful:
+            init_res = Fraction(params.get("initial_resident_slots", 0))
+            report["final_resident_slots"] = init_res
+            report["warmup_complete"] = init_res >= cache_slots
+        return report
     if state.jobs or any(not lane.idle for lane in state.lanes):
         raise RuntimeError("expert_cache_op did not drain")
     eff_hit = (
@@ -456,13 +571,17 @@ def expert_cache_report(state: _ExpertCacheState | None, params: dict) -> dict:
         if state.total_expert_fetches > 0
         else Fraction(1)
     )
-    return {
+    report = {
         "steps": state.steps,
         "total_expert_fetches": state.total_expert_fetches,
         "total_expert_misses": state.total_expert_misses,
         "effective_hit_rate": eff_hit,
         "total_h2d_bytes": state.total_h2d_bytes,
     }
+    if stateful:
+        report["final_resident_slots"] = state.resident_slots
+        report["warmup_complete"] = state.resident_slots >= cache_slots
+    return report
 
 
 def expert_work(plan, rank, *, flops_per_token, weight_bytes):

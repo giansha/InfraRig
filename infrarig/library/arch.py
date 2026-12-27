@@ -794,6 +794,9 @@ def derive_layer_params(
         - ``active_weight_bytes_t1``: single-token active weights charging ``min(top_k, local_experts)``
           routed experts per MoE layer.
         - ``memory_headroom_bytes``: ``max(0, device.memory_capacity_bytes() - total_weight_bytes)``.
+        - ``hidden_size``: ``arch.hidden_size``.
+        - ``peak_ffn_width``: ``max(hidden_size, intermediate_size, moe_intermediate_size, shared_intermediate_size)``.
+        - ``act_bytes_per_elem``: exact integer or ``'p/q'`` rational string for ``quant.activation.bytes_per_element``.
 
     Reference(s):
         InfraRig ``arch.py`` & ``calibration.py`` workflow; LLM memory sizing from ``Config.json``.
@@ -993,8 +996,20 @@ def derive_layer_params(
     headroom = None if cap is None else max(0, cap - total_w_int)
     out["routing"] = routing
     has_indexer = full_layers > 0 and arch.indexer_num_heads > 0 and arch.indexer_head_dim > 0
+    act_bpe = quant.activation.bytes_per_element
+    peak_ffn_width = max(
+        h,
+        arch.intermediate_size,
+        arch.moe_intermediate_size,
+        arch.shared_intermediate_size,
+    )
     out["summary"] = dict(
         arch_family=device.arch_family,
+        hidden_size=h,
+        peak_ffn_width=peak_ffn_width,
+        act_bytes_per_elem=(
+            act_bpe.numerator if act_bpe.denominator == 1 else f"{act_bpe.numerator}/{act_bpe.denominator}"
+        ),
         kv_bytes_per_token=max(1, _ceil_int(kv_bytes_per_token)) if full_layers > 0 else 0,
         indexer_kv_bytes_per_token=(
             max(1, _ceil_int(indexer_kv_bytes_per_token)) if has_indexer else 0
@@ -1033,6 +1048,130 @@ def _pos_rational_ge_one(value: int | str | Fraction, name: str) -> Fraction:
     if frac < 1:
         raise ValueError(f"{name} must be >= 1, got {value!r}")
     return frac
+
+
+def _nonneg_rational(value: int | str | Fraction, name: str) -> Fraction:
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a nonnegative rational, not bool")
+    if isinstance(value, Fraction):
+        frac = value
+    elif type(value) is int:
+        frac = Fraction(value)
+    elif isinstance(value, str) and value.strip():
+        frac = Fraction(value.strip())
+    else:
+        raise ValueError(f"invalid {name} {value!r}")
+    if frac < 0:
+        raise ValueError(f"{name} must be >= 0, got {value!r}")
+    return frac
+
+
+@dataclass(frozen=True)
+class GraphCaptureMemorySpec:
+    """First-principles memory sizing specification for captured execution graph pools.
+
+    Mathematical Model:
+        Models static memory reserved when capturing ``num_buckets`` discrete batch/token graph
+        shapes up to ``max_capture_tokens`` tokens:
+
+            shared_pool_bytes    = ceil(max_capture_tokens * peak_ffn_width * act_bpe * activation_buffer_factor)
+            bucket_buffers_bytes = num_buckets * (
+                per_bucket_fixed_bytes
+                + ceil(max_capture_tokens * hidden_size * act_bpe * per_bucket_replay_factor)
+            )
+            total_bytes          = shared_pool_bytes + bucket_buffers_bytes
+
+        where ``activation_buffer_factor >= 1`` accounts for shared static I/O, residual, and FFN
+        workspace buffers, and ``per_bucket_replay_factor >= 0`` accounts for non-aliased per-bucket
+        replay input/output/index tensors.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` full-stack memory capacity budgeting; static graph-capture
+        memory pooling across accelerators (GPU, NPU, TPU).
+
+    Applicability:
+        Pre-run device memory budgeting when serving with static captured execution graphs across
+        multiple discrete batch/token buckets.
+
+    Simplifications & Omissions:
+        - Uses a single peak width ``peak_ffn_width`` (unsharded architectural maximum across
+          hidden and FFN widths) rather than simulating per-framework allocator lifetime aliasing
+          across individual graph nodes.
+        - Omits driver-internal executable code caches unless folded into ``per_bucket_fixed_bytes``.
+    """
+
+    num_buckets: int
+    max_capture_tokens: int
+    per_bucket_fixed_bytes: int = 0
+    activation_buffer_factor: int | str | Fraction = 4
+    per_bucket_replay_factor: int | str | Fraction = "1/4"
+
+    def __post_init__(self) -> None:
+        _nonneg_int(self.num_buckets, "num_buckets")
+        _nonneg_int(self.max_capture_tokens, "max_capture_tokens")
+        _nonneg_int(self.per_bucket_fixed_bytes, "per_bucket_fixed_bytes")
+        _pos_rational_ge_one(self.activation_buffer_factor, "activation_buffer_factor")
+        _nonneg_rational(self.per_bucket_replay_factor, "per_bucket_replay_factor")
+
+
+def estimate_graph_capture_bytes(
+    spec: GraphCaptureMemorySpec, summary: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Compute exact device memory bytes reserved by captured execution graph buckets.
+
+    Mathematical Model:
+        Reads ``hidden_size`` (default ``0``), ``peak_ffn_width`` (default ``hidden_size``), and
+        ``act_bytes_per_elem`` (default ``2``) from ``summary``, then evaluates:
+
+            shared_pool_bytes    = ceil(max_capture_tokens * peak_ffn_width * act_bpe * activation_buffer_factor)
+            bucket_buffers_bytes = num_buckets * (
+                per_bucket_fixed_bytes
+                + ceil(max_capture_tokens * hidden_size * act_bpe * per_bucket_replay_factor)
+            )
+            total_bytes          = shared_pool_bytes + bucket_buffers_bytes
+
+        using exact ``fractions.Fraction`` arithmetic before ceiling to integer bytes.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` full-stack memory capacity budgeting; static graph-capture
+        pool sizing across ``DeviceSpec`` targets.
+
+    Applicability:
+        Standalone estimation from ``derive_layer_params()['summary']`` (or minimal summary dicts)
+        and integration via ``estimate_memory_budget(..., graph_capture=spec)``.
+
+    Simplifications & Omissions:
+        - Assumes minimal summary dicts lacking ``hidden_size`` contribute only
+          ``num_buckets * per_bucket_fixed_bytes``, and defaults missing ``act_bytes_per_elem`` to
+          ``2`` bytes/elem.
+        - Does not model temporary peak capture-time spikes outside the steady-state retained pool.
+    """
+    hidden_size = _nonneg_int(summary.get("hidden_size", 0), "summary.hidden_size")
+    peak_ffn_width = _nonneg_int(
+        summary.get("peak_ffn_width", hidden_size), "summary.peak_ffn_width"
+    )
+    act_bpe = _nonneg_rational(summary.get("act_bytes_per_elem", 2), "summary.act_bytes_per_elem")
+    act_factor = _pos_rational_ge_one(spec.activation_buffer_factor, "activation_buffer_factor")
+    replay_factor = _nonneg_rational(spec.per_bucket_replay_factor, "per_bucket_replay_factor")
+
+    shared_pool_bytes = _ceil_int(
+        Fraction(spec.max_capture_tokens * peak_ffn_width) * act_bpe * act_factor
+    )
+    per_bucket_replay_bytes = _ceil_int(
+        Fraction(spec.max_capture_tokens * hidden_size) * act_bpe * replay_factor
+    )
+    bucket_buffers_bytes = spec.num_buckets * (
+        spec.per_bucket_fixed_bytes + per_bucket_replay_bytes
+    )
+    total_bytes = shared_pool_bytes + bucket_buffers_bytes
+
+    return {
+        "num_buckets": spec.num_buckets,
+        "max_capture_tokens": spec.max_capture_tokens,
+        "shared_pool_bytes": shared_pool_bytes,
+        "bucket_buffers_bytes": bucket_buffers_bytes,
+        "total_bytes": total_bytes,
+    }
 
 
 @dataclass(frozen=True)
@@ -1171,11 +1310,13 @@ class MemoryBudget:
         checkpoint/rollback buffer multiplier ``m_rec >= 1``), graph/runtime reserves, dynamic
         activation/workspace scratchpad, and optional colocated draft/auxiliary model memory:
 
-            kv_pool_bytes        = kv_total_tokens * kv_bytes_per_token
-            indexer_kv_bytes     = kv_total_tokens * indexer_kv_bytes_per_token
-            recurrent_pool_bytes = ceil(recurrent_state_slots * linear_state_bytes_per_seq * m_rec)
-            draft_memory_bytes   = estimate_draft_memory_bytes(draft_memory, device)["total_bytes"] (else 0)
-            total_required_bytes = (
+            kv_pool_bytes           = kv_total_tokens * kv_bytes_per_token
+            indexer_kv_bytes        = kv_total_tokens * indexer_kv_bytes_per_token
+            recurrent_pool_bytes    = ceil(recurrent_state_slots * linear_state_bytes_per_seq * m_rec)
+            graph_capture_bytes     = estimate_graph_capture_bytes(graph_capture, summary)["total_bytes"] (else 0)
+            graph_and_runtime_bytes = caller_graph_and_runtime_bytes + graph_capture_bytes
+            draft_memory_bytes      = estimate_draft_memory_bytes(draft_memory, device)["total_bytes"] (else 0)
+            total_required_bytes    = (
                 model_weight_bytes
                 + extra_weight_bytes
                 + kv_pool_bytes
@@ -1245,6 +1386,8 @@ class MemoryBudget:
     host_pin_overflow_bytes: int = 0
     host_pin_exceeds: bool = False
     indexer_kv_bytes: int = 0
+    graph_capture_bytes: int = 0
+    graph_capture_breakdown: Mapping[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize budget breakdown into a JSON-compatible dictionary."""
@@ -1253,6 +1396,11 @@ class MemoryBudget:
             draft_dict = dict(self.draft_breakdown)
             if "warnings" in draft_dict:
                 draft_dict["warnings"] = list(draft_dict["warnings"])
+        gc_dict = (
+            dict(self.graph_capture_breakdown)
+            if self.graph_capture_breakdown is not None
+            else None
+        )
         return {
             "device_capacity_bytes": self.device_capacity_bytes,
             "usable_capacity_bytes": self.usable_capacity_bytes,
@@ -1262,6 +1410,8 @@ class MemoryBudget:
             "indexer_kv_bytes": self.indexer_kv_bytes,
             "recurrent_pool_bytes": self.recurrent_pool_bytes,
             "graph_and_runtime_bytes": self.graph_and_runtime_bytes,
+            "graph_capture_bytes": self.graph_capture_bytes,
+            "graph_capture_breakdown": gc_dict,
             "activation_scratch_bytes": self.activation_scratch_bytes,
             "draft_memory_bytes": self.draft_memory_bytes,
             "draft_breakdown": draft_dict,
@@ -1289,6 +1439,7 @@ def estimate_memory_budget(
     recurrent_state_factor: int | str | Fraction = 1,
     extra_weight_bytes: int = 0,
     graph_and_runtime_bytes: int = 0,
+    graph_capture: GraphCaptureMemorySpec | None = None,
     activation_scratch_bytes: int = 0,
     usable_memory_fraction_bps: int = 10_000,
     usable_capacity_bytes: int | None = None,
@@ -1301,7 +1452,9 @@ def estimate_memory_budget(
     """Compute a full-stack per-device ``MemoryBudget`` from ``derive_layer_params()['summary']``.
 
     Mathematical Model:
-        See ``MemoryBudget`` and ``estimate_draft_memory_bytes`` for exact pool summation,
+        See ``MemoryBudget``, ``GraphCaptureMemorySpec``, and ``estimate_draft_memory_bytes`` for
+        exact pool summation, optional static graph-capture pool sizing (folded into
+        ``graph_and_runtime_bytes`` and reported separately as ``graph_capture_bytes``),
         optional draft/auxiliary model accounting, exact ``usable_capacity_bytes`` override or
         ``usable_memory_fraction_bps`` scaling, signed headroom, utilization basis points,
         optional host-RAM page-locked pinning headroom check, and warning criteria.
@@ -1315,8 +1468,9 @@ def estimate_memory_budget(
         CPU/GPU hybrid offloaded deployments on GPUs, NPUs, TPUs, and custom ``DeviceSpec`` targets.
 
     Simplifications & Omissions:
-        - See ``MemoryBudget`` and ``DraftMemorySpec``; omits implicit allocator fragmentation,
-          driver reserves, and runtime workspace inference when not supplied by the caller.
+        - See ``MemoryBudget``, ``GraphCaptureMemorySpec``, and ``DraftMemorySpec``; omits
+          implicit allocator fragmentation, driver reserves, and runtime workspace inference when
+          not supplied by the caller.
         - Host-RAM pinning budget compares static ``offload_weight_bytes`` against
           ``floor(host_memory_bytes * host_pin_fraction_bps / 10_000)`` without dynamically modeling
           OS standby cache eviction or concurrent host process allocation.
@@ -1339,7 +1493,13 @@ def estimate_memory_budget(
         )
     eff_rec_mult = rec_mult if rec_mult != 1 else rec_factor
     extra_w = _nonneg_int(extra_weight_bytes, "extra_weight_bytes")
-    rt_bytes = _nonneg_int(graph_and_runtime_bytes, "graph_and_runtime_bytes")
+    base_rt_bytes = _nonneg_int(graph_and_runtime_bytes, "graph_and_runtime_bytes")
+    gc_info: dict[str, Any] | None = None
+    gc_bytes = 0
+    if graph_capture is not None:
+        gc_info = estimate_graph_capture_bytes(graph_capture, summary)
+        gc_bytes = gc_info["total_bytes"]
+    rt_bytes = base_rt_bytes + gc_bytes
     act_bytes = _nonneg_int(activation_scratch_bytes, "activation_scratch_bytes")
     usable_bps = _bps_range(usable_memory_fraction_bps, "usable_memory_fraction_bps")
     exact_usable = (
@@ -1438,4 +1598,6 @@ def estimate_memory_budget(
         host_pin_overflow_bytes=host_pin_overflow,
         host_pin_exceeds=host_pin_exceeds,
         indexer_kv_bytes=idx_kv_b,
+        graph_capture_bytes=gc_bytes,
+        graph_capture_breakdown=gc_info,
     )

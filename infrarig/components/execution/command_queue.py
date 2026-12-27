@@ -27,7 +27,7 @@ def _valid_stage(value: Any) -> bool:
 @dataclass(frozen=True)
 class _ActiveStep:
     batch_id: str
-    payload_tail: tuple[int, int, int, int, int]
+    payload_tail: tuple[Any, ...]
     step_start: Fraction
     k: int
     sync_this_step: bool
@@ -247,7 +247,7 @@ def command_ring_buffer(ctx: Binding):
         if isinstance(event, Message) and event.port == "work":
             if cur.active is not None:
                 raise RuntimeError(f"{actor}: overlapping batch received while step active")
-            batch_id, pref, dec, cached, active_seqs, total_kv = event.payload
+            batch_id, pref, dec, cached, active_seqs, total_kv = event.payload[:6]
             is_prefill = pref > 0
             is_mixed = pref > 0 and dec > 0
             k = seg_prefill if is_prefill else seg_decode
@@ -266,7 +266,7 @@ def command_ring_buffer(ctx: Binding):
 
             step = _ActiveStep(
                 batch_id=batch_id,
-                payload_tail=(pref, dec, cached, active_seqs, total_kv),
+                payload_tail=tuple(event.payload[1:]),
                 step_start=now,
                 k=k,
                 sync_this_step=sync_this_step,

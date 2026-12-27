@@ -161,25 +161,41 @@ def batch_transfer_op(
     bytes_per_seq=0,
     token_mode="all",
     alpha_ns=0,
+    max_rate=None,
+    max_inflight_bytes=0,
+    link_latency_ns=0,
+    flow_weight=1,
     streams=1,
     stage="h2d_transfer",
 ):
     """Build a ``batch_transfer_op@1`` step-level link transfer contending with cache/other DMA flows.
 
     Transfers ``fixed_bytes + bytes_per_token * T + bytes_per_seq * active_seqs`` after optional
-    ``alpha_ns`` startup latency. Full model lives in ``infrarig.components.comm.batch_transfer.batch_transfer_op``.
+    ``alpha_ns`` startup latency, with optional ``max_rate`` / Little's Law in-flight bandwidth
+    ceiling and ``flow_weight`` link priority. Default-valued optional fields are omitted to
+    preserve frozen Model JSON hashes. Full model lives in
+    ``infrarig.components.comm.batch_transfer.batch_transfer_op``.
     """
+    params = dict(
+        fixed_bytes=fixed_bytes,
+        bytes_per_token=bytes_per_token,
+        bytes_per_seq=bytes_per_seq,
+        token_mode=token_mode,
+        alpha_ns=alpha_ns,
+        streams=streams,
+        stage=stage,
+    )
+    if max_rate is not None:
+        params["max_rate"] = max_rate
+    if type(max_inflight_bytes) is bool or max_inflight_bytes != 0:
+        params["max_inflight_bytes"] = max_inflight_bytes
+    if type(link_latency_ns) is bool or link_latency_ns != 0:
+        params["link_latency_ns"] = link_latency_ns
+    if type(flow_weight) is bool or flow_weight != 1:
+        params["flow_weight"] = flow_weight
     return Block(
         "batch_transfer_op@1",
-        dict(
-            fixed_bytes=fixed_bytes,
-            bytes_per_token=bytes_per_token,
-            bytes_per_seq=bytes_per_seq,
-            token_mode=token_mode,
-            alpha_ns=alpha_ns,
-            streams=streams,
-            stage=stage,
-        ),
+        params,
         {"link": link},
     )
 

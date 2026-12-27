@@ -137,7 +137,7 @@ def linear_attn_op(ctx: Binding):
         return flops / precision_mult, state_bytes + act_bytes
 
     def work(batch):
-        _, prefill, decode, _, active_seqs, _ = batch
+        _, prefill, decode, _, active_seqs, _ = batch[:6]
         n_tokens = prefill + decode
         if n_tokens == 0:
             return None

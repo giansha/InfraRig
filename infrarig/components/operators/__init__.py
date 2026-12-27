@@ -1,5 +1,6 @@
 """Operator-level runtime components (GEMM, Attention, Linear Attn, MoE, Elementwise, Curves)."""
 
+from ._common import inflight_bandwidth_cap, sector_amplified_bytes
 from .attention import attention_op, gqa_attention_op
 from .curves import curve_op
 from .elementwise import elementwise_op
@@ -29,10 +30,12 @@ __all__ = [
     "gemm_op",
     "gqa_attention_op",
     "grouped_moe_op",
+    "inflight_bandwidth_cap",
     "linear_attn_op",
     "project",
     "roofline",
     "roofline_op",
+    "sector_amplified_bytes",
     "step_finish",
     "validate_work",
 ]

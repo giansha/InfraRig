@@ -4,53 +4,56 @@ from __future__ import annotations
 
 from infrarig.assembly import Binding
 from infrarig.components.execution.stream import StreamQueue, streams
+from infrarig.components.operators._common import (
+    inflight_bandwidth_cap,
+    nonneg_int,
+    pos_int,
+    pos_rational,
+    valid_stage,
+)
 from infrarig.core.events import Emit, Finished, Fixed, Message, Start
 from infrarig.core.rates import Flow
-
-
-def _pos_int(value) -> bool:
-    return type(value) is int and value >= 1
-
-
-def _nonneg_int(value) -> bool:
-    return type(value) is int and value >= 0
-
-
-def _valid_stage(value) -> bool:
-    return isinstance(value, str) and bool(value.strip()) and ":" not in value
 
 
 def batch_transfer_op(ctx: Binding):
     """Per-step DMA / host-device transfer stage on ``batch@1`` contending on a shared physical ``link``.
 
     Mathematical Model:
-        For ``batch@1 = (batch_id, p, d, c, B_seq, S_kv)``, selects active step token count ``T``
-        per ``token_mode`` (``'all' -> p + d``, ``'prefill_only' -> p``, ``'decode_only' -> d``;
-        skipped entirely when selected phase tokens equal ``0``) and transfers bytes:
+        Unpacks the leading 6 fields of ``batch@1 = (batch_id, p, d, c, B_seq, S_kv, ...)`` (and
+        forwards the full tuple unchanged, preserving any optional 7th ``prefill_slices`` element).
+        Selects active step token count ``T`` per ``token_mode`` (``'all' -> p + d``,
+        ``'prefill_only' -> p``, ``'decode_only' -> d``; skipped entirely when selected phase
+        tokens equal ``0``) and transfers bytes:
 
             size_bytes = fixed_bytes + bytes_per_token * T + bytes_per_seq * B_seq
 
         If ``size_bytes == 0``, passes immediately in ``0`` ns. Otherwise routes to the least-loaded
-        of ``streams`` FIFO lanes, optionally running ``Fixed(alpha_ns)`` (``{stage}_alpha``) then
-        ``Flow(size_bytes, ((link, 1),))`` so concurrent link users (e.g., ``tiered_cache``) share
-        bandwidth via exact max-min fairness.
+        of ``streams`` FIFO lanes, optionally running ``Fixed(alpha_ns)`` (``{stage}_alpha``) then:
+
+            Flow(size_bytes, ((link, 1),), weight=w, max_rate=cap)
+
+        where ``w = flow_weight`` (positive rational, default ``1``) governs weighted max-min fair
+        sharing against concurrent link users, and optional ``cap`` combines any explicit
+        ``max_rate`` (B/ns) with Little's Law in-flight ceiling ``max_inflight_bytes / link_latency_ns``
+        via ``min(max_rate, max_inflight_bytes / link_latency_ns)`` (exact ``Fraction``).
 
     Reference(s):
-        Per-step embedding/weight offload bandwidth contention (e.g., SGLang ``--ple-offload-embedding``,
-        host-offloaded expert/LoRA weight streaming).
+        - Per-step embedding/weight offload bandwidth contention and host-offloaded weight streaming.
+        - Little's Law credit/MSHR in-flight ceiling (GPGPU-Sim ``gpu-cache.cc``, gem5 ``mshr_queue.cc``).
+        - SimGrid weighted max-min fair link sharing (``Flow.weight`` / ``Flow.max_rate``).
 
     Applicability:
         Pinned or staged H2D/D2H transfers executed synchronously within every active forward step
-        sharing PCIe / host links with KV cache eviction or restoration.
+        sharing PCIe / host links with KV cache eviction, restoration, or background prefetch flows.
 
     Simplifications & Omissions:
         - Serializes or balances across ``streams`` lanes ahead of downstream compute stages on the
           ``batch@1`` pipeline rather than automatically overlapping across layer boundaries (wire
           parallel branches with ``batch_join`` when modeling prefetch overlap).
         - Assumes pinned host staging (omits OS pageable buffer bounce-copy CPU stalls unless modeled
-          upstream).
+          upstream) and constant ``link_latency_ns`` independent of queueing delay.
     """
-    expected = {
+    required = {
         "fixed_bytes",
         "bytes_per_token",
         "bytes_per_seq",
@@ -59,18 +62,26 @@ def batch_transfer_op(ctx: Binding):
         "streams",
         "stage",
     }
+    optional = {"max_rate", "max_inflight_bytes", "link_latency_ns", "flow_weight"}
     p = ctx.params
     if (
-        p.keys() != expected
-        or not _nonneg_int(p["fixed_bytes"])
-        or not _nonneg_int(p["bytes_per_token"])
-        or not _nonneg_int(p["bytes_per_seq"])
+        not (required <= p.keys() <= (required | optional))
+        or not nonneg_int(p["fixed_bytes"])
+        or not nonneg_int(p["bytes_per_token"])
+        or not nonneg_int(p["bytes_per_seq"])
         or p["token_mode"] not in ("all", "prefill_only", "decode_only")
-        or not _nonneg_int(p["alpha_ns"])
-        or not _pos_int(p["streams"])
-        or not _valid_stage(p["stage"])
+        or not nonneg_int(p["alpha_ns"])
+        or not pos_int(p["streams"])
+        or not valid_stage(p["stage"])
     ):
         raise ValueError("invalid batch_transfer_op parameters")
+
+    cap = inflight_bandwidth_cap(
+        max_rate=p.get("max_rate"),
+        max_inflight_bytes=p.get("max_inflight_bytes", 0),
+        link_latency_ns=p.get("link_latency_ns", 0),
+    )
+    weight = pos_rational(p.get("flow_weight", 1))
 
     link = ctx.resources["link"]
     fixed_bytes = p["fixed_bytes"]
@@ -82,7 +93,7 @@ def batch_transfer_op(ctx: Binding):
     stage = p["stage"]
 
     def _bytes_for(batch) -> int:
-        _, prefill, decode, _, active_seqs, _ = batch
+        _, prefill, decode, _, active_seqs, _ = batch[:6]
         if token_mode == "prefill_only":
             n_tokens = prefill
         elif token_mode == "decode_only":
@@ -99,7 +110,11 @@ def batch_transfer_op(ctx: Binding):
         return streams(
             count,
             stage,
-            lambda batch: Flow(b, ((link, 1),)) if (b := _bytes_for(batch)) > 0 else None,
+            lambda batch: (
+                Flow(b, ((link, 1),), weight=weight, max_rate=cap)
+                if (b := _bytes_for(batch)) > 0
+                else None
+            ),
             lambda batch: Emit("next", batch),
         )
 
@@ -125,7 +140,11 @@ def batch_transfer_op(ctx: Binding):
                 Start(alpha_id, Fixed(alpha_ns), correlation_ids=(batch_id,))
             )
             lanes[lane] = lanes[lane].submit(
-                Start(xfer_id, Flow(size, ((link, 1),)), correlation_ids=(batch_id,))
+                Start(
+                    xfer_id,
+                    Flow(size, ((link, 1),), weight=weight, max_rate=cap),
+                    correlation_ids=(batch_id,),
+                )
             )
             jobs[alpha_id] = (lane, batch, False)
             jobs[xfer_id] = (lane, batch, True)

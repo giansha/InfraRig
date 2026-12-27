@@ -70,7 +70,7 @@ def elementwise_op(ctx: Binding):
     memory = ctx.resources["memory"]
 
     def work(batch):
-        _, prefill, decode, _, _, _ = batch
+        _, prefill, decode, _, _, _ = batch[:6]
         tokens = prefill + decode
         if tokens == 0:
             return None

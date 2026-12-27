@@ -20,7 +20,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 - **独立工作区与零代码导出**：工程师和 Agent 可在独立 Python 文件中使用 `Workspace`、`@subsystem` 与 `refine` / `expand` 混配粗细粒度拓扑并保留 `metadata.hierarchy`；编译产物可通过 `python -m infrarig <model.json>` 脱离原代码重放，并导出 Perfetto Trace JSON、可折叠分层 Mermaid / DOT 拓扑图与纯 SVG 泳道图（L1 可视化基础）。
 - **解析性能预测、混合轨迹回放、原生约束 DSE 与确定性研究工具箱**：`v0.2A` 提供子核屏障解析提供者（[subcore.py](../../infrarig/library/subcore.py)）与静态 SASS Scoreboard 摘要；`v0.2B` 提供 Chakra 风格的混合轨迹回放与最早分歧定位（[hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py)）；`v0.3A` 提供脱离 Agent 可独立运行的双层原生约束 DSE（[ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)），支持约束 Pareto 前沿、一致排除、Minimax-Regret 短名单、1D/2D 反转边界二分扫描与多阶段瓶颈转移归因；`v0.3B` 提供面向外部 Coding Agent 与工程师的双层确定性研究工具箱、参数化概率分布无先验敏感性报告（[uncertainty.py](../../infrarig/analysis/uncertainty.py)）、第一性原理草稿显存预算（`DraftMemorySpec`）与 `python -m infrarig.research` CLI（[ARCHITECTURE_V03B.md](ARCHITECTURE_V03B.md)）。
 
-**当前已验证范围与显式遗留边界。** 阶段 3 的算子未见形状、WDDM 显存溢页根因隔离、混合冷前缀服务与活体混部 QoS 盲测均已揭晓（见 [SUFFICIENCY.md#phase3-gates](../research/zh/SUFFICIENCY.md#phase3-gates)）；阶段 4 的 `v0.3A`（`5/5` 全过）与 `v0.3B`（多优化方案 6 变体 `5/6` 通过；同引擎 `llama.cpp` 跨模型迁移 `Qwen3.8-27B → DeepSeek-R1-32B` **`4/4` 出口闸门全过**，显存 MAPE `1.47%`、单探针后 makespan/TPOT MAPE `4.61% / 3.47%`、`K=2` Regret `0.263% / 0.000%`）均已收口。阶段 5 `v0.4` / `v0.4.1` 已完成四轮实机验证与两轮底座升级：(1) 两轮 RTX 5090 D Windows Strata 跨引擎混合 MoE + 零提示盲测外部 Agent 双轨前瞻揭晓（[首轮报告](../../experiments/strata/V04_STRATA_MIGRATION_RESULTS.md) · [第二轮报告](../../experiments/strata/V04_R2_STRATA_UNSEEN_RESULTS.md)），主机锁页审计 `15/15` 命中使留出包络覆盖从 `0/6` 跃升至 **`6/6`**、第二轮盲测 Agent 零提示原生复用新积木并达 `0.008%` makespan Regret；(2) **8K–502K 真实 Coding Agent 长上下文实机审计**（[V04_LONGCTX_AGENT_RESULTS.md](../../experiments/qwen/V04_LONGCTX_AGENT_RESULTS.md)，16 次运行 0 OOM，冷启动 Prefill APE `6.5%–14.0%`、500K/8K 扩展斜率误差 `2.57%`）；(3) 落地 `v0.4.1` 去厂商化长上下文与驱逐底座（`radix_prefix_cache@1` 含页级尾部驱逐 `evict_granularity="page"` 与混合循环状态延迟分叉检查点 `lazy_branch_checkpoint`、异步/阈值 `tiered_cache@1`、稀疏索引 `topk_select_budget`、`effective_kv_page_size`、`Q8_0` 与跨 `K` `spec_accept_level_factor`）并完成 **A/B/C 多会话 KV/SSM/Radix 驱逐前瞻盲测**（[V041_LONGCTX_EVICTION_RESULTS.md](../../experiments/qwen/V041_LONGCTX_EVICTION_RESULTS.md)）。经[外部标杆差距审计](../research/zh/SIMULATOR_SURVEY.md#gap-audit)，下一步按 **「先做 `v0.4.2` 闭合单机/长上下文/卸载结构残差，再进 `v0.5b` 多机集群外推与在线迁移」** 的顺序推进，防止单节点机制盲区在多机规模下被放大。
+**当前已验证范围与显式遗留边界。** 阶段 3 的算子未见形状、WDDM 显存溢页根因隔离、混合冷前缀服务与活体混部 QoS 盲测均已揭晓（见 [SUFFICIENCY.md#phase3-gates](../research/zh/SUFFICIENCY.md#phase3-gates)）；阶段 4 的 `v0.3A`（`5/5` 全过）与 `v0.3B`（多优化方案 6 变体 `5/6` 通过；同引擎 `llama.cpp` 跨模型迁移 `Qwen3.8-27B → DeepSeek-R1-32B` **`4/4` 出口闸门全过**，显存 MAPE `1.47%`、单探针后 makespan/TPOT MAPE `4.61% / 3.47%`、`K=2` Regret `0.263% / 0.000%`）均已收口。阶段 5 `v0.4` / `v0.4.1` 已完成四轮实机验证与两轮底座升级：(1) 两轮 RTX 5090 D Windows Strata 跨引擎混合 MoE + 零提示盲测外部 Agent 双轨前瞻揭晓（[首轮报告](../../experiments/strata/V04_STRATA_MIGRATION_RESULTS.md) · [第二轮报告](../../experiments/strata/V04_R2_STRATA_UNSEEN_RESULTS.md)），主机锁页审计 `15/15` 命中使留出包络覆盖从 `0/6` 跃升至 **`6/6`**、第二轮盲测 Agent 零提示原生复用新积木并达 `0.008%` makespan Regret；(2) **8K–502K 真实 Coding Agent 长上下文实机审计**（[V04_LONGCTX_AGENT_RESULTS.md](../../experiments/qwen/V04_LONGCTX_AGENT_RESULTS.md)，16 次运行 0 OOM，冷启动 Prefill APE `6.5%–14.0%`、500K/8K 扩展斜率误差 `2.57%`）；(3) 落地 `v0.4.1` 去厂商化长上下文与驱逐底座（`radix_prefix_cache@1` 含页级尾部驱逐 `evict_granularity="page"` 与混合循环状态延迟分叉检查点 `lazy_branch_checkpoint`、异步/阈值 `tiered_cache@1`、稀疏索引 `topk_select_budget`、`effective_kv_page_size`、`Q8_0` 与跨 `K` `spec_accept_level_factor`）并完成 **A/B/C 多会话 KV/SSM/Radix 驱逐前瞻盲测**（[V041_LONGCTX_EVICTION_RESULTS.md](../../experiments/qwen/V041_LONGCTX_EVICTION_RESULTS.md)）。经[外部标杆差距审计](../research/zh/SIMULATOR_SURVEY.md#gap-audit)，`v0.4.2` 已补齐单机/长上下文/卸载的 4 项半吸收结构机制（多请求混合 Batch 精确二次注意力、准入 `watermark_pages` 与 `preemption="swap"` L2 换出抢占、`expert_cache_op` 跨步驻留热身与需求/预取权重隔离、Sector 事务对齐放大/Little's Law 在途带宽封顶与 `GraphCaptureMemorySpec` 解析显存预算），下一阶段正式进入 **`v0.5b`（阶段 6：多机集群外推、在线迁移与容灾治理）**（同时保留 RTX 4070 Laptop 锁频微基准与长上下文 L1 NVTX 实机补测边界）。
 
 详见[项目原理](INFERENCE_SIMULATION_PRINCIPLES.md)、[工作区指南](WORKSPACE.md)、[模型库规范](MODEL_LIBRARY.md)与[外部仿真器与开源引擎调研](../research/zh/SIMULATOR_SURVEY.md)。
 
@@ -33,8 +33,8 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 | **2 · 通用参考内核** | 争用、取消、原地覆写和在途速率重算能否严格一致？ | 可执行参考内核、双后端差分与确定性重放 | 已完成 |
 | **3 · 多尺度建模与预测验证** | 对给定决策，最简单的可用模型是什么，何时失效？ | [算子复杂度对照、系统敏感性与独立留出](#sufficiency)，分别评价收益、选型损失和成本 | **已完成（带显式遗留边界）** |
 | **4 · 设计空间探索与 Agent 自主建模** | 什么条件下值得开发某项优化？哪些局部需要细化？ | 原生约束搜索、方案排序与反转边界（`v0.3A`）；面向外部 Coding Agent 与工程师的确定性研究工具箱、迁移审计与区分探针规划（`v0.3B`） | **已完成（`v0.3A` + `v0.3B`）** |
-| **5 · 跨架构迁移与长上下文/卸载底座** | 历史机制、反例与实测签名能否跨模型、跨引擎、跨上下文尺度降低适配成本？ | 同引擎跨模型迁移（`4/4` PASS）、两轮跨引擎 Strata + 盲测 Agent 揭晓、`v0.4.1` 分级 Radix 驱逐底座与 500K 审计已完成；**剩余 `v0.4.2` 单机残差闭合收口** | **核心验证已完成（推进 `v0.4.2` 收官）** |
-| **6 · 集群外推、在线迁移与容灾验证** | 对多卡/多节点部署、在线扩缩容与故障容灾决策，单机已标定先验与分布式结构机制能支持哪些结论？ | 吸收 Llumnix 两阶段在线 KV 迁移、小包协议/发射偏斜与 EP 热点拖尾、混部压制→迁出二级闭环，检验反转边界与最小补测方案（`v0.5b`） | **近期主攻（紧随 `v0.4.2`）** |
+| **5 · 跨架构迁移与长上下文/卸载底座** | 历史机制、反例与实测签名能否跨模型、跨引擎、跨上下文尺度降低适配成本？ | 同引擎跨模型迁移（`4/4` PASS）、两轮跨引擎 Strata + 盲测 Agent 揭晓、`v0.4.1` 分级 Radix 驱逐底座、500K 审计及 `v0.4.2` 单机 4 项残差机制收口均已完成 | **已完成（`v0.4`–`v0.4.2`，带显式实机复测边界）** |
+| **6 · 集群外推、在线迁移与容灾验证** | 对多卡/多节点部署、在线扩缩容与故障容灾决策，单机已标定先验与分布式结构机制能支持哪些结论？ | 吸收 Llumnix 两阶段在线 KV 迁移、小包协议/发射偏斜与 EP 热点拖尾、混部压制→迁出二级闭环，检验反转边界与最小补测方案（`v0.5b`） | **下一主攻阶段** |
 | **7 · 交互审阅台与在线自举优化** | 标准积木稳定后如何降低人机审阅成本，并让 Agent 利用仿真闭环安全优化承载自身推理的基础设施？ | L2/L3 交互审阅工作台（`v0.6`）；带独立验收与安全回退闸门的在线自举优化 | 中长期研究 |
 
 ## 三、版本能力规划
@@ -47,9 +47,9 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 | **v0.3A · 仿真器原生约束 DSE** | 脱离 Agent 可独立运行的双层原生 DSE（[ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)）：约束 Pareto、一致排除、Minimax-Regret 短名单、1D/2D 反转边界二分与瓶颈转移归因 | 阶段 4 · **已完成**（5090 D 3D 盲测 `5/5` 全过，Regret `0.000%`） |
 | **v0.3B · Agent 自主研究工具箱** | 双层确定性研究工具箱、参数化不确定性分布包络（[uncertainty.py](../../infrarig/analysis/uncertainty.py)）与 `python -m infrarig.research` CLI（[ARCHITECTURE_V03B.md](ARCHITECTURE_V03B.md)） | 阶段 4 · **已完成**（多优化 `5/6`、跨模型迁移 `4/4` 全过） |
 | **v0.4 / v0.4.1 · 跨引擎卸载与分级 Radix 驱逐** | CPU/GPU 混合 MoE 专家缓存（`expert_cache_op@1`）、主机锁页内存审计、分级 Radix 前缀树（`radix_prefix_cache@1` 含页级尾裁剪与混合 SSM 分叉懒检查点）、异步/阈值分层回写与稀疏索引选页建模 | 阶段 5 · **已完成**（两轮 Strata + 盲测 Agent、500K 审计与 A/B/C 驱逐盲测已揭晓） |
-| **v0.4.2 · 单机与长上下文残差闭合** | 补齐外部调研识别的 4 项单机半吸收机制：多请求混合 Batch 注意力精确二次聚合、准入 `watermark` 与 `swap/recompute` 双抢占模式、`expert_cache_op` 跨步预热与需求/预取隔离、Sector 事务对齐放大/在途带宽封顶与 `GraphCaptureMemorySpec` 解析显存预算 | 阶段 5 收官 · **下一近期里程碑** |
+| **v0.4.2 · 单机与长上下文残差闭合** | 补齐外部调研识别的 4 项单机半吸收机制：多请求混合 Batch 注意力精确二次聚合（7 元组 `prefill_slices` / `balanced`）、准入 `watermark_pages` 与 `swap/recompute` 双抢占模式、`expert_cache_op` 跨步预热与需求/预取隔离、Sector 事务对齐放大/在途带宽封顶与 `GraphCaptureMemorySpec` 解析显存预算 | 阶段 5 收官 · **已完成** |
 | **v0.5a · 单机混部与故障注入** | `ResourcePolicy`（`shared` / `fatpipe` / `nonlinear`）、`qos_controller@1` 延迟遥测闭环压制与 `fault_profile@1` 定时降级/断流/恢复 | 阶段 3–4 · **单机底座已完成**（活体 SGLang 验证通过） |
-| **v0.5b · 多机集群外推、在线迁移与容灾** | Llumnix 两阶段 KV 在线迁移（`live_kv_migrator@1`：并发 Pre-copy + 末轮 Stop-and-copy 毛刺计费 + 安全回退）、多卡小包协议跳变/发射偏斜与 EP 热点木桶效应、Koordinator 压制→迁出二级闭环，支撑集群 PD 配比、EP/TP 选型与故障切流 DSE | 阶段 6 · **紧随 `v0.4.2` 启动**（严格区分单卡标定外推与多机实测） |
+| **v0.5b · 多机集群外推、在线迁移与容灾** | Llumnix 两阶段 KV 在线迁移（`live_kv_migrator@1`：并发 Pre-copy + 末轮 Stop-and-copy 毛刺计费 + 安全回退）、多卡小包协议跳变/发射偏斜与 EP 热点木桶效应、Koordinator 压制→迁出二级闭环，支撑集群 PD 配比、EP/TP 选型与故障切流 DSE | 阶段 6 · **下一主攻里程碑**（严格区分单卡标定外推与多机实测） |
 | **v0.6+ · 交互工作台与自举优化** | L2 真仿对齐审阅台与 L3 拓扑参数联动调优；阶段 7 在线推理基础设施自举调优与安全回退 | 阶段 7 · 中长期演进 |
 
 <a id="next-milestones"></a>
@@ -58,7 +58,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 
 基于[外部仿真器与开源引擎差距审计](../research/zh/SIMULATOR_SURVEY.md#gap-audit)，接下来的开发严格保持 **`core/` 与 `assembly/` 零侵入、纯标准库精确有理数运行、零厂商/框架魔法常数** 三条底线，分两阶段六个子里程碑有序推进：
 
-### 第一步：阶段 5 收官 · `v0.4.2` 单机、长上下文与卸载残差闭合
+### 第一步：阶段 5 收官 · `v0.4.2` 单机、长上下文与卸载残差闭合（已完成底座落地）
 
 在把单节点组件复制到 8–64 卡集群图之前，先消除阶段 3–5 实测中暴露的四处单节点结构性近似：
 

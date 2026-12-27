@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from fractions import Fraction
 
@@ -39,6 +40,118 @@ def bps(value, *, allow_zero: bool = False) -> Fraction:
     if type(value) is not int or not (lo <= value <= BPS_SCALE):
         raise ValueError(f"expected integer basis points in [{lo}, {BPS_SCALE}], got {value!r}")
     return Fraction(value, BPS_SCALE)
+
+
+def _rational_quantity(value: int | Fraction, name: str, *, allow_zero: bool = True) -> Fraction:
+    if isinstance(value, bool) or not isinstance(value, (int, Fraction)):
+        raise ValueError(f"{name} must be an int or Fraction, got {value!r}")
+    frac = Fraction(value)
+    if frac < 0 or (not allow_zero and frac == 0):
+        op = ">=" if allow_zero else ">"
+        raise ValueError(f"{name} must be {op} 0, got {value!r}")
+    return frac
+
+
+def sector_amplified_bytes(
+    logical_bytes: int | Fraction,
+    access_granularity_bytes: int | Fraction,
+    sector_bytes: int,
+) -> Fraction:
+    """Inflate logical memory bytes to exact memory-controller sector transaction volume.
+
+    Mathematical Model:
+        Given logical transfer volume ``B_log >= 0``, per-access contiguous granularity
+        ``g >= 0``, and hardware transaction sector size ``s >= 0`` (integer bytes):
+        - If ``s == 0`` or ``B_log == 0``: returns ``Fraction(B_log)`` unchanged.
+        - Otherwise requires ``g > 0`` and computes the integer sector-aligned transaction size
+          per access and exact rational amplification factor:
+
+              tx_per_access = ceil(g / s) * s
+              factor        = tx_per_access / g
+              B_eff         = B_log * factor
+
+    Reference(s):
+        GPGPU-Sim / Accel-Sim ``abstract_hardware_model.cc`` (``ldst_unit`` sector-aligned memory
+        transaction coalescing, e.g., 32 B L1/L2 sectors).
+
+    Applicability:
+        Coalesced or strided sparse KV, activation, and gathered-row memory traffic where each
+        contiguous access rounds up to whole hardware memory sectors.
+
+    Simplifications & Omissions:
+        - Models single-access length alignment assuming aligned starting addresses; does not
+          model cross-sector misalignment of an unaligned base pointer (which can touch one extra
+          sector per straddling access) or intra-warp bank conflicts.
+        - Returns exact rational bytes without rounding to whole bytes so downstream ``Flow``
+          activities preserve exact conservation ratios.
+    """
+    if not nonneg_int(sector_bytes):
+        raise ValueError(f"sector_bytes must be a non-negative int, got {sector_bytes!r}")
+    b_log = _rational_quantity(logical_bytes, "logical_bytes", allow_zero=True)
+    if b_log == 0:
+        _rational_quantity(access_granularity_bytes, "access_granularity_bytes", allow_zero=True)
+        return Fraction(0)
+    gran = _rational_quantity(access_granularity_bytes, "access_granularity_bytes", allow_zero=False)
+    if sector_bytes == 0:
+        return b_log
+    tx_per_access = math.ceil(gran / sector_bytes) * sector_bytes
+    return b_log * Fraction(tx_per_access) / gran
+
+
+def inflight_bandwidth_cap(
+    *,
+    max_rate: int | str | Fraction | None = None,
+    max_inflight_bytes: int = 0,
+    link_latency_ns: int = 0,
+) -> Fraction | None:
+    """Compute an exact rational ``Flow.max_rate`` ceiling combining explicit cap and Little's Law.
+
+    Mathematical Model:
+        Given optional explicit rate limit ``R_exp`` (positive ``int``, ``'p/q'`` string, or
+        positive ``Fraction`` in B/ns), maximum in-flight bytes ``M >= 0``, and round-trip or
+        one-way pipeline latency ``L >= 0`` (ns):
+        - Rejects partial specification where exactly one of ``(M > 0, L > 0)`` holds.
+        - When ``M > 0`` and ``L > 0``, computes the Little's Law throughput ceiling:
+
+              R_little = M / L    [B/ns]
+
+        - Returns ``min(R_exp, R_little)`` when both are specified, whichever is present when only
+          one is specified, or ``None`` when neither constrains the flow.
+
+    Reference(s):
+        Little's Law (``L = lambda * W``); GPGPU-Sim ``gpu-cache.cc`` (``mshr_table`` outstanding
+        miss limit) and gem5 ``mshr_queue.cc`` in-flight bandwidth throttling.
+
+    Applicability:
+        Modeling finite MSHR, DMA descriptor, or PCIe/NVLink/interconnect credit-limited flows
+        that saturate below peak link bandwidth under non-zero latency.
+
+    Simplifications & Omissions:
+        - Assumes steady-state uniform packet/miss latency ``L`` independent of instantaneous link
+          queueing delay (pair with shared link contention for queueing-induced backpressure).
+        - Does not model discrete credit return bursts or flow-control ACK packet overhead.
+    """
+    if not nonneg_int(max_inflight_bytes) or not nonneg_int(link_latency_ns):
+        raise ValueError("max_inflight_bytes and link_latency_ns must be non-negative ints")
+    if (max_inflight_bytes > 0) != (link_latency_ns > 0):
+        raise ValueError(
+            "max_inflight_bytes and link_latency_ns must both be 0 or both be >= 1"
+        )
+    little_cap = (
+        Fraction(max_inflight_bytes, link_latency_ns) if max_inflight_bytes > 0 else None
+    )
+    if max_rate is None:
+        explicit = None
+    elif isinstance(max_rate, Fraction):
+        if max_rate <= 0:
+            raise ValueError(f"max_rate must be positive, got {max_rate!r}")
+        explicit = max_rate
+    else:
+        explicit = pos_rational(max_rate)
+
+    if explicit is not None and little_cap is not None:
+        return min(explicit, little_cap)
+    return explicit if explicit is not None else little_cap
 
 
 def roofline_flow(

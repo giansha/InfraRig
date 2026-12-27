@@ -43,16 +43,35 @@ def validate_request(payload) -> None:
 def validate_batch(payload) -> None:
     if (
         not isinstance(payload, tuple)
-        or len(payload) != 6
+        or len(payload) not in (6, 7)
         or not _id_str(payload[0])
-        or not all(_nonneg_int(v) for v in payload[1:])
+        or not all(_nonneg_int(v) for v in payload[1:6])
         or payload[1] + payload[2] < 1
         or payload[4] < 1
         or payload[5] < payload[1] + payload[2] + payload[3]
     ):
         raise ValueError(
-            "expected (batch_id, prefill, decode, cached, active_seqs>=1, total_kv_tokens)"
+            "expected (batch_id, prefill, decode, cached, active_seqs>=1, total_kv_tokens"
+            "[, prefill_slices])"
         )
+    if len(payload) == 7:
+        slices = payload[6]
+        if not isinstance(slices, (tuple, list)):
+            raise ValueError("prefill_slices must be a tuple or list of (p_i>=1, c_i>=0) pairs")
+        sum_p = 0
+        sum_c = 0
+        for item in slices:
+            if (
+                not isinstance(item, (tuple, list))
+                or len(item) != 2
+                or not _pos_int(item[0])
+                or not _nonneg_int(item[1])
+            ):
+                raise ValueError("each prefill slice must be a (p_i>=1, c_i>=0) pair")
+            sum_p += item[0]
+            sum_c += item[1]
+        if sum_p != payload[1] or sum_c != payload[3]:
+            raise ValueError("prefill_slices must sum to (prefill, cached)")
 
 
 def validate_step_done(payload) -> None:
@@ -100,7 +119,9 @@ class _Req:
     generated: int = 0
     decode_steps: int = 0
     cached_prefix_tokens: int = 0
-    pinned_prefix_key: str | None = None
+    pinned_prefix_keys: tuple[str, ...] = ()
+    pinned_key_tokens: tuple[tuple[str, int], ...] = ()
+    pending_swap_keys: tuple[tuple[str, int], ...] = ()
     first_token_ns: Fraction | None = None
     last_token_ns: Fraction | None = None
     completed_ns: Fraction | None = None
@@ -145,6 +166,18 @@ class _InFlight:
 
 
 @dataclass(frozen=True, slots=True)
+class _SwapRestore:
+    req: _Req
+    remaining: tuple[tuple[str, int], ...]
+    restored_tokens: int = 0
+    pinned: tuple[tuple[str, int], ...] = ()
+    await_get_op: str | None = None
+    await_pin_op: str | None = None
+    await_key: str = ""
+    await_expected: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class _State:
     waiting: tuple[_Req, ...] = ()
     running: tuple[_Req, ...] = ()
@@ -152,6 +185,8 @@ class _State:
     in_flight: _InFlight | None = None
     pending_acquire: _PendingAcquire | None = None
     pending_evict: _PendingEvict | None = None
+    pending_swap_put: tuple[str, str, int] | None = None  # (op_id, req_id, swap_pages)
+    swap_restore: _SwapRestore | None = None
     cache_lookup: dict[str, _Req] = field(default_factory=dict)  # op_id -> req
     cache_pinning: dict[str, tuple[_Req, int]] = field(
         default_factory=dict
@@ -161,9 +196,12 @@ class _State:
     )  # unpin_op_id -> (put_payload|None, completed_payload|None)
     pending_cache_acks: frozenset[str] = frozenset()
     cache_op_seq: int = 0
+    swap_op_seq: int = 0
     steps: int = 0
     attempts: int = 0
     preemptions: int = 0
+    swapped_out_reqs: int = 0
+    swapped_tokens: int = 0
     recomputed_tokens: int = 0
     spec_verify_tokens: int = 0
     spec_accepted_tokens: int = 0
@@ -186,16 +224,25 @@ def _pages_for(tokens: int, page_size: int) -> int:
     return (tokens + page_size - 1) // page_size
 
 
-def _make_batch_payload(batch_id: str, entries: tuple[_Entry, ...]) -> tuple:
+def _make_batch_payload(
+    batch_id: str, entries: tuple[_Entry, ...], *, emit_prefill_slices: bool = False
+) -> tuple:
     prefill = sum(e.take for e in entries if e.kind == "prefill")
     decode = sum(e.take for e in entries if e.kind == "decode")
     cached = sum(e.cached for e in entries if e.kind == "prefill")
     total_kv = sum(e.end_kv for e in entries)
+    if emit_prefill_slices:
+        slices = tuple((e.take, e.cached) for e in entries if e.kind == "prefill")
+        return (batch_id, prefill, decode, cached, len(entries), total_kv, slices)
     return (batch_id, prefill, decode, cached, len(entries), total_kv)
 
 
 def _make_draft_batches(
-    batch_id: str, entries: tuple[_Entry, ...], draft_steps: int
+    batch_id: str,
+    entries: tuple[_Entry, ...],
+    draft_steps: int,
+    *,
+    emit_prefill_slices: bool = False,
 ) -> tuple[tuple, ...]:
     decode_entries = tuple(e for e in entries if e.kind == "decode" and e.take > 1)
     if not decode_entries or draft_steps < 1:
@@ -217,7 +264,14 @@ def _make_draft_batches(
                 active += 1
                 total_kv += cur_kv[idx]
         if decode_sum > 0:
-            batches.append((f"{batch_id}_draft{step_i + 1}", 0, decode_sum, 0, active, total_kv))
+            if emit_prefill_slices:
+                batches.append(
+                    (f"{batch_id}_draft{step_i + 1}", 0, decode_sum, 0, active, total_kv, ())
+                )
+            else:
+                batches.append(
+                    (f"{batch_id}_draft{step_i + 1}", 0, decode_sum, 0, active, total_kv)
+                )
     return tuple(batches)
 
 
@@ -321,6 +375,8 @@ def _plan_entries(
         for req in waiting:
             if active >= max_seqs or budget < 1:
                 break
+            if req.pending_swap_keys:
+                continue
             rem = req.target_prompt - req.computed
             if chunked_prefill:
                 take = min(rem, budget)
@@ -461,17 +517,28 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
            when any prefill entry is planned; ``'decode_first'`` skips prefills when any decode entry
            is planned; ``'fcfs'`` locks the step phase to the first schedulable sequence in running
            (or waiting) order and admits only matching-phase sequences.
-        2. **Paged KV Allocation & Eviction/Preemption**:
+        2. **Paged KV Allocation, Watermark Admission & Eviction/Preemption**:
            Private tokens per request ``max(0, end_kv - cached_prefix_tokens)`` map to page delta
-           ``ceil(private_tokens / page_size) - held_pages``. Atomic acquisition retries without
-           new admissions first, then emits cache ``evict`` (if cached), then preempts newest active
-           request (``running[-1]`` LIFO) via ``recompute`` (``computed = 0``, ``target_prompt =
-           prompt_tokens + generated``).
-        3. **Prefix Lookup & Pinning** (when ``use_cache=True``):
-           Queries ``prefix_key`` (if non-empty and ``prompt_tokens >= page_size``), truncating
-           cached pages to ``min(units, (prompt_tokens - 1) // page_size)`` so at least 1 uncached
-           tail token executes prefill to yield a concrete first-token timestamp. Pins matched L1
-           blocks until completion or eviction preemption.
+           ``ceil(private_tokens / page_size) - held_pages``. When ``watermark_pages > 0``, new
+           ``waiting`` admissions are trimmed so ``kv_pool.free - planned_alloc_pages >=
+           watermark_pages``; already-``running`` sequences may draw from the watermark reserve so
+           active decodes finish without spurious preemption. ``watermark_pages >= kv_pool.capacity``
+           raises ``RuntimeError``. Atomic acquisition retries without new admissions first, then
+           emits cache ``evict`` (if cached), then preempts newest active request (``running[-1]``
+           LIFO) via:
+           - ``'recompute'``: resets ``computed = 0`` and ``target_prompt = prompt_tokens + generated``.
+           - ``'swap'`` (cached batchers only): releases private leases, unpins any shared prefix
+             keys, writes ONLY private full pages ``max(0, computed - cached_prefix_tokens) //
+             page_size`` to ``cache_req`` under flat key ``_swap_<actor>_<req>_<seq>`` (no ``/``
+             or ``:``), records sub-page remainder in ``recomputed_tokens``, and on resume restores
+             and re-pins ``(*original_prefixes, swap_key)`` via ``cache_req`` (gracefully falling
+             back to ``recomputed_tokens`` if L2 evicted a key).
+        3. **Prefix Lookup, Pinning & Optional 7-tuple ``prefill_slices``**:
+           When ``use_cache=True``, queries ``prefix_key`` (if non-empty and ``prompt_tokens >=
+           page_size``), truncating cached pages to ``min(units, (prompt_tokens - 1) // page_size)``
+           so at least 1 uncached tail token executes prefill to yield a concrete first-token
+           timestamp. When ``emit_prefill_slices=True``, emits 7-tuple ``batch@1`` carrying exact
+           per-request ``((p_i, c_i), ...)`` prefill slices (empty ``()`` on pure decode).
         4. **Speculative Decoding** (``spec_draft_tokens >= 1``):
            Two-stage mode (``use_draft=True``) emits ``min(spec_draft_steps, max_draft)`` sequential
            ``draft_dispatch`` steps partitioning ``k`` draft tokens before ``dispatch`` verify.
@@ -480,20 +547,25 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
            and ``0`` for the remaining ``tau - 1`` co-emitted tokens, so ``tpot_ns = (t_end - t_first) / N_gen``.
 
     Reference(s):
-        - Yu et al., Orca (OSDI 2022); Kwon et al., PagedAttention / vLLM V1 (SOSP 2023).
+        - Yu et al., Orca (OSDI 2022); Kwon et al., PagedAttention / vLLM V1 (SOSP 2023) watermark
+          admission & swap/recompute preemption.
         - Agrawal et al., Sarathi-Serve (OSDI 2024) unified chunked prefill & decode-prioritized stall-free batching.
-        - Leviathan et al. (ICML 2023), EAGLE, and DFLASH block speculative decoding; SGLang RadixCache / FCFS.
+        - Vidur ``vllm_replica_scheduler.py`` / ``sarathi_replica_scheduler.py``; Leviathan et al.
+          (ICML 2023), EAGLE, and DFLASH block speculative decoding; SGLang RadixCache / FCFS.
 
     Applicability:
         Single-device or replicated serving schedulers supporting mixed prefill+decode steps, prefix
-        caching, KV pressure recomputation, and speculative draft+verify loops.
+        caching, admission watermarks, KV pressure recomputation or L2 swap preemption, exact
+        per-request prefill slices, and speculative draft+verify loops.
 
     Simplifications & Omissions:
-        - Omits ``swap`` preemption to host CPU memory (only ``preemption='recompute'`` is modeled).
+        - Swap preemption moves only integer page-aligned private KV chunks through ``cache_op@1``
+          (sub-page tails recompute upon resume).
         - Zero scheduler CPU planning latency (step arbitration emits the next step immediately at
           ``step_done``; model scheduler CPU delays via upstream/downstream host blocks if needed).
-        - Prefix cache matches flat whole ``prefix_key`` prefixes aligned to integer pages rather than
-          splitting an arbitrary token sequence at internal trie divergence points.
+        - Prefix cache matches flat whole ``prefix_key`` prefixes aligned to integer pages (or
+          ``'/'``-delimited paths when paired with ``radix_prefix_cache@1``) rather than splitting
+          arbitrary token sequences at internal trie divergence points.
         - Models single batched ``dispatch`` per step without multi-step asynchronous output overlap.
     """
     required = {
@@ -504,7 +576,15 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
         "policy",
         "preemption",
     }
-    optional = {"spec_draft_tokens", "spec_accept_weights", "seed", "allow_mixed_batch"}
+    optional = {
+        "spec_draft_tokens",
+        "spec_accept_weights",
+        "seed",
+        "allow_mixed_batch",
+        "watermark_pages",
+        "emit_prefill_slices",
+        "preemption_mode",
+    }
     if use_cache:
         optional = optional | {"cache_prefix_write"}
     if use_draft:
@@ -514,16 +594,32 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
     if not required.issubset(p.keys()) or not set(p.keys()).issubset(required | optional):
         raise ValueError("invalid batcher parameter keys")
     allow_mixed_batch = p.get("allow_mixed_batch", True)
+    watermark_pages = p.get("watermark_pages", 0)
+    emit_prefill_slices = p.get("emit_prefill_slices", False)
+    raw_preemption = p["preemption"]
+    raw_preemption_mode = p.get("preemption_mode")
+    if raw_preemption_mode is not None:
+        if raw_preemption_mode not in ("recompute", "swap"):
+            raise ValueError("invalid preemption_mode")
+        if raw_preemption != "recompute" and raw_preemption != raw_preemption_mode:
+            raise ValueError("preemption and preemption_mode conflict")
+        preemption = raw_preemption_mode
+    else:
+        preemption = raw_preemption
     if (
         not _pos_int(p["max_num_batched_tokens"])
         or not _pos_int(p["max_num_seqs"])
         or not _pos_int(p["page_size"])
         or type(p["chunked_prefill"]) is not bool
         or type(allow_mixed_batch) is not bool
+        or not _nonneg_int(watermark_pages)
+        or type(emit_prefill_slices) is not bool
         or p["policy"] not in ("decode_first", "prefill_first", "fcfs")
-        or p["preemption"] != "recompute"
+        or preemption not in ("recompute", "swap")
     ):
         raise ValueError("invalid batcher parameters")
+    if preemption == "swap" and not use_cache:
+        raise ValueError("preemption='swap' requires a cached batcher")
 
     spec_draft_tokens, spec_weights, spec_seed = _parse_spec_params(p)
     spec_draft_steps = p.get("spec_draft_steps", 1) if use_draft else 0
@@ -539,12 +635,15 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
     chunked_prefill = p["chunked_prefill"]
     policy = p["policy"]
     kv_pool = ctx.resources["kv_pool"]
+    safe_actor = ctx.actor.replace(":", "_").replace("/", "_")
 
     def _is_idle(state: _State) -> bool:
         return (
             state.in_flight is None
             and state.pending_acquire is None
             and state.pending_evict is None
+            and state.pending_swap_put is None
+            and state.swap_restore is None
         )
 
     def _next_cache_op(state: _State, prefix: str) -> tuple[_State, str]:
@@ -565,14 +664,20 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
 
     def _start_in_flight(batch_id: str, entries: tuple[_Entry, ...]) -> tuple[_InFlight, Emit]:
         if use_draft and spec_draft_tokens > 0:
-            draft_batches = _make_draft_batches(batch_id, entries, spec_draft_steps)
+            draft_batches = _make_draft_batches(
+                batch_id,
+                entries,
+                spec_draft_steps,
+                emit_prefill_slices=emit_prefill_slices,
+            )
             if draft_batches:
                 return (
                     _InFlight(batch_id, entries, draft_batches=draft_batches, draft_idx=0),
                     Emit("draft_dispatch", draft_batches[0]),
                 )
         return _InFlight(batch_id, entries), Emit(
-            "dispatch", _make_batch_payload(batch_id, entries)
+            "dispatch",
+            _make_batch_payload(batch_id, entries, emit_prefill_slices=emit_prefill_slices),
         )
 
     def _record_peaks(
@@ -580,10 +685,10 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
     ) -> _State:
         pinned_pages: dict[str, int] = {}
         for r in running:
-            if r.pinned_prefix_key is not None:
-                p_pages = r.cached_prefix_tokens // page_size
-                if p_pages > pinned_pages.get(r.pinned_prefix_key, 0):
-                    pinned_pages[r.pinned_prefix_key] = p_pages
+            for p_key, p_toks in r.pinned_key_tokens:
+                p_pages = p_toks // page_size
+                if p_pages > pinned_pages.get(p_key, 0):
+                    pinned_pages[p_key] = p_pages
         active_pages = sum(r.held_pages for r in running) + sum(pinned_pages.values())
         pool = view.pool(kv_pool)
         pool_used = max(pool.capacity - pool.free, active_pages)
@@ -597,6 +702,38 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
             peak_active_kv_tokens=max(state.peak_active_kv_tokens, active_tokens),
         )
 
+    def _start_next_swap_key(cur: _State, sr: _SwapRestore):
+        key, exp_toks = sr.remaining[0]
+        cur, get_id = _next_cache_op(cur, "get")
+        pages = _pages_for(exp_toks, page_size)
+        size_b = pages * page_size * sr.req.kv_bytes_per_token
+        sr = replace(sr, await_get_op=get_id, await_pin_op=None, await_key=key, await_expected=exp_toks)
+        return replace(cur, swap_restore=sr), (
+            Emit("cache_req", (get_id, "get", key, pages, size_b)),
+        )
+
+    def _finish_swap_restore(cur: _State, sr: _SwapRestore, view, extra_recomp: int = 0):
+        resumed = replace(
+            sr.req,
+            computed=sr.restored_tokens,
+            cached_prefix_tokens=sr.restored_tokens,
+            pinned_prefix_keys=tuple(k for k, _ in sr.pinned),
+            pinned_key_tokens=sr.pinned,
+            pending_swap_keys=(),
+        )
+        cur = replace(
+            cur,
+            swap_restore=None,
+            waiting=(resumed, *cur.waiting),
+            recomputed_tokens=cur.recomputed_tokens + extra_recomp,
+        )
+        return _dispatch_or_acquire(cur, view, allow_new=True, wait_if_busy=False)
+
+    def _entry_needed_pages(entry: _Entry, by_id: dict[str, _Req]) -> int:
+        req = by_id[entry.req_id]
+        private_tokens = max(0, entry.end_kv - req.cached_prefix_tokens)
+        return max(0, _pages_for(private_tokens, page_size) - req.held_pages)
+
     def _dispatch_or_acquire(
         state: _State,
         view,
@@ -604,7 +741,35 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
         allow_new: bool,
         wait_if_busy: bool,
         tried_evict: bool = False,
+        extra_free_pages: int = 0,
     ):
+        pool = view.pool(kv_pool)
+        effective_free = pool.free + extra_free_pages
+        if watermark_pages > 0 and watermark_pages >= pool.capacity:
+            raise RuntimeError(
+                f"{ctx.actor}: watermark_pages ({watermark_pages}) must be < "
+                f"kv_pool capacity ({pool.capacity})"
+            )
+
+        if (
+            allow_new
+            and use_cache
+            and preemption == "swap"
+            and state.swap_restore is None
+            and len(state.running) < max_seqs
+        ):
+            for idx, wreq in enumerate(state.waiting):
+                if wreq.pending_swap_keys:
+                    swap_pages_needed = sum(_pages_for(t, page_size) for _, t in wreq.pending_swap_keys)
+                    can_restore = (not state.running) or (
+                        effective_free >= swap_pages_needed + max(1, watermark_pages)
+                    )
+                    if can_restore:
+                        waiting = (*state.waiting[:idx], *state.waiting[idx + 1 :])
+                        sr = _SwapRestore(req=wreq, remaining=wreq.pending_swap_keys)
+                        return _start_next_swap_key(replace(state, waiting=waiting), sr)
+                    break
+
         entries, admit_ids = _plan_entries(
             state.waiting,
             state.running,
@@ -620,11 +785,45 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
             return state, ()
 
         by_id = {req.req_id: req for req in (*state.running, *state.waiting)}
+        if watermark_pages > 0 and allow_new and admit_ids:
+            admit_set = set(admit_ids)
+            running_needed = sum(
+                _entry_needed_pages(e, by_id) for e in entries if e.req_id not in admit_set
+            )
+            kept_admits: list[str] = []
+            admitted_needed = 0
+            first_blocked_need = 0
+            for aid in admit_ids:
+                a_entry = next(e for e in entries if e.req_id == aid)
+                need = _entry_needed_pages(a_entry, by_id)
+                if effective_free - (running_needed + admitted_needed + need) >= watermark_pages:
+                    kept_admits.append(aid)
+                    admitted_needed += need
+                else:
+                    if first_blocked_need == 0:
+                        first_blocked_need = need
+                    break
+            if len(kept_admits) < len(admit_ids):
+                kept_set = set(kept_admits)
+                entries = tuple(
+                    e for e in entries if (e.req_id not in admit_set) or (e.req_id in kept_set)
+                )
+                admit_ids = tuple(kept_admits)
+                if not entries:
+                    if use_cache and not tried_evict and not state.running:
+                        evict_need = max(1, watermark_pages + first_blocked_need - effective_free)
+                        state, op_id = _next_cache_op(state, "evict")
+                        state = replace(
+                            state,
+                            pending_evict=_PendingEvict(op_id, True, ()),
+                            cache_evict_requests=state.cache_evict_requests + 1,
+                        )
+                        return state, (Emit("cache_req", (op_id, "evict", "_evict", evict_need, 0)),)
+                    return state, ()
+
         alloc_reqs: list[tuple[str, int]] = []
         for entry in entries:
-            req = by_id[entry.req_id]
-            private_tokens = max(0, entry.end_kv - req.cached_prefix_tokens)
-            needed = _pages_for(private_tokens, page_size) - req.held_pages
+            needed = _entry_needed_pages(entry, by_id)
             if needed > 0:
                 alloc_reqs.append((entry.req_id, needed))
 
@@ -681,20 +880,85 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
         if len(cur.running) > 1:
             victim = cur.running[-1]
             effects = _release_effects(victim)
-            if use_cache and victim.pinned_prefix_key is not None:
-                cur, unpin_eff = _emit_unpin(cur, victim.pinned_prefix_key)
-                effects.append(unpin_eff)
+            old_pinned = victim.pinned_key_tokens
+            if use_cache:
+                for p_key in victim.pinned_prefix_keys:
+                    cur, unpin_eff = _emit_unpin(cur, p_key)
+                    effects.append(unpin_eff)
             new_target = (
                 victim.prompt_tokens + victim.generated
                 if victim.generated > 0
                 else victim.prompt_tokens
             )
+            if use_cache and preemption == "swap":
+                private_tokens = max(0, victim.computed - victim.cached_prefix_tokens)
+                swap_pages = private_tokens // page_size
+                swap_toks = swap_pages * page_size
+                swap_tail = private_tokens - swap_toks
+                if swap_pages > 0:
+                    swap_seq = cur.swap_op_seq + 1
+                    safe_req = victim.req_id.replace(":", "_").replace("/", "_")
+                    swap_key = f"_swap_{safe_actor}_{safe_req}_{swap_seq}"
+                    pending_keys = (*old_pinned, (swap_key, swap_toks))
+                    cur, put_id = _next_cache_op(cur, "put")
+                    swap_bytes = swap_toks * victim.kv_bytes_per_token
+                    effects.append(
+                        Emit("cache_req", (put_id, "put", swap_key, swap_pages, swap_bytes))
+                    )
+                    reset_victim = replace(
+                        victim,
+                        target_prompt=new_target,
+                        computed=0,
+                        cached_prefix_tokens=0,
+                        pinned_prefix_keys=(),
+                        pinned_key_tokens=(),
+                        pending_swap_keys=pending_keys,
+                        allocs=(),
+                        held_pages=0,
+                    )
+                    cur = replace(
+                        cur,
+                        running=cur.running[:-1],
+                        waiting=(reset_victim, *cur.waiting),
+                        pending_swap_put=(put_id, victim.req_id, swap_pages),
+                        swap_op_seq=swap_seq,
+                        preemptions=cur.preemptions + 1,
+                        swapped_out_reqs=cur.swapped_out_reqs + 1,
+                        swapped_tokens=cur.swapped_tokens + swap_toks,
+                        recomputed_tokens=cur.recomputed_tokens + swap_tail,
+                    )
+                    return cur, tuple(effects)
+                reset_victim = replace(
+                    victim,
+                    target_prompt=new_target,
+                    computed=0,
+                    cached_prefix_tokens=0,
+                    pinned_prefix_keys=(),
+                    pinned_key_tokens=(),
+                    pending_swap_keys=old_pinned,
+                    allocs=(),
+                    held_pages=0,
+                )
+                cur = replace(
+                    cur,
+                    running=cur.running[:-1],
+                    waiting=(reset_victim, *cur.waiting),
+                    preemptions=cur.preemptions + 1,
+                    recomputed_tokens=cur.recomputed_tokens + swap_tail,
+                )
+                next_state, more = _dispatch_or_acquire(
+                    cur, view, allow_new=False, wait_if_busy=False
+                )
+                return next_state, (*effects, *more)
+
             reset_victim = replace(
                 victim,
                 target_prompt=new_target,
                 computed=0,
                 cached_prefix_tokens=0,
-                pinned_prefix_key=None,
+                pinned_prefix_keys=(),
+                pinned_key_tokens=(),
+                pending_swap_keys=(),
                 allocs=(),
                 held_pages=0,
             )
@@ -714,13 +978,17 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
         if use_cache:
             for idx in range(len(cur.waiting) - 1, -1, -1):
                 wreq = cur.waiting[idx]
-                if wreq.pinned_prefix_key is not None:
-                    cur, unpin_eff = _emit_unpin(cur, wreq.pinned_prefix_key)
+                if wreq.pinned_prefix_keys:
+                    unpin_effs = []
+                    for p_key in wreq.pinned_prefix_keys:
+                        cur, unpin_eff = _emit_unpin(cur, p_key)
+                        unpin_effs.append(unpin_eff)
                     reset_w = replace(
                         wreq,
                         computed=0,
                         cached_prefix_tokens=0,
-                        pinned_prefix_key=None,
+                        pinned_prefix_keys=(),
+                        pinned_key_tokens=(),
                     )
                     new_waiting = (*cur.waiting[:idx], reset_w, *cur.waiting[idx + 1 :])
                     cur = replace(cur, waiting=new_waiting)
@@ -732,7 +1000,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                         cache_evict_requests=cur.cache_evict_requests + 1,
                     )
                     return cur, (
-                        unpin_eff,
+                        *unpin_effs,
                         Emit("cache_req", (op_id, "evict", "_evict", needed, 0)),
                     )
 
@@ -779,6 +1047,74 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
 
         if use_cache and isinstance(event, Message) and event.port == "cache_res":
             op_id, key, outcome, units, _, _, _ = event.payload
+
+            if cur.pending_swap_put is not None and cur.pending_swap_put[0] == op_id:
+                _, victim_id, swap_pages = cur.pending_swap_put
+                cur = replace(cur, pending_swap_put=None)
+                if outcome not in ("populated", "l1_hit"):
+                    # Swap put could not allocate in L1; drop the swap key and fall back.
+                    swap_toks = swap_pages * page_size
+                    new_waiting = []
+                    for wreq in cur.waiting:
+                        if wreq.req_id == victim_id and wreq.pending_swap_keys:
+                            new_waiting.append(
+                                replace(wreq, pending_swap_keys=wreq.pending_swap_keys[:-1])
+                            )
+                        else:
+                            new_waiting.append(wreq)
+                    cur = replace(
+                        cur,
+                        waiting=tuple(new_waiting),
+                        recomputed_tokens=cur.recomputed_tokens + swap_toks,
+                    )
+                return _dispatch_or_acquire(cur, view, allow_new=False, wait_if_busy=False)
+
+            if cur.swap_restore is not None and op_id == cur.swap_restore.await_get_op:
+                sr = cur.swap_restore
+                if outcome in ("l1_hit", "l2_restore") and units > 0:
+                    matched_tokens = min(units * page_size, sr.await_expected)
+                    if matched_tokens > 0:
+                        cur, pin_id = _next_cache_op(cur, "pin")
+                        sr = replace(
+                            sr,
+                            await_get_op=None,
+                            await_pin_op=pin_id,
+                            await_expected=matched_tokens,
+                            await_key=key,
+                        )
+                        cur = replace(
+                            cur,
+                            swap_restore=sr,
+                            cache_l1_hits=cur.cache_l1_hits + (1 if outcome == "l1_hit" else 0),
+                            cache_l2_restores=cur.cache_l2_restores
+                            + (1 if outcome == "l2_restore" else 0),
+                        )
+                        return cur, (Emit("cache_req", (pin_id, "pin", key, 0, 0)),)
+                unrecovered = sum(t for _, t in sr.remaining)
+                return _finish_swap_restore(cur, sr, view, extra_recomp=unrecovered)
+
+            if cur.swap_restore is not None and op_id == cur.swap_restore.await_pin_op:
+                sr = cur.swap_restore
+                if outcome == "pinned":
+                    orig_expected = sr.remaining[0][1]
+                    shortfall = orig_expected - sr.await_expected
+                    new_pinned = (*sr.pinned, (sr.await_key, sr.await_expected))
+                    new_restored = sr.restored_tokens + sr.await_expected
+                    sr = replace(
+                        sr,
+                        pinned=new_pinned,
+                        restored_tokens=new_restored,
+                        remaining=sr.remaining[1:],
+                        await_pin_op=None,
+                    )
+                    if shortfall > 0:
+                        unrecovered = shortfall + sum(t for _, t in sr.remaining)
+                        return _finish_swap_restore(cur, sr, view, extra_recomp=unrecovered)
+                    if sr.remaining:
+                        return _start_next_swap_key(cur, sr)
+                    return _finish_swap_restore(cur, sr, view)
+                unrecovered = sum(t for _, t in sr.remaining)
+                return _finish_swap_restore(cur, sr, view, extra_recomp=unrecovered)
 
             if op_id in cur.pending_unpin_puts:
                 follow = dict(cur.pending_unpin_puts)
@@ -845,7 +1181,8 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                         req,
                         computed=matched_tokens,
                         cached_prefix_tokens=matched_tokens,
-                        pinned_prefix_key=key,
+                        pinned_prefix_keys=(key,),
+                        pinned_key_tokens=((key, matched_tokens),),
                     )
                 else:
                     cur = replace(
@@ -932,7 +1269,16 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
             cur = replace(cur, in_flight=next_flight)
             if next_idx < len(flight.draft_batches):
                 return cur, (Emit("draft_dispatch", flight.draft_batches[next_idx]),)
-            return cur, (Emit("dispatch", _make_batch_payload(flight.batch_id, flight.entries)),)
+            return cur, (
+                Emit(
+                    "dispatch",
+                    _make_batch_payload(
+                        flight.batch_id,
+                        flight.entries,
+                        emit_prefill_slices=emit_prefill_slices,
+                    ),
+                ),
+            )
 
         if isinstance(event, Message) and event.port == "step_done":
             batch_id, status = event.payload
@@ -952,6 +1298,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                 by_id = {r.req_id: r for r in cur.running}
                 completed = dict(cur.completed)
                 finished_ids: set[str] = set()
+                released_pages = 0
                 for entry in flight.entries:
                     req = by_id[entry.req_id]
                     if entry.kind == "prefill":
@@ -1001,6 +1348,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
 
                     if req.generated == req.max_new_tokens:
                         effects.extend(_release_effects(req))
+                        released_pages += req.held_pages
                         completed_payload = None
                         if emit_completed:
                             assert req.first_token_ns is not None
@@ -1020,10 +1368,16 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                                 put_bytes = total_pages * page_size * req.kv_bytes_per_token
                                 put_args = (req.prefix_key, total_pages, put_bytes)
 
-                        if use_cache and req.pinned_prefix_key is not None:
+                        if use_cache and req.pinned_prefix_keys:
+                            for p_key in req.pinned_prefix_keys[:-1]:
+                                cur, early_unpin = _emit_unpin(cur, p_key)
+                                effects.append(early_unpin)
                             cur, unpin_id = _next_cache_op(cur, "unpin")
                             effects.append(
-                                Emit("cache_req", (unpin_id, "unpin", req.pinned_prefix_key, 0, 0))
+                                Emit(
+                                    "cache_req",
+                                    (unpin_id, "unpin", req.pinned_prefix_keys[-1], 0, 0),
+                                )
                             )
                             if put_args is not None:
                                 # Wait 1 zero-time microstep for unpin's Release to commit before
@@ -1050,7 +1404,9 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                             completed_ns=view.now,
                             allocs=(),
                             held_pages=0,
-                            pinned_prefix_key=None,
+                            pinned_prefix_keys=(),
+                            pinned_key_tokens=(),
+                            pending_swap_keys=(),
                         )
                         finished_ids.add(req.req_id)
                     else:
@@ -1070,7 +1426,11 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
 
             if cur.running or cur.waiting:
                 next_state, more = _dispatch_or_acquire(
-                    cur, view, allow_new=True, wait_if_busy=False
+                    cur,
+                    view,
+                    allow_new=True,
+                    wait_if_busy=False,
+                    extra_free_pages=released_pages if status == "ok" else 0,
                 )
                 return next_state, (*effects, *more)
             return cur, tuple(effects)
@@ -1102,6 +1462,8 @@ def batcher_report(state: _State | None, params: dict) -> dict:
             base["spec_draft_passes"] = 0
         if use_cache:
             base.update(
+                swapped_out_reqs=0,
+                swapped_tokens=0,
                 cache_l1_hits=0,
                 cache_l2_restores=0,
                 cache_misses=0,
@@ -1115,6 +1477,8 @@ def batcher_report(state: _State | None, params: dict) -> dict:
         or state.in_flight
         or state.pending_acquire
         or state.pending_evict
+        or state.pending_swap_put
+        or state.swap_restore
         or state.cache_lookup
         or state.cache_pinning
         or state.pending_unpin_puts
@@ -1166,6 +1530,8 @@ def batcher_report(state: _State | None, params: dict) -> dict:
         out["spec_draft_passes"] = state.spec_draft_passes
     if use_cache:
         out.update(
+            swapped_out_reqs=state.swapped_out_reqs,
+            swapped_tokens=state.swapped_tokens,
             cache_l1_hits=state.cache_l1_hits,
             cache_l2_restores=state.cache_l2_restores,
             cache_misses=state.cache_misses,

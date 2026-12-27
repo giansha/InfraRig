@@ -48,14 +48,14 @@ InfraRig 不将周期级模拟器、外部浮点求解器或无外推力的纯�
 
 对照上述标杆项目的完整实现与阶段 3–5 实测留下的显式误差边界，以下 **7 项机制**满足严格去厂商化前提，分别作为 `v0.4.2`（单机残差闭合）与 `v0.5b`（多机集群外推）的核心演进输入：
 
-### 3.1 单机、长上下文与混合卸载残差闭合（规划归入 `v0.4.2`）
+### 3.1 单机、长上下文与混合卸载残差闭合（已在 `v0.4.2` 落地入库）
 
-| 待吸收机制 | 外部参考出处 | 当前盲区与实测对应痛点 | 去厂商化灰盒落地方案 |
+| 机制 | 外部参考出处 | 解决的盲区与实测对应痛点 | 已落地的去厂商化灰盒实现 |
 | :--- | :--- | :--- | :--- |
-| **1. 多请求混合 Batch 注意力二次方等效聚合** | **Vidur** `sklearn_execution_time_predictor.py`（$\text{agg\_kv} = \sum \text{kv}_i$, $\text{agg\_chunk} = \sqrt{\sum p_i^2}$） | `batch@1` 当前将同批多条 Prefill 请求的 `p_i` 与 `c_i` 直接求和后送入 `_bounded_prefill_pairs`，在多条新请求并跑或长短缓存混批时会虚增二次项因果交互对数 | 在调度器与注意力算子间支持精确汇总逐请求因果交互对数（或携带等效均方根分块项），默认向下兼容单请求精确值 |
-| **2. 准入水位线（Watermark）与 Swap vs Recompute 抢占** | **Vidur** `VLLMReplicaScheduler`（`watermark_blocks_fraction`）、**vLLM / SGLang** Swap 抢占 | `batching.py` 当前无空闲页保护水位，且 `kv_pool` 耗尽抢占时仅支持清零重算（`computed=0`）；在 128K–500K 长上下文下，全量重算与换出至主机 L2 缓存耗时相差数十倍 | 为标准 batcher 增加可选 `watermark_pages` 准入阈值与 `preemption_mode = "recompute" \| "swap"`（配合下游 L1/L2 缓存换出与按需恢复） |
-| **3. 跨步专家缓存预热状态演化与需求/预取带宽隔离** | **gem5** `src/mem/cache/mshr_queue.cc`（`demandReserve`）+ **FlexGen / Strata** 工作集预热 | `expert_cache_op@1` 当前为无状态单步稳态公式，难以连续刻画“首块未锁页冷穿透 → 后续分块与 Decode 槽位填满变热”的阶段过渡，也未刻画激进预取挤占前台需求带宽的负优化反转点 | 增加可选跨步驻留覆盖率标量状态更新、冷/热双相有效链路速率衔接及前台需求保底权重/槽位机制 |
-| **4. 最小事务粒度（Sector）对齐放大、在途带宽封顶与图捕获显存预算** | **GPGPU-Sim** `abstract_hardware_model.cc`（32 B Sector 合并）& `gpu-cache.cc`（`mshr_table` Little's Law 封顶）；**vLLM / SGLang** 图捕获显存规划器 | 极稀疏 MoE 小行数 Tile、离散 KV Gather 与浅队列传输仍依赖手工 `mbu_bps` 经验折扣；长上下文实测中约 `~3.77 GiB` 设备图捕获池与运行时工作区尚缺通用解析项 | 提供可选最小事务字节对齐放大与 $B_{\text{eff}} \le \min(B_{\text{peak}}, N_{\text{in-flight}} S_{\text{req}} / L_{\text{lat}})$ 带宽封顶辅助函数；在 `estimate_memory_budget()` 中增加可选 `GraphCaptureMemorySpec` 解析预算 |
+| **1. 多请求混合 Batch 注意力二次方精确守恒** | **Vidur** `sklearn_execution_time_predictor.py`（二次分块守恒） | 消除同批多条 Prefill 直接求和导致的二次项因果对数虚增与长短缓存混批串味 | **已入库（`v0.4.2`）**：`batch@1` 可选第 7 项 `prefill_slices`（`emit_prefill_slices=True`）及 `gqa_attention_op@1` / `attention_op@1` 的 `multi_req_prefill_mode="balanced"`，全链路算子 `batch[:6]` 兼容透传 |
+| **2. 准入水位线（Watermark）与 Swap vs Recompute 抢占** | **Vidur** `VLLMReplicaScheduler`（`watermark_blocks_fraction`）、**vLLM / SGLang** Swap 抢占 | 防止新请求塞满 `kv_pool` 引发连环抢占，并区分 128K–500K 长上下文下毫秒级 PCIe L2 换入与秒级全量重算 | **已入库（`v0.4.2`）**：标准 batcher 支持可选 `watermark_pages`，带缓存调度器支持 `preemption="swap"`（仅将私有整页换出至下游分层/Radix 缓存并按需恢复，上报 `swapped_out_reqs` / `swapped_tokens`） |
+| **3. 跨步专家缓存预热状态演化与需求/预取带宽隔离** | **gem5** `src/mem/cache/mshr_queue.cc`（`demandReserve`）+ **FlexGen / Strata** 工作集预热 | 连续刻画未锁页首块冷穿透向热态 Decode 的槽位收敛与激进预取挤占前台带宽边界 | **已入库（`v0.4.2`）**：`expert_cache_op@1` 支持 `stateful_warmup`、`initial_resident_slots`、`cold_max_rate` 与 `flow_weight`；[research.py](../../../infrarig/library/research.py) 提供 `derive_two_phase_offload_params()` 双相校准辅助 |
+| **4. 最小事务粒度（Sector）对齐放大、在途带宽封顶与图捕获显存预算** | **GPGPU-Sim** `abstract_hardware_model.cc`（32 B Sector 合并）& `gpu-cache.cc`（`mshr_table` Little's Law 封顶）；**vLLM / SGLang** 图捕获显存规划器 | 用物理参数推导极稀疏 Tile、离散 KV Gather 与浅队列传输带宽折损，并解析估算多档位设备图捕获池显存 | **已入库（`v0.4.2`）**：[_common.py](../../../infrarig/components/operators/_common.py) `sector_amplified_bytes()` / `inflight_bandwidth_cap()`、`gqa_attention_op@1` & `grouped_moe_op@1` 的 `sector_bytes`、`batch_transfer_op@1` & `expert_cache_op@1` 的 `max_inflight_bytes` / `link_latency_ns`，以及 [arch.py](../../../infrarig/library/arch.py) `GraphCaptureMemorySpec` |
 
 ### 3.2 多机集群、在线迁移与容灾治理（规划归入 `v0.5b`）
 

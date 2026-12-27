@@ -3,12 +3,14 @@
 from .arch import (
     DraftMemorySpec,
     EfficiencySpec,
+    GraphCaptureMemorySpec,
     MemoryBudget,
     ModelArch,
     ParallelSpec,
     derive_layer_params,
     derive_operator_specs,
     estimate_draft_memory_bytes,
+    estimate_graph_capture_bytes,
     estimate_memory_budget,
 )
 from .calibration import (
@@ -119,6 +121,7 @@ __all__ = [
     "FP32",
     "FP8",
     "GPU",
+    "GraphCaptureMemorySpec",
     "INT8",
     "MXFP4",
     "MemoryBudget",
@@ -148,6 +151,7 @@ __all__ = [
     "device",
     "device_from_dict",
     "estimate_draft_memory_bytes",
+    "estimate_graph_capture_bytes",
     "estimate_memory_budget",
     "extract_bottleneck",
     "gpu",

@@ -108,7 +108,7 @@ def curve_op(ctx: Binding):
     compute = ctx.resources["compute"]
 
     def work(batch):
-        _, prefill, decode, _, _, total_kv = batch
+        _, prefill, decode, _, _, total_kv = batch[:6]
         solo_ns = (
             base_ns
             + _interp(prefill_pts, prefill)

@@ -465,7 +465,13 @@ def inference_cards():
             "'decode_first' (default) | 'prefill_first' | 'fcfs': step scheduling priority "
             "(fcfs advances running requests in arrival order before admitting waiting)."
         ),
-        "preemption": "'recompute' (default): evict newest running sequence when kv_pool is full.",
+        "preemption": (
+            "'recompute' (default): evict newest running sequence when kv_pool is full "
+            "(cached batchers also accept 'swap' to swap private pages out to L1/L2 cache)."
+        ),
+        "preemption_mode": (
+            "optional str (default None): alias for preemption ('recompute' or 'swap' on cached batchers)."
+        ),
         "spec_draft_tokens": (
             "int>=0 (default 0): speculative draft tokens per decode step; when k>=1, each decode "
             "request submits up to k+1 verification tokens into batch.decode."
@@ -478,6 +484,14 @@ def inference_cards():
         "allow_mixed_batch": (
             "bool (default True): allow mixing prefill and decode tokens in the same step; "
             "False enforces phase-pure prefill or decode batches (vLLM/SGLang non-hybrid mode)."
+        ),
+        "watermark_pages": (
+            "int>=0 (default 0): free kv_pool pages reserved against new waiting admissions "
+            "(running decodes may draw from the reserve without triggering preemption)."
+        ),
+        "emit_prefill_slices": (
+            "bool (default False): when True, appends 7th tuple element ((p_i, c_i), ...) to "
+            "batch@1 for exact per-request quadratic causal-pair accounting."
         ),
     }
     batcher_needs = (
@@ -599,6 +613,10 @@ def inference_cards():
                 "weight_bytes": "int>=1 B: model weights read once per step.",
                 "kv_bytes_per_token": "int>=1 B: KV bytes read/written per active KV token.",
                 "launch_overhead_ns": "int>=0 (default 0): fixed pre-compute launch span in ns.",
+                "multi_req_prefill_mode": (
+                    "'aggregate' (default) | 'balanced': fallback prefill causal-pair split when "
+                    "7-tuple prefill_slices is omitted."
+                ),
                 "streams": "int>=1 (default 1): concurrent FIFO device streams.",
                 "stage": "nonempty str (default 'attention'): compute span stage label.",
             },
@@ -776,6 +794,14 @@ def inference_cards():
                     "int in 0..10000 (default 0): optional distinct MBU in bps for sparse KV reads "
                     "when kv_budget > 0; 0 reuses mbu_bps."
                 ),
+                "sector_bytes": (
+                    "int>=0 (default 0) B: optional minimum memory transaction sector granularity "
+                    "amplifying sparse KV reads when kv_budget > 0; 0 disables sector rounding."
+                ),
+                "multi_req_prefill_mode": (
+                    "'aggregate' (default) | 'balanced': fallback prefill causal-pair split across "
+                    "active prefill sequences when 7-tuple prefill_slices is omitted."
+                ),
                 "mfu_bps": "int in 1..10000 (default 10000): achievable compute utilization in bps.",
                 "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
                 "streams": "int>=1 (default 1): concurrent FIFO device streams.",
@@ -907,6 +933,10 @@ def inference_cards():
                     "int in 0..10000 (default 0): 0 = uniform coupon collector across num_experts; "
                     "10000 = maximally skewed (every token hits the same top_k hot experts)."
                 ),
+                "sector_bytes": (
+                    "int>=0 (default 0) B: optional minimum memory transaction sector granularity "
+                    "rounding up expected per-expert activation slices; 0 disables sector rounding."
+                ),
                 "precision_mult": "int>=1 or 'p/q' rational (default 1): peak compute ratio vs compute flow.",
                 "mfu_bps": "int in 1..10000 (default 10000): achievable compute utilization in bps.",
                 "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
@@ -1005,6 +1035,32 @@ def inference_cards():
                 "decode_hit_bps": (
                     "optional int in 0..10000 (default None): explicit steady-state hit-rate "
                     "override for pure-decode steps; None uses the analytical skewed LRU law."
+                ),
+                "stateful_warmup": (
+                    "bool (default False): when True, evolves resident expert slot occupancy "
+                    "across steps from initial_resident_slots toward cache_slots."
+                ),
+                "initial_resident_slots": (
+                    "int in 0..cache_slots (default 0): pre-populated GPU expert slots per layer "
+                    "when stateful_warmup=True."
+                ),
+                "cold_max_rate": (
+                    "optional int>=1 or 'p/q' rational B/ns (default None): bandwidth cap applied "
+                    "to first-time cold slot fills while resident_slots < cache_slots."
+                ),
+                "max_rate": (
+                    "optional int>=1 or 'p/q' rational B/ns (default None): steady-state single-flow "
+                    "bandwidth cap on link."
+                ),
+                "max_inflight_bytes": (
+                    "int>=0 (default 0) B: Little's Law in-flight byte window (paired with link_latency_ns > 0)."
+                ),
+                "link_latency_ns": (
+                    "int>=0 (default 0) ns: Little's Law round-trip link latency (paired with max_inflight_bytes > 0)."
+                ),
+                "flow_weight": (
+                    "int>=1 or 'p/q' rational (default 1): weighted max-min fair sharing weight on "
+                    "link (for foreground demand vs background prefetch isolation)."
                 ),
                 "streams": "int>=1 (default 1): concurrent FIFO copy streams.",
                 "stage": "nonempty str (default 'expert_h2d'): span stage label.",
@@ -1615,6 +1671,18 @@ def inference_cards():
                     "'all' (default) | 'prefill_only' | 'decode_only': which step tokens trigger transfer."
                 ),
                 "alpha_ns": "int>=0 (default 0) ns: fixed DMA startup latency before non-empty transfers.",
+                "max_rate": (
+                    "optional int>=1 or 'p/q' rational B/ns (default None): single-flow bandwidth cap on link."
+                ),
+                "max_inflight_bytes": (
+                    "int>=0 (default 0) B: Little's Law in-flight byte window (paired with link_latency_ns > 0)."
+                ),
+                "link_latency_ns": (
+                    "int>=0 (default 0) ns: Little's Law round-trip link latency (paired with max_inflight_bytes > 0)."
+                ),
+                "flow_weight": (
+                    "int>=1 or 'p/q' rational (default 1): weighted max-min fair sharing weight on link."
+                ),
                 "streams": "int>=1 (default 1): concurrent FIFO copy streams.",
                 "stage": "nonempty str (default 'h2d_transfer'): span stage label.",
             },

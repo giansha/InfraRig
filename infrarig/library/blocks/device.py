@@ -3,6 +3,52 @@
 from infrarig.library.workspace import Block
 
 
+def _resolve_batcher_params(
+    *,
+    max_num_batched_tokens,
+    max_num_seqs,
+    page_size,
+    chunked_prefill,
+    policy,
+    preemption,
+    preemption_mode,
+    spec_draft_tokens,
+    spec_accept_weights,
+    seed,
+    allow_mixed_batch,
+    watermark_pages,
+    emit_prefill_slices,
+    cache_prefix_write=None,
+    spec_draft_steps=None,
+):
+    eff_preemption = preemption
+    if preemption_mode is not None:
+        if preemption != "recompute" and preemption_mode != preemption:
+            raise ValueError("preemption and preemption_mode conflict")
+        eff_preemption = preemption_mode
+    params = dict(
+        max_num_batched_tokens=max_num_batched_tokens,
+        max_num_seqs=max_num_seqs,
+        page_size=page_size,
+        chunked_prefill=chunked_prefill,
+        policy=policy,
+        preemption=eff_preemption,
+        spec_draft_tokens=spec_draft_tokens,
+        spec_accept_weights=list(spec_accept_weights),
+        seed=seed,
+        allow_mixed_batch=allow_mixed_batch,
+    )
+    if cache_prefix_write is not None:
+        params["cache_prefix_write"] = cache_prefix_write
+    if spec_draft_steps is not None:
+        params["spec_draft_steps"] = spec_draft_steps
+    if watermark_pages != 0 or type(watermark_pages) is bool:
+        params["watermark_pages"] = watermark_pages
+    if emit_prefill_slices is not False:
+        params["emit_prefill_slices"] = emit_prefill_slices
+    return params
+
+
 def continuous_batcher(
     kv_pool,
     *,
@@ -12,31 +58,39 @@ def continuous_batcher(
     chunked_prefill=True,
     policy="decode_first",
     preemption="recompute",
+    preemption_mode=None,
     spec_draft_tokens=0,
     spec_accept_weights=(),
     seed=0,
     allow_mixed_batch=True,
+    watermark_pages=0,
+    emit_prefill_slices=False,
 ):
     """Build a ``continuous_batcher@1`` unified token-budget scheduler over kernel ``kv_pool``.
 
     Supports ``'decode_first' | 'prefill_first' | 'fcfs'``, chunked prefill, optional non-hybrid
-    phase-pure batching (``allow_mixed_batch=False``), ``recompute`` preemption, and single-pass
-    speculative acceptance weights. Full scheduling equations and omissions live in
+    phase-pure batching (``allow_mixed_batch=False``), ``recompute`` preemption, optional
+    admission ``watermark_pages``, optional 7-tuple ``emit_prefill_slices``, and single-pass
+    speculative acceptance weights. Optional v0.4.2 keys are omitted when at their defaults to
+    preserve frozen Model JSON hashes. Full scheduling equations and omissions live in
     ``infrarig.components.device.batching._build_batcher`` and ``MODEL_LIBRARY.md``.
     """
     return Block(
         "continuous_batcher@1",
-        dict(
+        _resolve_batcher_params(
             max_num_batched_tokens=max_num_batched_tokens,
             max_num_seqs=max_num_seqs,
             page_size=page_size,
             chunked_prefill=chunked_prefill,
             policy=policy,
             preemption=preemption,
+            preemption_mode=preemption_mode,
             spec_draft_tokens=spec_draft_tokens,
-            spec_accept_weights=list(spec_accept_weights),
+            spec_accept_weights=spec_accept_weights,
             seed=seed,
             allow_mixed_batch=allow_mixed_batch,
+            watermark_pages=watermark_pages,
+            emit_prefill_slices=emit_prefill_slices,
         ),
         {"kv_pool": kv_pool},
     )
@@ -51,29 +105,36 @@ def serving_batcher(
     chunked_prefill=True,
     policy="decode_first",
     preemption="recompute",
+    preemption_mode=None,
     spec_draft_tokens=0,
     spec_accept_weights=(),
     seed=0,
     allow_mixed_batch=True,
+    watermark_pages=0,
+    emit_prefill_slices=False,
 ):
     """Build a ``serving_batcher@1`` with fan-in arrivals and fan-out ``request_done@1`` receipts.
 
-    Full scheduling (including ``allow_mixed_batch``), preemption, and speculative equations live in
+    Full scheduling (including ``allow_mixed_batch``, ``watermark_pages``, and
+    ``emit_prefill_slices``), preemption, and speculative equations live in
     ``infrarig.components.device.batching._build_batcher``.
     """
     return Block(
         "serving_batcher@1",
-        dict(
+        _resolve_batcher_params(
             max_num_batched_tokens=max_num_batched_tokens,
             max_num_seqs=max_num_seqs,
             page_size=page_size,
             chunked_prefill=chunked_prefill,
             policy=policy,
             preemption=preemption,
+            preemption_mode=preemption_mode,
             spec_draft_tokens=spec_draft_tokens,
-            spec_accept_weights=list(spec_accept_weights),
+            spec_accept_weights=spec_accept_weights,
             seed=seed,
             allow_mixed_batch=allow_mixed_batch,
+            watermark_pages=watermark_pages,
+            emit_prefill_slices=emit_prefill_slices,
         ),
         {"kv_pool": kv_pool},
     )
@@ -88,32 +149,40 @@ def cached_serving_batcher(
     chunked_prefill=True,
     policy="decode_first",
     preemption="recompute",
+    preemption_mode=None,
     cache_prefix_write="on_complete",
     spec_draft_tokens=0,
     spec_accept_weights=(),
     seed=0,
     allow_mixed_batch=True,
+    watermark_pages=0,
+    emit_prefill_slices=False,
 ):
     """Build a ``cached_serving_batcher@1`` connecting ``serving_batcher`` to ``prefix_cache@1``/``tiered_cache@1``.
 
     Skips page-aligned prefix tokens up to ``(prompt - 1) // page_size``, pins L1 blocks during
-    execution, and requests cache evictions under KV pressure. See
+    execution, supports ``preemption='recompute'|'swap'`` (or ``preemption_mode`` alias),
+    optional ``watermark_pages`` admission reserve, optional 7-tuple ``emit_prefill_slices``, and
+    requests cache evictions under KV pressure. See
     ``infrarig.components.device.batching._build_batcher``.
     """
     return Block(
         "cached_serving_batcher@1",
-        dict(
+        _resolve_batcher_params(
             max_num_batched_tokens=max_num_batched_tokens,
             max_num_seqs=max_num_seqs,
             page_size=page_size,
             chunked_prefill=chunked_prefill,
             policy=policy,
             preemption=preemption,
+            preemption_mode=preemption_mode,
             cache_prefix_write=cache_prefix_write,
             spec_draft_tokens=spec_draft_tokens,
-            spec_accept_weights=list(spec_accept_weights),
+            spec_accept_weights=spec_accept_weights,
             seed=seed,
             allow_mixed_batch=allow_mixed_batch,
+            watermark_pages=watermark_pages,
+            emit_prefill_slices=emit_prefill_slices,
         ),
         {"kv_pool": kv_pool},
     )
@@ -128,11 +197,14 @@ def spec_batcher(
     chunked_prefill=True,
     policy="decode_first",
     preemption="recompute",
+    preemption_mode=None,
     spec_draft_tokens=0,
     spec_draft_steps=1,
     spec_accept_weights=(),
     seed=0,
     allow_mixed_batch=True,
+    watermark_pages=0,
+    emit_prefill_slices=False,
 ):
     """Build an uncached two-stage ``spec_batcher@1`` issuing ``draft_dispatch`` before verify.
 
@@ -142,18 +214,21 @@ def spec_batcher(
     """
     return Block(
         "spec_batcher@1",
-        dict(
+        _resolve_batcher_params(
             max_num_batched_tokens=max_num_batched_tokens,
             max_num_seqs=max_num_seqs,
             page_size=page_size,
             chunked_prefill=chunked_prefill,
             policy=policy,
             preemption=preemption,
+            preemption_mode=preemption_mode,
             spec_draft_tokens=spec_draft_tokens,
             spec_draft_steps=spec_draft_steps,
-            spec_accept_weights=list(spec_accept_weights),
+            spec_accept_weights=spec_accept_weights,
             seed=seed,
             allow_mixed_batch=allow_mixed_batch,
+            watermark_pages=watermark_pages,
+            emit_prefill_slices=emit_prefill_slices,
         ),
         {"kv_pool": kv_pool},
     )
@@ -168,12 +243,15 @@ def spec_serving_batcher(
     chunked_prefill=True,
     policy="decode_first",
     preemption="recompute",
+    preemption_mode=None,
     cache_prefix_write="on_complete",
     spec_draft_tokens=0,
     spec_draft_steps=1,
     spec_accept_weights=(),
     seed=0,
     allow_mixed_batch=True,
+    watermark_pages=0,
+    emit_prefill_slices=False,
     use_cache=True,
 ):
     """Build a two-stage speculative serving batcher issuing ``draft_dispatch`` passes before verify.
@@ -181,8 +259,9 @@ def spec_serving_batcher(
     When ``use_cache=True`` (default), returns ``spec_serving_batcher@1``, which requires wiring
     ``cache_req`` -> ``prefix_cache.request`` and ``prefix_cache.result`` -> ``cache_res``.
     When ``use_cache=False``, returns ``spec_batcher@1``, omitting prefix-cache ports entirely.
-    Supports single-pass block drafts (``spec_draft_steps=1``, e.g. DFLASH/MTP-1) or ``k``-step
-    autoregressive drafts (EAGLE), and optional non-hybrid batching (``allow_mixed_batch=False``).
+    Supports single-pass block drafts (``spec_draft_steps=1``) or ``k``-step autoregressive drafts,
+    ``preemption='recompute'|'swap'`` (when ``use_cache=True``), optional ``watermark_pages``,
+    optional 7-tuple ``emit_prefill_slices``, and optional non-hybrid batching.
     See ``infrarig.components.device.batching._build_batcher``.
     """
     if not use_cache:
@@ -194,27 +273,33 @@ def spec_serving_batcher(
             chunked_prefill=chunked_prefill,
             policy=policy,
             preemption=preemption,
+            preemption_mode=preemption_mode,
             spec_draft_tokens=spec_draft_tokens,
             spec_draft_steps=spec_draft_steps,
             spec_accept_weights=spec_accept_weights,
             seed=seed,
             allow_mixed_batch=allow_mixed_batch,
+            watermark_pages=watermark_pages,
+            emit_prefill_slices=emit_prefill_slices,
         )
     return Block(
         "spec_serving_batcher@1",
-        dict(
+        _resolve_batcher_params(
             max_num_batched_tokens=max_num_batched_tokens,
             max_num_seqs=max_num_seqs,
             page_size=page_size,
             chunked_prefill=chunked_prefill,
             policy=policy,
             preemption=preemption,
+            preemption_mode=preemption_mode,
             cache_prefix_write=cache_prefix_write,
             spec_draft_tokens=spec_draft_tokens,
             spec_draft_steps=spec_draft_steps,
-            spec_accept_weights=list(spec_accept_weights),
+            spec_accept_weights=spec_accept_weights,
             seed=seed,
             allow_mixed_batch=allow_mixed_batch,
+            watermark_pages=watermark_pages,
+            emit_prefill_slices=emit_prefill_slices,
         ),
         {"kv_pool": kv_pool},
     )
