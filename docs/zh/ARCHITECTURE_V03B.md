@@ -311,7 +311,7 @@ def run_research_study(
 | `run_research_study()`（`infrarig.library.research`） | 异构多拓扑方案对比 + Diff + VoI 探针 + 审阅报告 | `schema`、`study_digest`、`pareto_by_scenario`（含各情景 `front`/`epsilon_band`/`dominated`/`unresolved`/`infeasible` 完整记录）、`shortlist`、`model_diffs`、`probe_plan`、`review_checklist`、`simpy_parity` | 无顶层 `evaluations` 键，单方案明细从 `pareto_by_scenario[sid]` 分类列表中读取 |
 | `run_uncertainty_sensitivity()`（`infrarig.library.research`） | 无先验全物理域不确定性敏感性扫描 | `sensitivity_report`（含 `variant_envelopes[vid]["objectives"][obj]`、`dse_summary`、`factor_sweeps`、`regime_hypotheses`）、`study_report`、`scenarios`、`scenario_meta`、`study_digest` | 若直接调用层 1 `summarize_uncertainty_sensitivity(records_by_scenario, scenario_meta, objectives)`，`scenario_meta` **必须是按 `scenario_id` 索引的字典**（格式同 `build_no_prior_scenarios()` 第二个返回值），而非列表 |
 
-> **Host-RAM 锁页审计补充**：`ModelProfile` 与 `estimate_memory_budget()` 支持可选 `usable_capacity_bytes`（精确覆盖可用显存字节，避免 `bps` 截断）以及 `host_memory_bytes`、`host_pin_fraction_bps`、`offload_weight_bytes`；当卸载权重超出可锁页 Host RAM 时，`audit_model_migration()` 自动发出高危风险 `host_pin_overflow:target`，提醒外部 Agent 将 H2D 带宽敏感性下界扩展至非锁页/mmap 量级（如 `~1 GB/s`）。
+> **Host-RAM 锁页审计与跨 `K` 投机扫描补充**：`ModelProfile` 与 `estimate_memory_budget()` 支持可选 `usable_capacity_bytes`（精确覆盖可用显存字节，避免 `bps` 截断）以及 `host_memory_bytes`、`host_pin_fraction_bps`、`offload_weight_bytes` 与 `resident_cache_bytes`（混合卸载下区分常驻 GPU 缓存与全模型权重）；当卸载权重超出可锁页 Host RAM 时，`audit_model_migration()` 自动发出高危风险 `host_pin_overflow:target`，提醒外部 Agent 将 H2D 带宽敏感性下界扩展至非锁页/mmap 量级（`~0.5 GB/s`）。此外，在同一次敏感性扫描中同时比较不同投机草稿长度 `K`（如 `--spec 2` 与 `--spec 3`）时，可使用 [uncertainty.py](../../infrarig/analysis/uncertainty.py) 的归一化 `spec_accept_level_factor()` 与 `resolve_spec_accept_weights(draft_tokens, level, shape=...)`。
 
 ---
 
