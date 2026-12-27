@@ -1,0 +1,1264 @@
+{
+  "catalog_blocks_used": [
+    "batch_fork@1",
+    "batch_join@1",
+    "elementwise_op@1",
+    "expert_cache_op@1",
+    "gemm_op@1",
+    "gqa_attention_op@1",
+    "grouped_moe_op@1",
+    "launch_overhead_op@1",
+    "linear_attn_op@1",
+    "request_source@1",
+    "serving_batcher@1",
+    "spec_batcher@1",
+    "step_finish@1"
+  ],
+  "envelopes": {
+    "r2_s144_c512_nospec": {
+      "decode_ms": {
+        "max": 254004.552,
+        "median": 13493.992,
+        "min": 1122.145
+      },
+      "prompt_ms": {
+        "max": 46546.289,
+        "median": 1399.078,
+        "min": 44.169
+      },
+      "total_ms": {
+        "max": 300550.84,
+        "median": 15862.784,
+        "min": 1166.313
+      },
+      "tpot_ms": {
+        "max": 2000.036,
+        "median": 106.252,
+        "min": 8.836
+      }
+    },
+    "r2_s144_c512_spec3": {
+      "decode_ms": {
+        "max": 971440.408,
+        "median": 14376.661,
+        "min": 351.757
+      },
+      "prompt_ms": {
+        "max": 46546.289,
+        "median": 1399.078,
+        "min": 44.169
+      },
+      "total_ms": {
+        "max": 1017986.697,
+        "median": 16455.987,
+        "min": 395.926
+      },
+      "tpot_ms": {
+        "max": 7649.137,
+        "median": 113.202,
+        "min": 2.77
+      }
+    },
+    "r2_s156_c512_spec2": {
+      "decode_ms": {
+        "max": 718233.636,
+        "median": 14965.94,
+        "min": 442.136
+      },
+      "prompt_ms": {
+        "max": 45028.475,
+        "median": 1343.562,
+        "min": 44.169
+      },
+      "total_ms": {
+        "max": 763262.111,
+        "median": 16162.86,
+        "min": 486.304
+      },
+      "tpot_ms": {
+        "max": 5655.383,
+        "median": 117.842,
+        "min": 3.481
+      }
+    },
+    "r2_s180_c128_nospec": {
+      "decode_ms": {
+        "max": 229156.28,
+        "median": 12173.927,
+        "min": 1122.145
+      },
+      "prompt_ms": {
+        "max": 167363.477,
+        "median": 4918.493,
+        "min": 71.857
+      },
+      "total_ms": {
+        "max": 396519.758,
+        "median": 20579.16,
+        "min": 1194.002
+      },
+      "tpot_ms": {
+        "max": 1804.38,
+        "median": 95.858,
+        "min": 8.836
+      }
+    },
+    "r2_s180_c512_nospec": {
+      "decode_ms": {
+        "max": 229156.28,
+        "median": 12173.927,
+        "min": 1122.145
+      },
+      "prompt_ms": {
+        "max": 41992.847,
+        "median": 1234.531,
+        "min": 44.169
+      },
+      "total_ms": {
+        "max": 271149.128,
+        "median": 14283.309,
+        "min": 1166.313
+      },
+      "tpot_ms": {
+        "max": 1804.38,
+        "median": 95.858,
+        "min": 8.836
+      }
+    },
+    "r2_s96_c512_nospec": {
+      "decode_ms": {
+        "max": 287135.58,
+        "median": 15254.078,
+        "min": 1122.145
+      },
+      "prompt_ms": {
+        "max": 52617.544,
+        "median": 1627.812,
+        "min": 44.169
+      },
+      "total_ms": {
+        "max": 339753.124,
+        "median": 17978.089,
+        "min": 1166.313
+      },
+      "tpot_ms": {
+        "max": 2260.91,
+        "median": 120.111,
+        "min": 8.836
+      }
+    }
+  },
+  "migration_audit": {
+    "coverage_summary": {
+      "exact_calibrated": 0,
+      "quant_or_backend_changed": 4,
+      "same_family_extrapolated": 5,
+      "unseen_operator_family": 0
+    },
+    "engine_migration_note": "Migrating WSL2 SGLang (pure-GPU resident) -> Windows Strata (--prefetch 1 hybrid CPU/GPU expert cache) invalidates pure-GPU host-overhead and memory-residency priors; routed experts (59.0625 GiB raw, plus 1 GiB host-mapped token_embd) exceed free host RAM (55.84 GiB), risking page-locked pinning failure and unpinned/mmap H2D fallback (~1 GB/s).",
+    "hardware": {
+      "gpu_total_mib": 32579,
+      "gpu_usable_mib": 30991,
+      "host_free_before_launch_gib": 55.84,
+      "host_installed_gib": 64.0,
+      "host_visible_gib": 63.37,
+      "routed_experts_padded_gib": 60.3125,
+      "routed_experts_raw_gib": 59.0625,
+      "split_gguf_gib": 66.7,
+      "token_embd_host_mib": 1024
+    },
+    "infeasible_candidates": [
+      "r2_s224_c512_nospec"
+    ],
+    "negative_transfer_risks": [
+      {
+        "code": "host_pin_overflow",
+        "details": {
+          "host_memory_bytes": 59957743452,
+          "host_pin_overflow_bytes": 3460133028,
+          "offload_weight_bytes": 63417876480,
+          "recommended_h2d_floor_gbps": 1.0,
+          "usable_host_pin_bytes": 59957743452
+        },
+        "message": "Target 'nemotron_3_5_super_120b_a12b_nvfp4_strata' offloaded weights (63417876480 B) exceed page-locked host RAM budget (59957743452 B) by 3460133028 B; pinned PCIe H2D priors are invalidated under unpinned/mmap staging fallback \u2014 extend H2D bandwidth sensitivity lower bound down to ~1 GB/s.",
+        "risk_id": "host_pin_overflow:target",
+        "role": null,
+        "severity": "high"
+      },
+      {
+        "code": "memory_overflow",
+        "details": {
+          "overflow_bytes": 41174433792,
+          "regime_transition": "safe -> overflow",
+          "utilization_bps": 22670
+        },
+        "message": "Target 'nemotron_3_5_super_120b_a12b_nvfp4_strata' requires 73670852608 B exceeding usable capacity 32496418816 B by 41174433792 B; source no-paging assumptions are invalidated.",
+        "risk_id": "memory_overflow:target",
+        "role": null,
+        "severity": "high"
+      },
+      {
+        "code": "quant_or_backend_changed",
+        "details": {
+          "family_key": "gemm:default",
+          "source_precision": [
+            "9/2",
+            "9/2",
+            "fp4"
+          ],
+          "source_role": "full_proj",
+          "target_precision": [
+            "17/2",
+            "16",
+            "int8"
+          ]
+        },
+        "message": "Target role 'full_proj' changed precision/compute key relative to source 'full_proj' (('9/2', '9/2', 'fp4') -> ('17/2', '16', 'int8')); source efficiency coefficients are invalidated.",
+        "risk_id": "quant_changed:full_proj",
+        "role": "full_proj",
+        "severity": "high"
+      },
+      {
+        "code": "quant_or_backend_changed",
+        "details": {
+          "family_key": "gqa_attention:full",
+          "source_precision": [
+            "16",
+            "9/2",
+            "fp4",
+            "fp4"
+          ],
+          "source_role": "gqa_attention",
+          "target_precision": [
+            "16",
+            "9/2",
+            "bf16",
+            "bf16"
+          ]
+        },
+        "message": "Target role 'gqa_attention' changed precision/compute key relative to source 'gqa_attention' (('16', '9/2', 'fp4', 'fp4') -> ('16', '9/2', 'bf16', 'bf16')); source efficiency coefficients are invalidated.",
+        "risk_id": "quant_changed:gqa_attention",
+        "role": "gqa_attention",
+        "severity": "high"
+      },
+      {
+        "code": "quant_or_backend_changed",
+        "details": {
+          "family_key": "linear_attn:default",
+          "source_precision": [
+            "32",
+            "9/2",
+            "fp4"
+          ],
+          "source_role": "linear_attn",
+          "target_precision": [
+            "32",
+            "16",
+            "bf16"
+          ]
+        },
+        "message": "Target role 'linear_attn' changed precision/compute key relative to source 'linear_attn' (('32', '9/2', 'fp4') -> ('32', '16', 'bf16')); source efficiency coefficients are invalidated.",
+        "risk_id": "quant_changed:linear_attn",
+        "role": "linear_attn",
+        "severity": "high"
+      },
+      {
+        "code": "quant_or_backend_changed",
+        "details": {
+          "family_key": "gemm:default",
+          "source_precision": [
+            "16",
+            "16",
+            "bf16"
+          ],
+          "source_role": "lm_head",
+          "target_precision": [
+            "17/2",
+            "16",
+            "int8"
+          ]
+        },
+        "message": "Target role 'lm_head' changed precision/compute key relative to source 'lm_head' (('16', '16', 'bf16') -> ('17/2', '16', 'int8')); source efficiency coefficients are invalidated.",
+        "risk_id": "quant_changed:lm_head",
+        "role": "lm_head",
+        "severity": "high"
+      }
+    ],
+    "per_variant_vram_detail": {
+      "r2_s144_c512_nospec": {
+        "expert_cache_layers": 40,
+        "expert_cache_mib": 17370.0,
+        "feasible": true,
+        "headroom_mib": 6441.0,
+        "host_pin_exceeds": true,
+        "host_pin_overflow_gib": 3.22,
+        "mtp_aux_mib": 0.0,
+        "offload_vs_free_host_gib": 42.1,
+        "pred_vram_mib": 24550.0,
+        "regime": "safe",
+        "runtime_scratch_mib": 1408.0,
+        "utilization_pct": 79.22,
+        "warnings": [
+          "offloaded weight footprint (63417876480 B) exceeds page-locked host RAM budget (59957743452 B) by 3460133028 B: DMA transfers fall back to unpinned/mmap staging (effective H2D bandwidth may drop to ~1 GB/s)"
+        ]
+      },
+      "r2_s144_c512_spec3": {
+        "expert_cache_layers": 41,
+        "expert_cache_mib": 17804.25,
+        "feasible": true,
+        "headroom_mib": 5650.75,
+        "host_pin_exceeds": true,
+        "host_pin_overflow_gib": 3.22,
+        "mtp_aux_mib": 356.0,
+        "offload_vs_free_host_gib": 41.68,
+        "pred_vram_mib": 25340.25,
+        "regime": "safe",
+        "runtime_scratch_mib": 1408.0,
+        "utilization_pct": 81.77,
+        "warnings": [
+          "offloaded weight footprint (63417876480 B) exceeds page-locked host RAM budget (59957743452 B) by 3460133028 B: DMA transfers fall back to unpinned/mmap staging (effective H2D bandwidth may drop to ~1 GB/s)"
+        ]
+      },
+      "r2_s156_c512_spec2": {
+        "expert_cache_layers": 41,
+        "expert_cache_mib": 19287.94,
+        "feasible": true,
+        "headroom_mib": 4167.06,
+        "host_pin_exceeds": true,
+        "host_pin_overflow_gib": 3.22,
+        "mtp_aux_mib": 356.0,
+        "offload_vs_free_host_gib": 40.23,
+        "pred_vram_mib": 26823.94,
+        "regime": "safe",
+        "runtime_scratch_mib": 1408.0,
+        "utilization_pct": 86.55,
+        "warnings": [
+          "offloaded weight footprint (63417876480 B) exceeds page-locked host RAM budget (59957743452 B) by 3460133028 B: DMA transfers fall back to unpinned/mmap staging (effective H2D bandwidth may drop to ~1 GB/s)"
+        ]
+      },
+      "r2_s180_c128_nospec": {
+        "expert_cache_layers": 40,
+        "expert_cache_mib": 21712.5,
+        "feasible": true,
+        "headroom_mib": 2277.5,
+        "host_pin_exceeds": true,
+        "host_pin_overflow_gib": 3.22,
+        "mtp_aux_mib": 0.0,
+        "offload_vs_free_host_gib": 37.86,
+        "pred_vram_mib": 28713.5,
+        "regime": "safe",
+        "runtime_scratch_mib": 1229.0,
+        "utilization_pct": 92.65,
+        "warnings": [
+          "offloaded weight footprint (63417876480 B) exceeds page-locked host RAM budget (59957743452 B) by 3460133028 B: DMA transfers fall back to unpinned/mmap staging (effective H2D bandwidth may drop to ~1 GB/s)"
+        ]
+      },
+      "r2_s180_c512_nospec": {
+        "expert_cache_layers": 40,
+        "expert_cache_mib": 21712.5,
+        "feasible": true,
+        "headroom_mib": 2098.5,
+        "host_pin_exceeds": true,
+        "host_pin_overflow_gib": 3.22,
+        "mtp_aux_mib": 0.0,
+        "offload_vs_free_host_gib": 37.86,
+        "pred_vram_mib": 28892.5,
+        "regime": "safe",
+        "runtime_scratch_mib": 1408.0,
+        "utilization_pct": 93.23,
+        "warnings": [
+          "offloaded weight footprint (63417876480 B) exceeds page-locked host RAM budget (59957743452 B) by 3460133028 B: DMA transfers fall back to unpinned/mmap staging (effective H2D bandwidth may drop to ~1 GB/s)"
+        ]
+      },
+      "r2_s224_c512_nospec": {
+        "expert_cache_layers": 40,
+        "expert_cache_mib": 27020.0,
+        "feasible": false,
+        "headroom_mib": -3209.0,
+        "host_pin_exceeds": true,
+        "host_pin_overflow_gib": 3.22,
+        "mtp_aux_mib": 0.0,
+        "offload_vs_free_host_gib": 32.68,
+        "pred_vram_mib": 34200.0,
+        "regime": "overflow",
+        "runtime_scratch_mib": 1408.0,
+        "utilization_pct": 110.35,
+        "warnings": [
+          "required device memory (35861299200 B) exceeds usable capacity (32496418816 B) by 3364880384 B (110.35% utilization): OOM or host-memory paging risk",
+          "offloaded weight footprint (63417876480 B) exceeds page-locked host RAM budget (59957743452 B) by 3460133028 B: DMA transfers fall back to unpinned/mmap staging (effective H2D bandwidth may drop to ~1 GB/s)"
+        ]
+      },
+      "r2_s96_c512_nospec": {
+        "expert_cache_layers": 40,
+        "expert_cache_mib": 11580.0,
+        "feasible": true,
+        "headroom_mib": 12231.0,
+        "host_pin_exceeds": true,
+        "host_pin_overflow_gib": 3.22,
+        "mtp_aux_mib": 0.0,
+        "offload_vs_free_host_gib": 47.75,
+        "pred_vram_mib": 18760.0,
+        "regime": "safe",
+        "runtime_scratch_mib": 1408.0,
+        "utilization_pct": 60.53,
+        "warnings": [
+          "offloaded weight footprint (63417876480 B) exceeds page-locked host RAM budget (59957743452 B) by 3460133028 B: DMA transfers fall back to unpinned/mmap staging (effective H2D bandwidth may drop to ~1 GB/s)"
+        ]
+      }
+    },
+    "prioritized_bench_plan": [
+      {
+        "addresses_risk_ids": [],
+        "decode_roofline_share": 0.23414617590473558,
+        "family_key": "grouped_moe:default",
+        "max_roofline_share": 0.7022936949008798,
+        "op_kind": "grouped_moe",
+        "prefill_roofline_share": 0.7022936949008798,
+        "role": "moe_ffn",
+        "sample_task_ids": [
+          "grouped_moe:moe_ffn:91",
+          "grouped_moe:moe_ffn:92",
+          "grouped_moe:moe_ffn:93"
+        ],
+        "signature": {
+          "act_bits": "9/2",
+          "compute_key": "fp4",
+          "hidden_size": 1024,
+          "matrices_per_expert": 2,
+          "moe_intermediate_size": 2688,
+          "num_experts": 512,
+          "routing_skew_bps": 0,
+          "shared_intermediate_size": 0,
+          "top_k": 22,
+          "weight_bits": "9/2"
+        },
+        "task_count": 12,
+        "tier": "same_family_extrapolated"
+      },
+      {
+        "addresses_risk_ids": [],
+        "decode_roofline_share": 0.5184088445754088,
+        "family_key": "gemm:default",
+        "max_roofline_share": 0.5184088445754088,
+        "op_kind": "gemm",
+        "prefill_roofline_share": 0.17844882478381877,
+        "role": "linear_proj",
+        "sample_task_ids": [
+          "gemm:linear_proj:61",
+          "gemm:linear_proj:62",
+          "gemm:linear_proj:63"
+        ],
+        "signature": {
+          "act_bits": "9/2",
+          "compute_key": "fp4",
+          "in_features": 4096,
+          "matrices": 1,
+          "out_features": 65536,
+          "weight_bits": "9/2"
+        },
+        "task_count": 12,
+        "tier": "same_family_extrapolated"
+      },
+      {
+        "addresses_risk_ids": [],
+        "decode_roofline_share": 0.08506597009718787,
+        "family_key": "gemm:default",
+        "max_roofline_share": 0.08506597009718787,
+        "op_kind": "gemm",
+        "prefill_roofline_share": 0.029276760316095267,
+        "role": "shared_ffn",
+        "sample_task_ids": [
+          "gemm:shared_ffn:115",
+          "gemm:shared_ffn:116",
+          "gemm:shared_ffn:117"
+        ],
+        "signature": {
+          "act_bits": "9/2",
+          "compute_key": "fp4",
+          "in_features": 4096,
+          "matrices": 2,
+          "out_features": 5376,
+          "weight_bits": "9/2"
+        },
+        "task_count": 12,
+        "tier": "same_family_extrapolated"
+      },
+      {
+        "addresses_risk_ids": [],
+        "decode_roofline_share": 0.05762822222329618,
+        "family_key": "gemm:default",
+        "max_roofline_share": 0.05762822222329618,
+        "op_kind": "gemm",
+        "prefill_roofline_share": 0.03160918547595239,
+        "role": "moe_latent_proj",
+        "sample_task_ids": [
+          "gemm:moe_latent_proj:103",
+          "gemm:moe_latent_proj:104",
+          "gemm:moe_latent_proj:105"
+        ],
+        "signature": {
+          "act_bits": "16",
+          "compute_key": "bf16",
+          "in_features": 4096,
+          "matrices": 1,
+          "out_features": 2048,
+          "weight_bits": "16"
+        },
+        "task_count": 12,
+        "tier": "same_family_extrapolated"
+      },
+      {
+        "addresses_risk_ids": [
+          "quant_changed:lm_head"
+        ],
+        "decode_roofline_share": 0.04897133570609818,
+        "family_key": "gemm:default",
+        "max_roofline_share": 0.04897133570609818,
+        "op_kind": "gemm",
+        "prefill_roofline_share": 0.0061378188078049,
+        "role": "lm_head",
+        "sample_task_ids": [
+          "gemm:lm_head:139",
+          "gemm:lm_head:140",
+          "gemm:lm_head:141"
+        ],
+        "signature": {
+          "act_bits": "16",
+          "compute_key": "int8",
+          "in_features": 4096,
+          "matrices": 1,
+          "out_features": 131072,
+          "weight_bits": "17/2"
+        },
+        "task_count": 6,
+        "tier": "quant_or_backend_changed"
+      }
+    ],
+    "regime_transition": "safe -> overflow",
+    "risk_codes": [
+      "host_pin_overflow",
+      "memory_overflow",
+      "quant_or_backend_changed"
+    ],
+    "risk_summary": {
+      "high": 6,
+      "info": 0,
+      "medium": 0,
+      "total": 6
+    },
+    "source_model": "qwen4_35b_a3b_nvfp4_sglang",
+    "target_model": "nemotron_3_5_super_120b_a12b_nvfp4_strata"
+  },
+  "model_diff_summary": {
+    "r2_s144_c512_spec3": {
+      "all_risk_codes": [],
+      "high_risk_flags": [],
+      "identical": false
+    },
+    "r2_s156_c512_spec2": {
+      "all_risk_codes": [],
+      "high_risk_flags": [],
+      "identical": false
+    },
+    "r2_s180_c128_nospec": {
+      "all_risk_codes": [],
+      "high_risk_flags": [],
+      "identical": false
+    },
+    "r2_s180_c512_nospec": {
+      "all_risk_codes": [],
+      "high_risk_flags": [],
+      "identical": false
+    },
+    "r2_s96_c512_nospec": {
+      "all_risk_codes": [],
+      "high_risk_flags": [],
+      "identical": false
+    }
+  },
+  "pairwise_rankings": {
+    "total_ms_wins_out_of_48": {
+      "r2_s144_c512_nospec": {
+        "r2_s144_c512_spec3": 24,
+        "r2_s156_c512_spec2": 24,
+        "r2_s180_c128_nospec": 39,
+        "r2_s180_c512_nospec": 0,
+        "r2_s96_c512_nospec": 45
+      },
+      "r2_s144_c512_spec3": {
+        "r2_s144_c512_nospec": 24,
+        "r2_s156_c512_spec2": 16,
+        "r2_s180_c128_nospec": 28,
+        "r2_s180_c512_nospec": 16,
+        "r2_s96_c512_nospec": 24
+      },
+      "r2_s156_c512_spec2": {
+        "r2_s144_c512_nospec": 24,
+        "r2_s144_c512_spec3": 32,
+        "r2_s180_c128_nospec": 28,
+        "r2_s180_c512_nospec": 16,
+        "r2_s96_c512_nospec": 24
+      },
+      "r2_s180_c128_nospec": {
+        "r2_s144_c512_nospec": 9,
+        "r2_s144_c512_spec3": 20,
+        "r2_s156_c512_spec2": 20,
+        "r2_s180_c512_nospec": 0,
+        "r2_s96_c512_nospec": 21
+      },
+      "r2_s180_c512_nospec": {
+        "r2_s144_c512_nospec": 45,
+        "r2_s144_c512_spec3": 32,
+        "r2_s156_c512_spec2": 32,
+        "r2_s180_c128_nospec": 48,
+        "r2_s96_c512_nospec": 45
+      },
+      "r2_s96_c512_nospec": {
+        "r2_s144_c512_nospec": 0,
+        "r2_s144_c512_spec3": 24,
+        "r2_s156_c512_spec2": 24,
+        "r2_s180_c128_nospec": 27,
+        "r2_s180_c512_nospec": 0
+      }
+    },
+    "tpot_ms_wins_out_of_48": {
+      "r2_s144_c512_nospec": {
+        "r2_s144_c512_spec3": 24,
+        "r2_s156_c512_spec2": 24,
+        "r2_s180_c128_nospec": 0,
+        "r2_s180_c512_nospec": 0,
+        "r2_s96_c512_nospec": 45
+      },
+      "r2_s144_c512_spec3": {
+        "r2_s144_c512_nospec": 24,
+        "r2_s156_c512_spec2": 16,
+        "r2_s180_c128_nospec": 16,
+        "r2_s180_c512_nospec": 16,
+        "r2_s96_c512_nospec": 24
+      },
+      "r2_s156_c512_spec2": {
+        "r2_s144_c512_nospec": 24,
+        "r2_s144_c512_spec3": 32,
+        "r2_s180_c128_nospec": 16,
+        "r2_s180_c512_nospec": 16,
+        "r2_s96_c512_nospec": 24
+      },
+      "r2_s180_c128_nospec": {
+        "r2_s144_c512_nospec": 45,
+        "r2_s144_c512_spec3": 32,
+        "r2_s156_c512_spec2": 32,
+        "r2_s180_c512_nospec": 0,
+        "r2_s96_c512_nospec": 45
+      },
+      "r2_s180_c512_nospec": {
+        "r2_s144_c512_nospec": 45,
+        "r2_s144_c512_spec3": 32,
+        "r2_s156_c512_spec2": 32,
+        "r2_s180_c128_nospec": 0,
+        "r2_s96_c512_nospec": 45
+      },
+      "r2_s96_c512_nospec": {
+        "r2_s144_c512_nospec": 0,
+        "r2_s144_c512_spec3": 24,
+        "r2_s156_c512_spec2": 24,
+        "r2_s180_c128_nospec": 0,
+        "r2_s180_c512_nospec": 0
+      }
+    }
+  },
+  "prior_mode": "no_prior_physical_envelope",
+  "prior_note": "Deterministic physical-domain envelopes over H2D bandwidth [1, 48] B/ns, expert routing skew [0, 9000] bps, and speculative acceptance levels [floor, mid_geom, ceiling]; NOT statistical confidence intervals.",
+  "probe_plan_ranked": [
+    {
+      "cost": 1.0,
+      "decision_flip_pairs": 4,
+      "probe_id": "probe_s144_baseline_cold",
+      "score": 9.332,
+      "separation": 3.7328
+    },
+    {
+      "cost": 1.1,
+      "decision_flip_pairs": 4,
+      "probe_id": "probe_s180_c512_cold",
+      "score": 8.5735,
+      "separation": 3.7723
+    },
+    {
+      "cost": 1.15,
+      "decision_flip_pairs": 4,
+      "probe_id": "probe_s156_spec2_cold",
+      "score": 8.4736,
+      "separation": 3.8979
+    },
+    {
+      "cost": 1.15,
+      "decision_flip_pairs": 4,
+      "probe_id": "probe_s180_c128_cold",
+      "score": 8.2121,
+      "separation": 3.7775
+    },
+    {
+      "cost": 1.2,
+      "decision_flip_pairs": 4,
+      "probe_id": "probe_s144_spec3_cold",
+      "score": 8.1844,
+      "separation": 3.9285
+    }
+  ],
+  "regime_hypotheses": [
+    {
+      "description": "Unpinned/mmap fallback (1 GB/s H2D), uniform routing (0 bps), low spec acceptance.",
+      "hypothesis_id": "H_unpinned_low_skew",
+      "predicted_decision": "r2_s180_c512_nospec",
+      "scenario_id": "bw1_skew0_floor"
+    },
+    {
+      "description": "Partial H2D (4 GB/s), moderate locality (6000 bps), high spec acceptance.",
+      "hypothesis_id": "H_partial_mid_skew_spec_hi",
+      "predicted_decision": "r2_s144_c512_spec3",
+      "scenario_id": "bw4_skew6000_ceiling"
+    },
+    {
+      "description": "Pinned PCIe Gen5 (48 GB/s H2D), moderate locality (6000 bps), high spec acceptance.",
+      "hypothesis_id": "H_pinned_mid_skew_spec_hi",
+      "predicted_decision": "r2_s144_c512_spec3",
+      "scenario_id": "bw48_skew6000_ceiling"
+    },
+    {
+      "description": "Pinned PCIe Gen5 (48 GB/s H2D), high locality (9000 bps), low spec acceptance.",
+      "hypothesis_id": "H_pinned_high_skew_nospec",
+      "predicted_decision": "r2_s96_c512_nospec",
+      "scenario_id": "bw48_skew9000_floor"
+    }
+  ],
+  "regime_slices": {
+    "bw16_skew3000_mid_geom": {
+      "r2_s144_c512_nospec": {
+        "decode_ms": 11112.699,
+        "prompt_ms": 1828.442,
+        "total_ms": 12941.141,
+        "tpot_ms": 87.502
+      },
+      "r2_s144_c512_spec3": {
+        "decode_ms": 14173.6,
+        "prompt_ms": 1828.442,
+        "total_ms": 16002.042,
+        "tpot_ms": 111.603
+      },
+      "r2_s156_c512_spec2": {
+        "decode_ms": 13190.78,
+        "prompt_ms": 1749.031,
+        "total_ms": 14939.811,
+        "tpot_ms": 103.864
+      },
+      "r2_s180_c128_nospec": {
+        "decode_ms": 10025.587,
+        "prompt_ms": 6350.247,
+        "total_ms": 16375.835,
+        "tpot_ms": 78.942
+      },
+      "r2_s180_c512_nospec": {
+        "decode_ms": 10025.587,
+        "prompt_ms": 1594.211,
+        "total_ms": 11619.798,
+        "tpot_ms": 78.942
+      },
+      "r2_s96_c512_nospec": {
+        "decode_ms": 12562.182,
+        "prompt_ms": 2159.426,
+        "total_ms": 14721.608,
+        "tpot_ms": 98.915
+      }
+    },
+    "bw1_skew0_floor": {
+      "r2_s144_c512_nospec": {
+        "decode_ms": 254004.552,
+        "prompt_ms": 46546.289,
+        "total_ms": 300550.84,
+        "tpot_ms": 2000.036
+      },
+      "r2_s144_c512_spec3": {
+        "decode_ms": 971440.408,
+        "prompt_ms": 46546.289,
+        "total_ms": 1017986.697,
+        "tpot_ms": 7649.137
+      },
+      "r2_s156_c512_spec2": {
+        "decode_ms": 718233.636,
+        "prompt_ms": 45028.475,
+        "total_ms": 763262.111,
+        "tpot_ms": 5655.383
+      },
+      "r2_s180_c128_nospec": {
+        "decode_ms": 229156.28,
+        "prompt_ms": 167363.477,
+        "total_ms": 396519.758,
+        "tpot_ms": 1804.38
+      },
+      "r2_s180_c512_nospec": {
+        "decode_ms": 229156.28,
+        "prompt_ms": 41992.847,
+        "total_ms": 271149.128,
+        "tpot_ms": 1804.38
+      },
+      "r2_s96_c512_nospec": {
+        "decode_ms": 287135.58,
+        "prompt_ms": 52617.544,
+        "total_ms": 339753.124,
+        "tpot_ms": 2260.91
+      }
+    },
+    "bw1_skew6000_mid_geom": {
+      "r2_s144_c512_nospec": {
+        "decode_ms": 101601.821,
+        "prompt_ms": 11963.851,
+        "total_ms": 113565.671,
+        "tpot_ms": 800.014
+      },
+      "r2_s144_c512_spec3": {
+        "decode_ms": 93953.044,
+        "prompt_ms": 11963.851,
+        "total_ms": 105916.894,
+        "tpot_ms": 739.788
+      },
+      "r2_s156_c512_spec2": {
+        "decode_ms": 91900.725,
+        "prompt_ms": 10940.512,
+        "total_ms": 102841.237,
+        "tpot_ms": 723.628
+      },
+      "r2_s180_c128_nospec": {
+        "decode_ms": 91662.512,
+        "prompt_ms": 35844.438,
+        "total_ms": 127506.95,
+        "tpot_ms": 721.752
+      },
+      "r2_s180_c512_nospec": {
+        "decode_ms": 91662.512,
+        "prompt_ms": 9021.901,
+        "total_ms": 100684.413,
+        "tpot_ms": 721.752
+      },
+      "r2_s96_c512_nospec": {
+        "decode_ms": 114854.232,
+        "prompt_ms": 16484.09,
+        "total_ms": 131338.322,
+        "tpot_ms": 904.364
+      }
+    },
+    "bw48_skew0_ceiling": {
+      "r2_s144_c512_nospec": {
+        "decode_ms": 5291.761,
+        "prompt_ms": 969.714,
+        "total_ms": 6261.476,
+        "tpot_ms": 41.667
+      },
+      "r2_s144_c512_spec3": {
+        "decode_ms": 5099.425,
+        "prompt_ms": 969.714,
+        "total_ms": 6069.139,
+        "tpot_ms": 40.153
+      },
+      "r2_s156_c512_spec2": {
+        "decode_ms": 5066.281,
+        "prompt_ms": 938.093,
+        "total_ms": 6004.374,
+        "tpot_ms": 39.892
+      },
+      "r2_s180_c128_nospec": {
+        "decode_ms": 4774.089,
+        "prompt_ms": 3486.739,
+        "total_ms": 8260.828,
+        "tpot_ms": 37.591
+      },
+      "r2_s180_c512_nospec": {
+        "decode_ms": 4774.089,
+        "prompt_ms": 874.851,
+        "total_ms": 5648.94,
+        "tpot_ms": 37.591
+      },
+      "r2_s96_c512_nospec": {
+        "decode_ms": 5981.991,
+        "prompt_ms": 1096.199,
+        "total_ms": 7078.19,
+        "tpot_ms": 47.102
+      }
+    },
+    "bw48_skew6000_ceiling": {
+      "r2_s144_c512_nospec": {
+        "decode_ms": 2116.705,
+        "prompt_ms": 249.247,
+        "total_ms": 2365.951,
+        "tpot_ms": 16.667
+      },
+      "r2_s144_c512_spec3": {
+        "decode_ms": 1168.868,
+        "prompt_ms": 249.247,
+        "total_ms": 1418.114,
+        "tpot_ms": 9.204
+      },
+      "r2_s156_c512_spec2": {
+        "decode_ms": 1256.579,
+        "prompt_ms": 227.927,
+        "total_ms": 1484.506,
+        "tpot_ms": 9.894
+      },
+      "r2_s180_c128_nospec": {
+        "decode_ms": 1909.636,
+        "prompt_ms": 746.759,
+        "total_ms": 2656.395,
+        "tpot_ms": 15.037
+      },
+      "r2_s180_c512_nospec": {
+        "decode_ms": 1909.636,
+        "prompt_ms": 187.956,
+        "total_ms": 2097.592,
+        "tpot_ms": 15.037
+      },
+      "r2_s96_c512_nospec": {
+        "decode_ms": 2392.797,
+        "prompt_ms": 343.419,
+        "total_ms": 2736.215,
+        "tpot_ms": 18.841
+      }
+    },
+    "bw48_skew9000_ceiling": {
+      "r2_s144_c512_nospec": {
+        "decode_ms": 1122.145,
+        "prompt_ms": 44.169,
+        "total_ms": 1166.313,
+        "tpot_ms": 8.836
+      },
+      "r2_s144_c512_spec3": {
+        "decode_ms": 351.757,
+        "prompt_ms": 44.169,
+        "total_ms": 395.926,
+        "tpot_ms": 2.77
+      },
+      "r2_s156_c512_spec2": {
+        "decode_ms": 442.136,
+        "prompt_ms": 44.169,
+        "total_ms": 486.304,
+        "tpot_ms": 3.481
+      },
+      "r2_s180_c128_nospec": {
+        "decode_ms": 1122.145,
+        "prompt_ms": 71.857,
+        "total_ms": 1194.002,
+        "tpot_ms": 8.836
+      },
+      "r2_s180_c512_nospec": {
+        "decode_ms": 1122.145,
+        "prompt_ms": 44.169,
+        "total_ms": 1166.313,
+        "tpot_ms": 8.836
+      },
+      "r2_s96_c512_nospec": {
+        "decode_ms": 1122.145,
+        "prompt_ms": 44.169,
+        "total_ms": 1166.313,
+        "tpot_ms": 8.836
+      }
+    },
+    "bw48_skew9000_floor": {
+      "r2_s144_c512_nospec": {
+        "decode_ms": 1122.145,
+        "prompt_ms": 44.169,
+        "total_ms": 1166.313,
+        "tpot_ms": 8.836
+      },
+      "r2_s144_c512_spec3": {
+        "decode_ms": 1396.038,
+        "prompt_ms": 44.169,
+        "total_ms": 1440.206,
+        "tpot_ms": 10.992
+      },
+      "r2_s156_c512_spec2": {
+        "decode_ms": 1305.842,
+        "prompt_ms": 44.169,
+        "total_ms": 1350.011,
+        "tpot_ms": 10.282
+      },
+      "r2_s180_c128_nospec": {
+        "decode_ms": 1122.145,
+        "prompt_ms": 71.857,
+        "total_ms": 1194.002,
+        "tpot_ms": 8.836
+      },
+      "r2_s180_c512_nospec": {
+        "decode_ms": 1122.145,
+        "prompt_ms": 44.169,
+        "total_ms": 1166.313,
+        "tpot_ms": 8.836
+      },
+      "r2_s96_c512_nospec": {
+        "decode_ms": 1122.145,
+        "prompt_ms": 44.169,
+        "total_ms": 1166.313,
+        "tpot_ms": 8.836
+      }
+    },
+    "bw4_skew3000_mid_geom": {
+      "r2_s144_c512_nospec": {
+        "decode_ms": 44450.797,
+        "prompt_ms": 7313.767,
+        "total_ms": 51764.564,
+        "tpot_ms": 350.006
+      },
+      "r2_s144_c512_spec3": {
+        "decode_ms": 56694.401,
+        "prompt_ms": 7313.767,
+        "total_ms": 64008.168,
+        "tpot_ms": 446.413
+      },
+      "r2_s156_c512_spec2": {
+        "decode_ms": 52763.12,
+        "prompt_ms": 6996.123,
+        "total_ms": 59759.244,
+        "tpot_ms": 415.458
+      },
+      "r2_s180_c128_nospec": {
+        "decode_ms": 40102.349,
+        "prompt_ms": 25400.989,
+        "total_ms": 65503.339,
+        "tpot_ms": 315.767
+      },
+      "r2_s180_c512_nospec": {
+        "decode_ms": 40102.349,
+        "prompt_ms": 6376.844,
+        "total_ms": 46479.193,
+        "tpot_ms": 315.767
+      },
+      "r2_s96_c512_nospec": {
+        "decode_ms": 50248.727,
+        "prompt_ms": 8637.704,
+        "total_ms": 58886.431,
+        "tpot_ms": 395.659
+      }
+    }
+  },
+  "schema": 1,
+  "shortlists": {
+    "total_ms_consensus_choice": null,
+    "total_ms_k2": [
+      "r2_s144_c512_spec3",
+      "r2_s180_c512_nospec"
+    ],
+    "total_ms_unanimous_exclusions": [
+      {
+        "candidate_id": "r2_s180_c128_nospec",
+        "per_scenario_status": {
+          "bw16_skew0_ceiling": "dominated",
+          "bw16_skew0_floor": "dominated",
+          "bw16_skew0_mid_geom": "dominated",
+          "bw16_skew3000_ceiling": "dominated",
+          "bw16_skew3000_floor": "dominated",
+          "bw16_skew3000_mid_geom": "dominated",
+          "bw16_skew6000_ceiling": "dominated",
+          "bw16_skew6000_floor": "dominated",
+          "bw16_skew6000_mid_geom": "dominated",
+          "bw16_skew9000_ceiling": "dominated",
+          "bw16_skew9000_floor": "dominated",
+          "bw16_skew9000_mid_geom": "dominated",
+          "bw1_skew0_ceiling": "dominated",
+          "bw1_skew0_floor": "dominated",
+          "bw1_skew0_mid_geom": "dominated",
+          "bw1_skew3000_ceiling": "dominated",
+          "bw1_skew3000_floor": "dominated",
+          "bw1_skew3000_mid_geom": "dominated",
+          "bw1_skew6000_ceiling": "dominated",
+          "bw1_skew6000_floor": "dominated",
+          "bw1_skew6000_mid_geom": "dominated",
+          "bw1_skew9000_ceiling": "dominated",
+          "bw1_skew9000_floor": "dominated",
+          "bw1_skew9000_mid_geom": "dominated",
+          "bw48_skew0_ceiling": "dominated",
+          "bw48_skew0_floor": "dominated",
+          "bw48_skew0_mid_geom": "dominated",
+          "bw48_skew3000_ceiling": "dominated",
+          "bw48_skew3000_floor": "dominated",
+          "bw48_skew3000_mid_geom": "dominated",
+          "bw48_skew6000_ceiling": "dominated",
+          "bw48_skew6000_floor": "dominated",
+          "bw48_skew6000_mid_geom": "dominated",
+          "bw48_skew9000_ceiling": "dominated",
+          "bw48_skew9000_floor": "dominated",
+          "bw48_skew9000_mid_geom": "dominated",
+          "bw4_skew0_ceiling": "dominated",
+          "bw4_skew0_floor": "dominated",
+          "bw4_skew0_mid_geom": "dominated",
+          "bw4_skew3000_ceiling": "dominated",
+          "bw4_skew3000_floor": "dominated",
+          "bw4_skew3000_mid_geom": "dominated",
+          "bw4_skew6000_ceiling": "dominated",
+          "bw4_skew6000_floor": "dominated",
+          "bw4_skew6000_mid_geom": "dominated",
+          "bw4_skew9000_ceiling": "dominated",
+          "bw4_skew9000_floor": "dominated",
+          "bw4_skew9000_mid_geom": "dominated"
+        },
+        "reason": "dominated"
+      }
+    ],
+    "total_ms_winner_counts": {
+      "r2_s144_c512_spec3": 12,
+      "r2_s180_c512_nospec": 27
+    },
+    "total_ms_worst_case_regret": 0.0,
+    "tpot_ms_consensus_choice": null,
+    "tpot_ms_k2": [
+      "r2_s144_c512_spec3",
+      "r2_s180_c512_nospec"
+    ],
+    "tpot_ms_unanimous_exclusions": [
+      {
+        "candidate_id": "r2_s180_c128_nospec",
+        "per_scenario_status": {
+          "bw16_skew0_ceiling": "dominated",
+          "bw16_skew0_floor": "dominated",
+          "bw16_skew0_mid_geom": "dominated",
+          "bw16_skew3000_ceiling": "dominated",
+          "bw16_skew3000_floor": "dominated",
+          "bw16_skew3000_mid_geom": "dominated",
+          "bw16_skew6000_ceiling": "dominated",
+          "bw16_skew6000_floor": "dominated",
+          "bw16_skew6000_mid_geom": "dominated",
+          "bw16_skew9000_ceiling": "dominated",
+          "bw16_skew9000_floor": "dominated",
+          "bw16_skew9000_mid_geom": "dominated",
+          "bw1_skew0_ceiling": "dominated",
+          "bw1_skew0_floor": "dominated",
+          "bw1_skew0_mid_geom": "dominated",
+          "bw1_skew3000_ceiling": "dominated",
+          "bw1_skew3000_floor": "dominated",
+          "bw1_skew3000_mid_geom": "dominated",
+          "bw1_skew6000_ceiling": "dominated",
+          "bw1_skew6000_floor": "dominated",
+          "bw1_skew6000_mid_geom": "dominated",
+          "bw1_skew9000_ceiling": "dominated",
+          "bw1_skew9000_floor": "dominated",
+          "bw1_skew9000_mid_geom": "dominated",
+          "bw48_skew0_ceiling": "dominated",
+          "bw48_skew0_floor": "dominated",
+          "bw48_skew0_mid_geom": "dominated",
+          "bw48_skew3000_ceiling": "dominated",
+          "bw48_skew3000_floor": "dominated",
+          "bw48_skew3000_mid_geom": "dominated",
+          "bw48_skew6000_ceiling": "dominated",
+          "bw48_skew6000_floor": "dominated",
+          "bw48_skew6000_mid_geom": "dominated",
+          "bw48_skew9000_ceiling": "dominated",
+          "bw48_skew9000_floor": "dominated",
+          "bw48_skew9000_mid_geom": "dominated",
+          "bw4_skew0_ceiling": "dominated",
+          "bw4_skew0_floor": "dominated",
+          "bw4_skew0_mid_geom": "dominated",
+          "bw4_skew3000_ceiling": "dominated",
+          "bw4_skew3000_floor": "dominated",
+          "bw4_skew3000_mid_geom": "dominated",
+          "bw4_skew6000_ceiling": "dominated",
+          "bw4_skew6000_floor": "dominated",
+          "bw4_skew6000_mid_geom": "dominated",
+          "bw4_skew9000_ceiling": "dominated",
+          "bw4_skew9000_floor": "dominated",
+          "bw4_skew9000_mid_geom": "dominated"
+        },
+        "reason": "dominated"
+      }
+    ],
+    "tpot_ms_worst_case_regret": 0.0
+  },
+  "simpy_parity": {
+    "checked_variants": [
+      "r2_s96_c512_nospec",
+      "r2_s144_c512_nospec",
+      "r2_s180_c512_nospec",
+      "r2_s180_c128_nospec",
+      "r2_s156_c512_spec2",
+      "r2_s144_c512_spec3"
+    ],
+    "mismatches": [],
+    "nominal_scenario": "bw16_skew3000_mid_geom",
+    "passed": true
+  },
+  "study_id": "v04-r2-strata-unseen",
+  "sweep_stats": {
+    "cache_hits": 128,
+    "exact_runs": 160,
+    "feasible_variants_count": 6,
+    "h2d_bw_grid_bpns": [
+      1,
+      4,
+      16,
+      48
+    ],
+    "scenarios_count": 48,
+    "skew_grid_bps": [
+      0,
+      3000,
+      6000,
+      9000
+    ],
+    "spec_level_grid": [
+      {
+        "level": 0.0,
+        "shape": "floor"
+      },
+      {
+        "level": 0.5,
+        "shape": "mid_geom"
+      },
+      {
+        "level": 1.0,
+        "shape": "ceiling"
+      }
+    ],
+    "total_pairs": 288,
+    "unique_models": 160
+  },
+  "top_probe": {
+    "decision_flip_pairs": 4,
+    "probe_id": "probe_s144_baseline_cold",
+    "rationale": "Highest VoI score/cost (9.332) across physical regimes (normalized separation=3.733, decision-flip pairs=4); single cold run on r2_s144_c512_nospec simultaneously pins effective H2D bandwidth (unpinned ~1 GB/s fallback vs pinned PCIe Gen5) and distinguishes whether MTP speculation or high-slot no-spec dominates.",
+    "score": 9.332,
+    "separation": 3.7328,
+    "variant_id": "r2_s144_c512_nospec"
+  },
+  "vram_predictions": {
+    "r2_s144_c512_nospec": {
+      "feasible": true,
+      "pred_vram_mib": 24550.0,
+      "regime": "safe"
+    },
+    "r2_s144_c512_spec3": {
+      "feasible": true,
+      "pred_vram_mib": 25340.25,
+      "regime": "safe"
+    },
+    "r2_s156_c512_spec2": {
+      "feasible": true,
+      "pred_vram_mib": 26823.94,
+      "regime": "safe"
+    },
+    "r2_s180_c128_nospec": {
+      "feasible": true,
+      "pred_vram_mib": 28713.5,
+      "regime": "safe"
+    },
+    "r2_s180_c512_nospec": {
+      "feasible": true,
+      "pred_vram_mib": 28892.5,
+      "regime": "safe"
+    },
+    "r2_s224_c512_nospec": {
+      "feasible": false,
+      "pred_vram_mib": 34200.0,
+      "regime": "overflow"
+    },
+    "r2_s96_c512_nospec": {
+      "feasible": true,
+      "pred_vram_mib": 18760.0,
+      "regime": "safe"
+    }
+  }
+}
