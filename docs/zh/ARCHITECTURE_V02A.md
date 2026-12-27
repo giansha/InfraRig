@@ -34,7 +34,10 @@ python -m infrarig domains.json --backend simpy
 - `execution_device` 装配时预声明域和池。传 `shared` 句柄可与其他组件竞争同一速率资源。每个启动使用独立计划键，向 `submit` 发送一次，向 `cancel` 发送同一键，向 `limit` 发送 `[role, capacity]` 调容。域 0 的局部 `lsu` 使用 `d0_lsu`。前驱按计划完成解锁。`backfill` 或 `grid_order_leftover` 控制待派发队列，放置优先选择当前已占块数最少的合法域，同数取最小编号。策略属于显式假设。
 - [调度器](../../infrarig/components/device/residency.py)逐组申请原子租约，每个域独立推进，按预声明的串行阶段发起工作。敏感阶段可用 `latency_multiplier` 扫描固定在途量下的延迟情景。只支持有限输入表，尚无动态 Serving 请求到新计划的生成、任意在途重绑、自动判定 carveout 或学习残差。调用方须确认共驻配置兼容。证据按计划声明汇总，无法自动鉴别外部参数来源。
 
-### TileSight 可选对照
+### TileSight 可选对照（历史归档基线）
+
+> [!NOTE]
+> `tile_backend.py` 与 `tile_grouped.py` 仅作为 `v0.2A` 早期（`T0–T5`）的历史可选回归对照保留，**不推荐用于新建模任务**（受限于上游多 CTA 驻留 `schedule` 限制、默认同步零延迟、跨专家权重别名及外部 `NumPy/SciPy` 依赖；评估结论详见 [外部仿真器调研](../research/zh/SIMULATOR_SURVEY.md#tilesight-evaluation)）。新建算子微架构区分优先采用零依赖有理数模块 [subcore.py](../../infrarig/library/subcore.py) 与标准算子积木。
 
 使用 [固定提交](https://github.com/tile-ai/TileSight/tree/75428c41b7a1127497151a3db4316a1223d342cf) 的源码检出目录和具备 NumPy、SciPy 的 Python 环境。示例会加载上游 H200 微基准预设，默认标记 `calibrated`。在该环境设置 `TILESIGHT_ROOT` 指向检出目录，然后运行
 

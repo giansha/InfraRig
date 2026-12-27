@@ -1,38 +1,92 @@
-# 外部仿真器源码调研与灰盒机制映射
+<div align="center">
 
-记录对周期级体系结构模拟器（**gem5 / GPGPU-Sim / Accel-Sim**）与分布式/推理/混部仿真器（**SimGrid / ASTRA-sim v2.0 / Vidur / 云原生混部模拟器**）的上游源码核查结论，明确哪些结构性不变量可轻量复用于 InfraRig、哪些能力已落地、以及哪些边界不应照搬。
+中文 | [English](../en/SIMULATOR_SURVEY.md)
 
-## 一、定位边界
+</div>
 
-InfraRig 不将周期级模拟器或纯黑盒回归模型接入主 DES 内核，也不为对齐外部工具而破坏「纯规格事前预测、零代码 JSON 重放、精确有理数速率求解」的契约。外部源码仅作为**结构不变量来源**与**隔离微验证参照**。
+# 外部仿真器与开源引擎源码调研、机制映射及差距审计
 
-## 二、机制映射与落地状态
+记录对体系结构模拟器（**gem5 / GPGPU-Sim / Accel-Sim**）、分布式/推理/混部仿真器（**SimGrid / ASTRA-sim v2.0 / Vidur / Koordinator / ColocationSim / Llumnix**）、算子求解器（**TileSight**）以及开源推理与卸载引擎（**SGLang / vLLM / Strata / Fiddler / FlexGen / llama.cpp**）的上游源码核查结论，明确哪些结构不变量已沉淀进 InfraRig、哪些高价值机制待下一步吸收，以及哪些边界不应照搬。
 
-| 来源项目与关键源码 | 可复用的轻量灰盒机制 | 对应 InfraRig 难题 | 当前状态 |
+## 一、定位与方法论边界：抽离结构不变量 vs 黑盒库接入
+
+InfraRig 不将周期级模拟器、外部浮点求解器或无外推力的纯黑盒回归模型接入主离散事件仿真（DES）内核，也不为对齐外部工具而破坏「纯标准库运行、纯规格事前预测、零代码 JSON 重放、精确有理数速率求解、去厂商化参数契约」的底座原则。外部项目源码仅作为**物理与状态机结构不变量的提取来源**与**隔离微验证参照**。
+
+<a id="tilesight-evaluation"></a>
+### 方法论对照：TileSight 可选后端评估与归档定位
+
+在 `v0.2A` 早期（`T0–T5`），项目曾实现针对固定提交 `tile-ai/TileSight @ 75428c41` 的可选懒加载适配层（[tile_backend.py](../../../infrarig/library/tile_backend.py)、[tile_grouped.py](../../../infrarig/library/tile_grouped.py) 与机制探针 [tile_probe.py](../../../experiments/grouped/tile_probe.py)）。经 [T4–T6 实测与诊断](T6_DIAGNOSIS.md)核验，直接以第三方黑盒库方式接入算子求解器存在五项结构性局限：
+
+1. **无法区分同 FLOP 不同微架构实现**：上游 `GenericOracle` 对同步屏障（`Sync`）默认耗时与服务量为 `0`，访存额外延迟依赖外部手工注入；不分析 SASS 寄存器依赖碰撞（静态 MLP），也无 Sub-core 轮转隐藏机制，无法解释 T6 同 FLOP 三种实现 `2.82×` 的实测差距。
+2. **多 CTA 驻留流水模式受限**：上游 `program/analysis.py` 自动驻留回退至 `1`，且统一入口拒绝多驻留（`residency > 1`）下的 `schedule` 流水求解，丢失决定 RTX 4070（`M=16` 最快）与 RTX 5090 D（`M=4` 最快）跨卡排序反转的多 CTA 屏障隐藏效应。
+3. **跨专家权重身份混淆**：将多专家 M 轴拍平输入 `gemm_program` 时，上游 `B[k, n]` 投影将不同专家权重误判为同一块权重复用（T4 `G3–G5`），仍需由 InfraRig `matmul.strips` 外部计算冷/热未命中后反向覆写。
+4. **新型低精度滞后与上游预设单位缺陷**：原生 `GemmOpSpec` 不区分累加类型且未覆盖 Blackwell `sm_120` NVFP4 动态量化与多分量 MMA（T5 中 FP4 算子仍低估约 `80%`）；上游 `RTX5090` 预设存在频率重复相乘导致的 L2 带宽数量级错误，部分硬件预设依赖已标定微基准而非纯解析推导。
+5. **工程契约不兼容**：依赖外部源码检出与 `NumPy / SciPy` 浮点环境，整波均摊带宽模式无法参与 DES 多流动态竞争，程序快照亦不完整保留求解 `Options` 与延迟表。
+
+**结论与当前定位**：`tile_backend.py` 与 `tile_grouped.py` 仅作为历史可选回归对照保留，**不推荐用于新建模任务**；算子级实现区分统一采用从 GPGPU-Sim 抽离的零依赖有理数模块 [subcore.py](../../../infrarig/library/subcore.py) 与标准算子积木。TileSight 中唯一值得保留的「异步生产者-消费者双执行流 + 有限缓冲槽位（`BufferSlots`）稳态周期上界」概念，可直接用 InfraRig 原生 `CapacityResource` 或封闭有理数公式表达。
+
+---
+
+## 二、已落地外部机制映射（阶段 3 至阶段 5）
+
+| 来源项目与关键源码 | 抽离并去厂商化的轻量灰盒机制 | 对应 InfraRig 难题 | 落地位置与实测验证状态 |
 | :--- | :--- | :--- | :--- |
-| **Vidur**（`vllm_replica_scheduler.py`、`sarathi_replica_scheduler.py`） | 显式区分 Hybrid 与 Non-Hybrid 阶段纯化组批契约 | Qwen4 `p0_serving` 批次失真（`12p/8m` vs 实机 `10–11p/0m`） | **已入库**（`allow_mixed_batch=False`，提交 `d043ddb`） |
-| **Vidur**（`sklearn_execution_time_predictor.py`）+ **gem5**（`src/dev/hsa/hsa_packet_processor.cc` `AQLRingBuffer`、`BLOCKED_BBIT`） | 拆分 Host CPU 开销（`schedule / prepare / launch / postprocess`）+ 有限深度 `CommandRingBuffer`（`CapacityResource`）与显式同步栅栏 | 静态 `15 ms` 伪偏好与 QSA 去同步“等待转移” | **已入库（标准积木 `command_ring_buffer@1`）**（[command_queue.py](../../../infrarig/components/execution/command_queue.py)，并由 [host_backpressure.py](../../../experiments/qwen/host_backpressure.py) 直接复用） |
-| **GPGPU-Sim**（`src/gpgpu-sim/shader.cc` `create_schedulers`、`barrier_set_t`、`scheduler_unit::cycle`） | Sub-core 轮转分布（`i % 4`）+ CTA 级屏障域隔离，区分跨 CTA 隐藏与单 CTA 熄火 | 4070（M=16 最快）vs 5090 D（M=4 最快）跨卡排序反转 | **已入库并完成 V2 盲测揭晓**（[subcore.py](../../../infrarig/library/subcore.py) `subcore_analytical` 经 `execution_device` DES 重放逐点 `<1e-6 ns` 等价；`V2-new-shapes` 实测方向 `4/4`、3% 筛选损失 `0.00%`、中心 MAPE `27.79%`，详见 [V2_SHAPES_RESULTS.md](../../../experiments/grouped/V2_SHAPES_RESULTS.md)） |
-| **GPGPU-Sim**（`src/gpgpu-sim/scoreboard.cc`、`src/abstract_hardware_model.cc` `generate_mem_accesses`）+ **Accel-Sim**（`trace_driven.cc` Opcode 分类） | 静态 SASS Scoreboard 扫描提取 K-loop 真实 `LDG` 并发宽度（MLP）；按 `LDS/STS` 指令计 Wavefront（保底 ≥1）替代唯一字节 ÷ 128 B | T6 同 FLOP 实现差 2.82×；Shared Memory `24 vs 9` wavefront 偏差；V3 向量化加载 | **已接入 `v0.2A` 标准库**（[subcore.py](../../../infrarig/library/subcore.py) `parse_sass_loop` / `StaticLoopSummary`；T6 36 点 MAPE `40.04% → 20.87%`、5090 D `11.24%`、联合方向 `98.31%`、V3 `6/6` 方向命中） |
-| **SimGrid**（`src/kernel/lmm/maxmin.cpp`、`Profile`） | `SharingPolicy::NONLINEAR` 动态并发折损表、`FATPIPE` 非竞争上限、分段时延/带宽因子与时间序列故障 Profile | 拥塞退化、混部带宽干扰、无阻塞交换机背板与 v0.5 链路降级/故障恢复 | **已入库并完成 RTX 5090 D 实测（方向 C1/C3）**（[rates.py](../../../infrarig/core/rates.py) `ResourcePolicy` + [cluster_control.py](../../../infrarig/components/comm/cluster_control.py) `fault_profile@1`；实机校验见 [direction_c_live.py](../../../experiments/colocation/direction_c_live.py)：消费卡单 CE PCIe 实测为 `shared`（`1.16%` 误差 vs `fatpipe` `+68.54%`）、SGLang 多上下文 `NONLINEAR` 对比 `SHARED` MAPE `70.71% → 0.07%`、`fault_profile@1` 误差 `0.12%–0.20%`） |
-| **ASTRA-sim v2.0**（`Sys.cc`、`Workload.cc`） | 2D 多维集合通信分层分解（RS→AR→AG / RS / AG / AllToAll）+ Chunk 流水 + 防死锁独立相队列；Chakra ET 混合 Trace/解析回放 | 多机 NVLink + IB 分层 TP/EP 通信模板与 v0.2B 反事实混合轨迹对齐 | **2D 集合通信与 `v0.2B` 混合轨迹回放均已入库**（[hier_collective.py](../../../infrarig/components/comm/hier_collective.py) `hier_collective@1` 单卡 HBM+PCIe 代理零拟合 MAPE `1.63%`，真实多卡 NVLink + 多机 IB 待验证；[hybrid_replay.py](../../../infrarig/analysis/hybrid_replay.py) 已完成 `Heap/SimPy` 等价、误差守恒最早分歧定位与 `nsys 2026.1.3` 实机轨迹核验） |
-| **云原生混部**（Koordinator / C-Koordinator / ColocationSim / Llumnix） | 多级 QoS 延迟遥测闭环压制（`Snapshot` + `SetCapacity`）；干扰放大乘子（折叠进 `NONLINEAR`）；两阶段 KV 在线迁移 | PD 混部 vs 分离、Strata 争用与 v0.5 故障切流 | **闭环压制控制器已入库并通过活体 SGLang 与事前盲测**（[cluster_control.py](../../../infrarig/components/comm/cluster_control.py) `qos_controller@1`：[direction_c_live.py](../../../experiments/colocation/direction_c_live.py) 四臂实测逐 tick `100.0%` 匹配，`coloc-qos-unseen` 盲测联合 SLO `100% (6/6)` 且 `0.0%` Regret，详见 [COLOC_QOS_HOLDOUT_RESULTS.md](../../../experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md)）；两阶段 KV 迁移归 `v0.5b` |
+| **GPGPU-Sim**（`src/gpgpu-sim/shader.cc` `create_schedulers`、`barrier_set_t`、`scheduler_unit::cycle`） | Sub-core 轮转分布（`i % P`）+ CTA 级屏障域隔离，区分单 CTA 屏障熄火与跨 CTA 发射隐藏 | 4070（`M=16` 最快）vs 5090 D（`M=4` 最快）跨卡排序反转 | **已入库**（[subcore.py](../../../infrarig/library/subcore.py) `subcore_analytical` 经 `execution_device` 重放逐点 `<1e-6 ns` 等价；`V2-new-shapes` 方向 `4/4`、3% 筛选损失 `0.00%`，见 [V2_SHAPES_RESULTS.md](../../../experiments/grouped/V2_SHAPES_RESULTS.md)） |
+| **GPGPU-Sim**（`scoreboard.cc`、`abstract_hardware_model.cc` `generate_mem_accesses`）+ **Accel-Sim**（`trace_driven.cc` Opcode 分类） | 静态 SASS Scoreboard 扫描提取 K-loop 真实 `LDG` 并发宽度（MLP）；按 `LDS/STS` 指令计保底 Wavefront（`≥1`）替代唯一字节 ÷ 128 B | T6 同 FLOP 实现差 `2.82×`；Shared Memory `24 vs 9` wavefront 偏差；V3 向量化加载 | **已入库**（[subcore.py](../../../infrarig/library/subcore.py) `parse_sass_loop` / `StaticLoopSummary`；T6 36 点 MAPE `40.04% → 20.87%`、5090 D `11.24%`、联合方向 `98.31%`、V3 `6/6` 方向命中） |
+| **gem5**（`src/dev/hsa/hsa_packet_processor.cc` `AQLRingBuffer`、`BLOCKED_BBIT`）+ **Vidur**（`sklearn_execution_time_predictor.py`） | 有限深度 Host–GPU 提交环形队列（`CapacityResource`）+ 拆分式 Host CPU 开销（`sched / prep / launch / post`）+ 可开关显式同步栅栏 | 静态 `15 ms` 黑盒主机常数与 QSA 去同步后的“等待转移” | **已入库（标准积木 `command_ring_buffer@1`）**（[command_queue.py](../../../infrarig/components/execution/command_queue.py)，由 [host_backpressure.py](../../../experiments/qwen/host_backpressure.py) 验证异步背压与等待转移） |
+| **Vidur**（`vllm_replica_scheduler.py` vs `sarathi_replica_scheduler.py`、查表残差结构） | 显式区分 Non-Hybrid（纯 Prefill/Decode 隔离）与 Hybrid（混合分块）组批契约、LIFO 重算抢占；“物理 Roofline 先验 × 局部标定残差”准则 | Qwen4 `p0_serving` `4096 vs 8192` 排序 `10/10` 反转；纯黑盒缺乏跨模型外推力 | **已入库**（[batching.py](../../../infrarig/components/device/batching.py) `allow_mixed_batch`、[calibration.py](../../../infrarig/library/calibration.py)；同引擎跨模型迁移 `27B → 32B` `4/4` 闸门全过，单探针后 MAPE `3.47%–4.61%`） |
+| **SimGrid**（`src/kernel/lmm/maxmin.cpp`、`Profile`）+ **ColocationSim**（微架构争用退化） | `ResourcePolicy`（`shared` / `fatpipe` 非竞争上限 / `nonlinear` 动态并发折损表）与时间序列故障/降级注入器 | 线性共享低估高并发退化、无阻塞背板建模、混部带宽干扰与链路降级恢复 | **已入库并通过 RTX 5090 D 实测**（[rates.py](../../../infrarig/core/rates.py) + [cluster_control.py](../../../infrarig/components/comm/cluster_control.py) `fault_profile@1`；SGLang 多上下文 `NONLINEAR` 对比 `SHARED` MAPE `70.71% → 0.07%`、`fault_profile@1` 误差 `0.12%–0.20%`） |
+| **ASTRA-sim v2.0**（`Sys.cc`、`Workload.cc`） | 2D 多维集合通信自动分解（`RS→AR→AG` / `RS` / `AG` / `AllToAll`）+ Chunk 流水 + 三相防死锁独立队列；Chakra ET 混合轨迹回放 | 多机 NVLink + IB 分层通信重叠与 `v0.2B` 实机反事实归因 | **已入库**（[hier_collective.py](../../../infrarig/components/comm/hier_collective.py) `hier_collective@1` 单机代理零拟合 MAPE `1.63%`；[hybrid_replay.py](../../../infrarig/analysis/hybrid_replay.py) 锁定 `8192` WDDM 显存溢页根因，零拟合溢出项解释 `111.1%` 残差） |
+| **云原生混部**（Alibaba Koordinator / C-Koordinator） | 基于延迟遥测 `Snapshot` 与 `SetCapacity` 的周期闭环 BE 压制与滞回恢复控制环 | PD 混部 vs 分离、后台流量压制与遥测滞后引发的控制环锁低振荡 | **已入库并通过活体盲测**（[cluster_control.py](../../../infrarig/components/comm/cluster_control.py) `qos_controller@1`；四臂实测逐 tick `100.0%` 匹配，`coloc-qos-unseen` 盲测联合 SLO `6/6` 且 `0.0%` Regret，见 [COLOC_QOS_HOLDOUT_RESULTS.md](../../../experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md)） |
+| **混合 MoE 卸载引擎**（Strata / Fiddler / Mixtral-Offloading / llama.cpp） | Coupon-Collector 稀疏激活期望 + 路由倾斜混合律 + GPU 驻留槽 LRU 命中与 H2D 链路争用；主机锁页内存（Pinned RAM）溢出审计与未锁页带宽下限预警 | 64 GiB 主机内存卸载 59 GiB 专家权重时的未锁页吞吐悬崖与留出包络失配 | **已入库并通过两轮盲测揭晓**（[moe.py](../../../infrarig/components/operators/moe.py) `expert_cache_op@1`、[arch.py](../../../infrarig/library/arch.py) `host_pin_overflow`；Strata 第二轮 `15/15` 命中未锁页回退，留出包络覆盖 `0/6 → 6/6`，盲测 Agent `0.008%` Regret，见 [V04_R2_STRATA_UNSEEN_RESULTS.md](../../../experiments/strata/V04_R2_STRATA_UNSEEN_RESULTS.md)） |
+| **分级前缀树与混合状态引擎**（SGLang `RadixCache` / `HiCache` / 混合 SSM `UnifiedRadixCache`、vLLM PagedAttention） | `/` 分段 Radix 树最长前缀部分命中（LPM）、叶子优先租约保护 LRU、**页级尾部裁剪与仅恢复缺失尾部（`evict_granularity="page"`）**、**耦合循环状态槽池与分叉懒检查点（`lazy_branch_checkpoint`）**、异步/命中阈值 `write_through`、压缩稀疏索引有效页长对齐与 `topk_select_budget` 选页访存 | 8K–502K Agent 长上下文 Turn-2 回写悬崖、平铺缓存面对公共前缀树整块驱逐失真（`7,152%` APE）及混合 Mamba 状态槽驱逐 | **已入库并通过 500K 审计与多会话驱逐盲测**（[radix_cache.py](../../../infrarig/components/device/radix_cache.py) `radix_prefix_cache@1`、[tiered_cache.py](../../../infrarig/components/device/tiered_cache.py)、[attention.py](../../../infrarig/components/operators/attention.py)；500K/8K 扩展斜率误差 `2.57%`，A/B/C 多会话驱逐盲测精确证伪竞争假设并还原 `+9.35 ms` vs `+9.38 ms` 尾部恢复增量，见 [V041_LONGCTX_EVICTION_RESULTS.md](../../../experiments/qwen/V041_LONGCTX_EVICTION_RESULTS.md)） |
 
-## 三、明确回避的边界
+---
 
-1. **周期级执行与动态指令 trace 回放**：gem5 / GPGPU-Sim / Accel-Sim 依赖已编译二进制或运行期 `.tracez`（`accel-sim/dev` 最高仅至 Hopper，无 Blackwell `sm_120` NVFP4 标定），不支持未实现前的 DSE。
-2. **纯黑盒回归替代物理先验**：Vidur 的 RF 回归无法外推未见实现与未见硬件；如需标定仅采纳「物理先验 × 残差倍率」结构。
-3. **宿主驱动黑盒停顿**：WSL2 `libcuda.so` ~75 ms on-CPU 等待与偶发尾部毛刺不在上述模拟器覆盖内，继续由 v0.2B 实机轨迹对齐隔离。
+<a id="gap-audit"></a>
+## 三、差距审计：尚未吸收或半吸收的高价值外部机制
 
-## 四、已落地机制的核验与重跑入口
+对照上述标杆项目的完整实现与阶段 3–5 实测留下的显式误差边界，以下 **7 项机制**满足严格去厂商化前提，分别作为 `v0.4.2`（单机残差闭合）与 `v0.5b`（多机集群外推）的核心演进输入：
 
-见 [SUFFICIENCY.md#host-backpressure](SUFFICIENCY.md#host-backpressure)、[SUFFICIENCY.md#subcore-model](SUFFICIENCY.md#subcore-model)、[SUFFICIENCY.md#direction-c-live](SUFFICIENCY.md#direction-c-live) 与 [SUFFICIENCY.md#phase3-gates](SUFFICIENCY.md#phase3-gates)。核心命令：
+### 3.1 单机、长上下文与混合卸载残差闭合（规划归入 `v0.4.2`）
+
+| 待吸收机制 | 外部参考出处 | 当前盲区与实测对应痛点 | 去厂商化灰盒落地方案 |
+| :--- | :--- | :--- | :--- |
+| **1. 多请求混合 Batch 注意力二次方等效聚合** | **Vidur** `sklearn_execution_time_predictor.py`（$\text{agg\_kv} = \sum \text{kv}_i$, $\text{agg\_chunk} = \sqrt{\sum p_i^2}$） | `batch@1` 当前将同批多条 Prefill 请求的 `p_i` 与 `c_i` 直接求和后送入 `_bounded_prefill_pairs`，在多条新请求并跑或长短缓存混批时会虚增二次项因果交互对数 | 在调度器与注意力算子间支持精确汇总逐请求因果交互对数（或携带等效均方根分块项），默认向下兼容单请求精确值 |
+| **2. 准入水位线（Watermark）与 Swap vs Recompute 抢占** | **Vidur** `VLLMReplicaScheduler`（`watermark_blocks_fraction`）、**vLLM / SGLang** Swap 抢占 | `batching.py` 当前无空闲页保护水位，且 `kv_pool` 耗尽抢占时仅支持清零重算（`computed=0`）；在 128K–500K 长上下文下，全量重算与换出至主机 L2 缓存耗时相差数十倍 | 为标准 batcher 增加可选 `watermark_pages` 准入阈值与 `preemption_mode = "recompute" \| "swap"`（配合下游 L1/L2 缓存换出与按需恢复） |
+| **3. 跨步专家缓存预热状态演化与需求/预取带宽隔离** | **gem5** `src/mem/cache/mshr_queue.cc`（`demandReserve`）+ **FlexGen / Strata** 工作集预热 | `expert_cache_op@1` 当前为无状态单步稳态公式，难以连续刻画“首块未锁页冷穿透 → 后续分块与 Decode 槽位填满变热”的阶段过渡，也未刻画激进预取挤占前台需求带宽的负优化反转点 | 增加可选跨步驻留覆盖率标量状态更新、冷/热双相有效链路速率衔接及前台需求保底权重/槽位机制 |
+| **4. 最小事务粒度（Sector）对齐放大、在途带宽封顶与图捕获显存预算** | **GPGPU-Sim** `abstract_hardware_model.cc`（32 B Sector 合并）& `gpu-cache.cc`（`mshr_table` Little's Law 封顶）；**vLLM / SGLang** 图捕获显存规划器 | 极稀疏 MoE 小行数 Tile、离散 KV Gather 与浅队列传输仍依赖手工 `mbu_bps` 经验折扣；长上下文实测中约 `~3.77 GiB` 设备图捕获池与运行时工作区尚缺通用解析项 | 提供可选最小事务字节对齐放大与 $B_{\text{eff}} \le \min(B_{\text{peak}}, N_{\text{in-flight}} S_{\text{req}} / L_{\text{lat}})$ 带宽封顶辅助函数；在 `estimate_memory_budget()` 中增加可选 `GraphCaptureMemorySpec` 解析预算 |
+
+### 3.2 多机集群、在线迁移与容灾治理（规划归入 `v0.5b`）
+
+| 待吸收机制 | 外部参考出处 | 当前盲区与集群外推痛点 | 去厂商化灰盒落地方案 |
+| :--- | :--- | :--- | :--- |
+| **5. 两阶段在线 KV 迁移状态机（Pre-copy + Stop-and-copy）** | **Llumnix** 在线负载均衡与故障前切流架构 | `kv_transfer@1` 仅表达静态一次性拷贝，无法表达源实例边 Decode 边后台追赶 KV、末轮短暂冻结同步增量（含循环状态槽）并转化为单次 TPOT 毛刺的在线迁移过程 | 基于 `Borrow(READ)` + `Flow` + `Allocate/Retire` 构建通用积木 `live_kv_migrator@1`，支持多轮迭代追赶阈值、末轮冻结毛刺计费与超时安全回退 |
+| **6. 小包协议跳变、多卡发射同步偏斜与 EP 热点木桶效应** | **SimGrid** SMPI/LV08（Eager→Rendezvous 分段时延阶跃与反向 ACK 交叉流）+ **Vidur**（多卡 NCCL 同步偏斜项）+ **ASTRA-sim v2.0** | `collective.py` 的 EP 点对点 `path` 与 `barrier@1` 当前为零启动延迟、零同步偏斜；`hier_collective@1` 尚未计入随 rank 数增长的发射偏斜与路由倾斜引发的 Straggler 热点卡拖尾 | 为多卡 EP 与集合通信补齐分段协议启动时延阶跃、反向控制流带宽占用、多 rank 同步偏斜项及 `routing_skew` 驱动的最慢 rank 流量/算力放大 |
+| **7. 混部压制 → 抢占/迁出二级治理闭环** | **Alibaba Koordinator**（先限流压制 BE、持续违约升级触发驱逐/迁出） | `qos_controller@1` 目前仅通过 `SetCapacity` 调节带宽/算力速率，当高优 LS 流量持续突破高水位时无法自动联动调度器释放显存或迁出低优请求 | 为 `qos_controller@1` 增加可选持续违约计数窗口与二级控制信号端口，无缝对接调度器抢占或 `live_kv_migrator@1` |
+
+---
+
+## 四、明确坚守的不借鉴红线
+
+1. **禁止引入周期级指令模拟与运行期动态 Trace 强依赖**：gem5 / GPGPU-Sim / Accel-Sim 依赖已编译二进制或目标机先跑出的 `.tracez`（且对新一代低比特 Tensor Core 支持滞后），接入内核将丧失未采购硬件与未编码优化的事前秒级 DSE 能力。
+2. **禁止用无外推力的纯黑盒回归替代物理先验**：纯随机森林/MLP 拟合无法外推未见量化格式、稀疏注意力与新硬件拓扑；校准统一坚持「物理结构先验 × 局部残差倍率」。
+3. **禁止将框架或硬件私有常数硬编码入运行库**：从开源引擎（SGLang / vLLM / Strata）抽离的任何机制，必须泛化为带中性默认值的协议或硬件参数，同时兼容 `GPU` / `NPU` / `TPU` 与 `Heap == SimPy` 双后端等价验证。
+4. **宿主闭源驱动偶发停顿不强行纳入稳态解析式**：如 WSL2 `libcuda.so` 偶发 on-CPU 等待与尾部毛刺，继续通过 `v0.2B` 混合轨迹回放（[hybrid_replay.py](../../../infrarig/analysis/hybrid_replay.py)）做因果隔离与归因。
+
+---
+
+## 五、已落地机制的核验与重跑入口
+
+完整验证矩阵与留出评分见 [SUFFICIENCY.md](SUFFICIENCY.md) 与 [ROADMAP.md](../../zh/ROADMAP.md)。核心核验命令：
 
 ```powershell
 python -m infrarig.library command_ring_buffer@1
 python -m infrarig.library hier_collective@1
 python -m infrarig.library qos_controller@1
 python -m infrarig.library fault_profile@1
+python -m infrarig.library expert_cache_op@1
+python -m infrarig.library radix_prefix_cache@1
 python -m experiments.qwen.host_backpressure
 python -m experiments.grouped.subcore_model
 python -m experiments.grouped.v2_shapes_study --verify

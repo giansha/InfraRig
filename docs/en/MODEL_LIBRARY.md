@@ -82,7 +82,7 @@ One structural object may offer multiple coarse-to-fine block variants, allowing
 
 Identical wiring topologies bind parameter sets from distinct provenance tiers: analytical hardware peaks, per-op microbenchmarks, end-to-end calibration curves, or explicit exploratory assumptions. When migrating across hardware, engine releases, or concurrency regimes, component structures and port contracts transfer cleanly while bandwidths, fixed launch latencies, efficiency factors, and overlap conditions must be re-verified and labeled with provenance.
 
-The [v0.2A reference](ARCHITECTURE_V02A.md#reference) includes `execution_device@1`, per-domain placement, finite plans and optional offline TileSight analysis.
+The [v0.2A reference](ARCHITECTURE_V02A.md#reference) includes `execution_device@1`, per-domain placement, finite plans, native rational sub-core barrier providers ([subcore.py](../../infrarig/library/subcore.py)), and historical optional TileSight control adapters.
 
 ## Requirements for Predictive Models
 
@@ -112,7 +112,7 @@ Use the [two public IRs](ARCHITECTURE_V02A.md#ir-boundary) to review future mode
 | F3 Phased groups | Dependencies, resource changes and local overlap | Fusion or reuse may require implementation details |
 | F4 Private backend detail | Local tile, access trace and pipeline analysis | Identify what survives materialization into F0–F3 and what remains diagnostic only |
 
-- **Workspaces** choose topology, hardware, implementation and mapping. GPU authors can use TileSight directly. A custom Python function can supply costs. Describe applicability, inputs, outputs, evidence and missing capabilities at registration. Keep backend objects out of the kernel and public messages.
+- **Workspaces** choose topology, hardware, implementation and mapping. Prefer native rational providers (such as [subcore.py](../../infrarig/library/subcore.py)) or custom Python cost functions (historical optional TileSight adapters are retained strictly for regression controls). Describe applicability, inputs, outputs, evidence and missing capabilities at registration. Keep backend objects out of the kernel and public messages.
 - **Logical operators** declare dynamic shape origins, data identity and quality constraints. Matmul and GroupedMatmul are the first test cases. Reductions, elementwise work, gather/scatter, layout, quantization and transfers describe semantics. Implementations choose instructions and pipelines.
 - **Adapters** assign each cost to one owner. Reconcile whole launches with shards, launches with internal operations, and useful with padded work. Retain resource mappings and cost provenance. Compare implementations under the same workspace, traffic and quality constraints. Recheck mapping legality on hardware changes.
 - **Missing information** stays unknown. A fixed duration cannot establish co-residency. Identify missing attributes and refine, compare explicit serial and overlapping scenarios, or leave the decision open. Replay can use only exported detail even when a detailed backend produced the whole-launch summary.

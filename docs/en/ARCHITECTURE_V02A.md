@@ -34,7 +34,10 @@ The [workspace](../../examples/analytical_device.py) places two A groups in sepa
 - `execution_device` declares static domains and pools. Pass `shared` handles to contend with other components. Send each unique launch key once to `submit`, the key to `cancel`, or `[role, capacity]` to `limit`. The local `lsu` on domain 0 uses `d0_lsu`. Launch dependencies wait for completion. Choose `backfill` or `grid_order_leftover`. Select the eligible domain with the fewest occupied blocks, breaking ties by lowest ID. These are explicit hypotheses.
 - The [scheduler](../../infrarig/components/device/residency.py) acquires atomic leases per group and runs declared sequential phases independently by domain. Use `latency_multiplier` for fixed-outstanding sensitivity scenarios. This reference consumes finite schedules. Online serving-to-plan generation, arbitrary in-flight rebinding, automatic carveout selection and learned residuals remain open. Confirm configuration compatibility. Evidence is aggregated from declarations, with no automatic verification of external data sources.
 
-### Optional TileSight comparisons
+### Optional TileSight comparisons (historical baseline)
+
+> [!NOTE]
+> `tile_backend.py` and `tile_grouped.py` are retained strictly as historical optional regression controls from early `v0.2A` (`T0–T5`) and are **not recommended for new modeling** (due to upstream single-residency `schedule` restrictions, zero default sync latency, cross-expert weight aliasing, and external `NumPy/SciPy` dependencies; see the [Simulator Source Survey](../research/en/SIMULATOR_SURVEY.md#tilesight-evaluation)). New microarchitectural kernel differentiation uses the zero-dependency rational provider [subcore.py](../../infrarig/library/subcore.py) and standard operator blocks.
 
 Use the [pinned checkout](https://github.com/tile-ai/TileSight/tree/75428c41b7a1127497151a3db4316a1223d342cf) and Python with NumPy and SciPy. The example loads the upstream H200 microbenchmark preset and defaults to `calibrated`. Set `TILESIGHT_ROOT` to the checkout and run
 
