@@ -151,6 +151,8 @@ def _radix_ws(
     write_through_async=False,
     aux_state_bytes_per_entry=0,
     aux_state_capacity=0,
+    evict_granularity="node",
+    lazy_branch_checkpoint=False,
 ):
     w = Workspace(
         stages=["restore_setup", "restore", "evict_setup", "writeback", "write_through"],
@@ -175,6 +177,8 @@ def _radix_ws(
             write_through_async=write_through_async,
             aux_state_bytes_per_entry=aux_state_bytes_per_entry,
             aux_state_capacity=aux_state_capacity,
+            evict_granularity=evict_granularity,
+            lazy_branch_checkpoint=lazy_branch_checkpoint,
         ),
         scope="node0",
     )
@@ -488,6 +492,276 @@ def test_radix_wired_to_cached_serving_batcher_across_device_specs_and_scheduler
     assert crep["matched_pages_total"] == 6
     assert srep["cache_l1_hits"] == 1
     assert srep["cache_matched_tokens"] == 96
+
+    pytest.importorskip("simpy")
+    assert heap_out == w.run(scheduler=SimPyScheduler)
+
+
+def test_radix_default_builder_omits_optional_params():
+    w = Workspace()
+    l1 = w.pool("l1", "page", 4)
+    l2 = w.pool("l2", "page", 8)
+    h2d = w.flow("h2d", "B/ns", 10)
+    blk = radix_prefix_cache(l1, l2, h2d)
+    assert set(blk.params.keys()) == {"write_policy", "restore_overhead_ns", "evict_overhead_ns"}
+
+
+def test_radix_page_tail_eviction_none_policy_and_explicit_evict():
+    # L1 holds 12 pages:
+    # - put("root#2/f0#6", 8, 800) -> root(2u,200B), root/f0(6u,600B) = 8u
+    # - put("root#2/tiny#1", 3, 300) -> root/tiny(1u,100B) = 9u
+    # - put("root#2/f1#5", 7, 700) -> needs 5u, free=3 -> deficit=2.
+    #   Phase 1 whole-evicts root/tiny (1u <= 2) -> deficit=1.
+    #   Phase 2 trims 1u from root/f0's tail -> keeps 5u in root/f0!
+    #   l1 usage: root(2) + root/f0(5) + root/f1(5) = 12u (exact!).
+    # - get("root#2/f0#6", 8, 800) -> partial L1 hit of 2 + 5 = 7u!
+    # - evict(2) -> trims 2u from oldest leaf (root/f1=5u -> 3u, since get touched root/f0!).
+    # - get("root#2/f1#5", 7, 700) -> partial L1 hit of 2 + 3 = 5u!
+    ops = [
+        (0, ["p0", "put", "root#2/f0#6", 8, 800]),
+        (10, ["p_tiny", "put", "root#2/tiny#1", 3, 300]),
+        (20, ["p1", "put", "root#2/f1#5", 7, 700]),
+        (30, ["g0", "get", "root#2/f0#6", 8, 800]),
+        (40, ["ev", "evict", "evict", 2, 0]),
+        (50, ["g1", "get", "root#2/f1#5", 7, 700]),
+    ]
+    ws = _radix_ws(
+        ops,
+        l1_pages=12,
+        l2_pages=24,
+        write_policy="none",
+        evict_granularity="page",
+    )
+    heap_out = ws.run(scheduler=HeapScheduler)
+    done = heap_out["actor_reports"]["driver"]["completed"]
+    crep = heap_out["actor_reports"]["cache"]
+
+    assert done["g0"]["outcome"] == "l1_hit"
+    assert done["g0"]["key"] == "root#2/f0#6"
+    assert done["g0"]["units"] == 7
+    assert done["ev"]["outcome"] == "evicted"
+    assert done["ev"]["units"] == 2
+    assert done["g1"]["outcome"] == "l1_hit"
+    assert done["g1"]["key"] == "root#2/f1#5"
+    assert done["g1"]["units"] == 5
+    assert crep["l1_evictions"] == 1
+    assert crep["page_trimmed_evictions"] == 2
+    assert crep["trimmed_pages_total"] == 3
+    assert crep["partial_l1_hits"] == 2
+    assert crep["peak_l1_pages"] == 12
+
+    pytest.importorskip("simpy")
+    assert heap_out == ws.run(scheduler=SimPyScheduler)
+
+
+def test_radix_page_tail_eviction_write_through_restores_tail_only():
+    # L1 holds 14 pages, L2 holds 32 pages, write_through_min_hits=0, aux_state_bytes=50.
+    # - put("root#4/f0#8", 12, 1200) -> root(4u,400B), root/f0(8u,800B) = 12u; WT backs both to L2.
+    # - After WT finishes (at t=125), put("root#4/f1#5", 9, 900) needs 5u, free=2 -> deficit=3.
+    #   Trims ONLY 3u (300B) from root/f0's tail (keeping 5u in L1!).
+    # - get("root#4/f0#8", 12, 1200) at t=300:
+    #   Revisit restores ONLY the missing 3u tail (300B + 50B aux = 350B, NOT 850B full leaf!),
+    #   transferring over restore_link (10 B/ns -> 35 ns), then merges back to full 8u in L1!
+    ops = [
+        (0, ["p0", "put", "root#4/f0#8", 12, 1200]),
+        (200, ["p1", "put", "root#4/f1#5", 9, 900]),
+        (400, ["g0", "get", "root#4/f0#8", 12, 1200]),
+        (500, ["g0_again", "get", "root#4/f0#8", 12, 1200]),
+    ]
+    ws = _radix_ws(
+        ops,
+        l1_pages=14,
+        l2_pages=32,
+        restore_bw=10,
+        evict_bw=10,
+        write_policy="write_through",
+        write_through_min_hits=0,
+        aux_state_bytes_per_entry=50,
+        evict_granularity="page",
+    )
+    heap_out = ws.run(scheduler=HeapScheduler)
+    done = heap_out["actor_reports"]["driver"]["completed"]
+    crep = heap_out["actor_reports"]["cache"]
+
+    # p1 trims 3u from root/f0; then g0 restores root/f0's 3u tail (trims 3u from root/f1 to fit!).
+    assert crep["page_trimmed_evictions"] == 2
+    assert crep["trimmed_pages_total"] == 6
+    assert done["g0"]["outcome"] == "l2_restore"
+    assert done["g0"]["key"] == "root#4/f0#8"
+    assert done["g0"]["units"] == 12
+    assert done["g0"]["transferred_bytes"] == 350
+    assert done["g0"]["completed_ns"] == 435
+    assert crep["restored_bytes"] == 350
+    assert crep["partial_l2_restores"] == 0
+    # After merge, root/f0 is full 12u (4u + 8u) in L1 again!
+    assert done["g0_again"]["outcome"] == "l1_hit"
+    assert done["g0_again"]["units"] == 12
+    assert crep["peak_l1_pages"] <= 14
+
+    pytest.importorskip("simpy")
+    assert heap_out == ws.run(scheduler=SimPyScheduler)
+
+
+def test_radix_page_tail_eviction_write_back_writes_back_dirty_unbacked_leaf():
+    # Under write_back, a dirty unbacked leaf is written back whole before freeing L1 pages;
+    # once backed in L2, revisit restores cleanly and subsequent eviction can tail-trim it.
+    ops = [
+        (0, ["p0", "put", "root#4/f0#8", 12, 1200]),
+        (10, ["p1", "put", "root#4/f1#5", 9, 900]),
+        (200, ["g0", "get", "root#4/f0#8", 12, 1200]),
+    ]
+    ws = _radix_ws(
+        ops,
+        l1_pages=14,
+        l2_pages=32,
+        restore_bw=10,
+        evict_bw=10,
+        write_policy="write_back",
+        aux_state_bytes_per_entry=50,
+        evict_granularity="page",
+    )
+    heap_out = ws.run(scheduler=HeapScheduler)
+    done = heap_out["actor_reports"]["driver"]["completed"]
+    crep = heap_out["actor_reports"]["cache"]
+
+    # p1 writes back dirty unbacked root/f0; g0 restoring root/f0 writes back dirty unbacked root/f1.
+    assert crep["writebacks"] == 2
+    assert done["g0"]["outcome"] == "l2_restore"
+    assert done["g0"]["units"] == 12
+    assert done["g0"]["transferred_bytes"] == 850
+    assert crep["peak_l1_pages"] <= 14
+
+    pytest.importorskip("simpy")
+    assert heap_out == ws.run(scheduler=SimPyScheduler)
+
+
+def test_radix_lazy_branch_checkpoint_four_branch_fork():
+    # 4-branch fork over shared "root":
+    # - f0: cold miss -> put("root#4/f0#4") checkpoints ONLY "root/f0", NOT "root"
+    # - f1: get("root#4/f1#4") sees KV match at uncheckpointed strict ancestor "root" ->
+    #       flags "root" pending, lazy_branch_misses == 1, returns miss!
+    #       put("root#4/f1#4") materializes "root" (materialized_branch_checkpoints == 1)
+    # - f2: get("root#4/f2#4") -> partial L1 hit at "root" (4u)!
+    # - f3: get("root#4/f3#4") -> partial L1 hit at "root" (4u)!
+    ops = [
+        (0, ["g0", "get", "root#4/f0#4", 8, 800]),
+        (1, ["p0", "put", "root#4/f0#4", 8, 800]),
+        (10, ["g1", "get", "root#4/f1#4", 8, 800]),
+        (11, ["p1", "put", "root#4/f1#4", 8, 800]),
+        (20, ["g2", "get", "root#4/f2#4", 8, 800]),
+        (21, ["p2", "put", "root#4/f2#4", 8, 800]),
+        (30, ["g3", "get", "root#4/f3#4", 8, 800]),
+        (31, ["p3", "put", "root#4/f3#4", 8, 800]),
+    ]
+    ws = _radix_ws(
+        ops,
+        l1_pages=32,
+        l2_pages=32,
+        write_policy="none",
+        lazy_branch_checkpoint=True,
+    )
+    heap_out = ws.run(scheduler=HeapScheduler)
+    done = heap_out["actor_reports"]["driver"]["completed"]
+    crep = heap_out["actor_reports"]["cache"]
+
+    assert done["g0"]["outcome"] == "miss"
+    assert done["g1"]["outcome"] == "miss"
+    assert done["g2"]["outcome"] == "l1_hit"
+    assert done["g2"]["key"] == "root#4"
+    assert done["g2"]["units"] == 4
+    assert done["g3"]["outcome"] == "l1_hit"
+    assert done["g3"]["key"] == "root#4"
+    assert done["g3"]["units"] == 4
+    assert crep["lazy_branch_misses"] == 1
+    assert crep["materialized_branch_checkpoints"] == 1
+    assert crep["partial_l1_hits"] == 2
+    assert crep["matched_pages_total"] == 8
+
+    pytest.importorskip("simpy")
+    assert heap_out == ws.run(scheduler=SimPyScheduler)
+
+
+@pytest.mark.parametrize(
+    "spec_factory",
+    [
+        lambda: GPU(compute=100, memory=100),
+        lambda: NPU(cube=100, vector=50, memory=100),
+        lambda: TPU(mxu=100, vpu=50, memory=100),
+    ],
+)
+def test_radix_page_and_lazy_branch_with_batcher_across_devices_and_schedulers(spec_factory):
+    # Combined evict_granularity="page" + lazy_branch_checkpoint=True + aux_state_capacity=4
+    # wired to cached_serving_batcher@1 with HeapScheduler == SimPyScheduler parity across GPU/NPU/TPU.
+    w = Workspace(
+        stages=["think", "compute", "restore_setup", "restore", "evict_setup", "writeback", "write_through"],
+        overlap=["restore", "compute"],
+    )
+    dev = w.add("dev0", device(spec_factory()))
+    kv = w.pool("kv", "page", 24)
+    l2 = w.pool("l2", "page", 48)
+    h2d = w.flow("h2d", "B/ns", 64)
+    d2h = w.flow("d2h", "B/ns", 64)
+    clients = w.add("clients", closed_loop_source(stage="think"), scope="clients")
+    cache = w.add(
+        "radix",
+        radix_prefix_cache(
+            kv,
+            l2,
+            h2d,
+            evict_link=d2h,
+            write_policy="write_through",
+            write_through_min_hits=0,
+            write_through_async=True,
+            aux_state_bytes_per_entry=16,
+            aux_state_capacity=4,
+            evict_granularity="page",
+            lazy_branch_checkpoint=True,
+        ),
+        scope="dev0",
+    )
+    sched = w.add(
+        "sched",
+        cached_serving_batcher(
+            kv,
+            max_num_batched_tokens=256,
+            max_num_seqs=1,
+            page_size=16,
+            policy="fcfs",
+        ),
+        scope="dev0",
+    )
+    op = w.add(
+        "op",
+        curve_op(
+            dev.compute(),
+            ref_compute_rate=100,
+            prefill_points=[[1, 10]],
+            decode_points=[[1, 1]],
+            stage="compute",
+        ),
+        scope="dev0",
+    )
+    w.connect(clients["send"], sched["arrive"])
+    w.connect(sched["completed"], clients["done"])
+    w.connect(sched["cache_req"], cache["request"])
+    w.connect(cache["result"], sched["cache_res"])
+    w.connect(sched["dispatch"], op["work"])
+    w.connect(op["done"], sched["step_done"])
+
+    # 3 branching requests sharing "repo/shared" (128 prompt tokens = 8 pages):
+    # b0 cold miss -> b1 lazy-branch miss at "repo/shared" & materializes it -> b2 hits "repo/shared"!
+    w.send(0, clients["arrive"], ["b0", 1, 128, 0, 16, 0, "repo/shared/b0", 16, 0])
+    w.send(5000, clients["arrive"], ["b1", 1, 128, 0, 16, 0, "repo/shared/b1", 16, 0])
+    w.send(10000, clients["arrive"], ["b2", 1, 128, 0, 16, 0, "repo/shared/b2", 16, 0])
+    heap_out = w.run(scheduler=HeapScheduler)
+    crep = heap_out["actor_reports"]["radix"]
+    srep = heap_out["actor_reports"]["sched"]
+
+    assert crep["lazy_branch_misses"] == 1
+    assert crep["materialized_branch_checkpoints"] == 1
+    assert crep["partial_l1_hits"] == 1
+    assert crep["peak_l1_pages"] <= 24
+    assert srep["cache_l1_hits"] == 1
 
     pytest.importorskip("simpy")
     assert heap_out == w.run(scheduler=SimPyScheduler)

@@ -1445,6 +1445,8 @@ def inference_cards():
                 "write_through_async",
                 "aux_state_bytes_per_entry",
                 "aux_state_capacity",
+                "evict_granularity",
+                "lazy_branch_checkpoint",
             ),
             param_specs={
                 "write_policy": "'write_back' (default) | 'write_through' | 'none'.",
@@ -1466,6 +1468,16 @@ def inference_cards():
                     "int>=0 (default 0): 0 = disabled (pure Transformer); >0 = bounded LRU auxiliary "
                     "recurrent-state slots whose eviction truncates usable prefix depth to the "
                     "deepest surviving checkpoint."
+                ),
+                "evict_granularity": (
+                    "'node' (default) | 'page': 'node' evicts whole LRU leaves; 'page' trims only "
+                    "the exact deficit pages from the next eligible clean or L2-backed leaf tail "
+                    "and restores only the missing tail on L2 revisit."
+                ),
+                "lazy_branch_checkpoint": (
+                    "bool (default False): when True, straight-line puts checkpoint only the leaf "
+                    "endpoint; strict ancestors are checkpointed lazily on put after a prior fork "
+                    "get misses them."
                 ),
             },
             layer="device",

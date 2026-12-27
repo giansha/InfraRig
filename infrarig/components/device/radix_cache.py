@@ -109,8 +109,17 @@ class _NodeMeta:
 
 
 @dataclass(frozen=True, slots=True)
+class _TrimSpec:
+    key: str
+    keep_units: int
+    keep_bytes: int
+    trim_units: int
+    trim_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
 class _PendingRadixOp:
-    kind: str  # "put_l1" | "restore_l1" | "pin_l1" | "wt_l2" | "wb_l2"
+    kind: str  # "put_l1" | "restore_l1" | "trim_l1" | "merge_l1" | "pin_l1" | "wt_l2" | "wb_l2"
     op_id: str
     key: str
     total_units: int
@@ -124,6 +133,12 @@ class _PendingRadixOp:
     orig_key: str = ""
     req_units: int = 0
     is_partial: bool = False
+    trimmed_specs: tuple[_TrimSpec, ...] = ()
+    evict_reply: tuple[str, str, int] | None = None  # (op_id, key, freed)
+    # Tail-only restore metadata: (key, restore_units, restore_bytes, full_units, old_l1_ref | None)
+    restore_node_plans: tuple[tuple[str, int, int, int, ObjectRef | None], ...] = ()
+    # For merge_l1: (restored_keys, xfer_bytes, matched_units, is_partial, req_units, orig_key)
+    merge_meta: tuple[tuple[str, ...], int, int, bool, int, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +157,10 @@ class _ActiveRadixTransfer:
     l1_ancestor_units: int = 0
     req_units: int = 0
     is_partial: bool = False
+    # Tail-only restore metadata: (key, restore_units, restore_bytes, full_units, old_l1_ref | None)
+    restore_node_plans: tuple[tuple[str, int, int, int, ObjectRef | None], ...] = ()
+    tail_l1_leases: tuple[int, ...] = ()
+    orig_key: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,6 +170,9 @@ class _RadixState:
     l1_lru: tuple[str, ...] = ()
     l2_lru: tuple[str, ...] = ()
     node_meta: dict[str, _NodeMeta] = field(default_factory=dict)
+    trimmed_tails: dict[str, tuple[int, int]] = field(default_factory=dict)
+    checkpointed_nodes: frozenset[str] = frozenset()
+    pending_branch_checkpoints: frozenset[str] = frozenset()
     l1_dirty: frozenset[str] = frozenset()
     writing_back: frozenset[str] = frozenset()
     restoring: frozenset[str] = frozenset()
@@ -181,6 +203,10 @@ class _RadixState:
     matched_pages_total: int = 0
     requested_pages_total: int = 0
     aux_state_evictions: int = 0
+    page_trimmed_evictions: int = 0
+    trimmed_pages_total: int = 0
+    lazy_branch_misses: int = 0
+    materialized_branch_checkpoints: int = 0
     peak_l1_pages: int = 0
     peak_l2_pages: int = 0
     peak_aux_state_slots: int = 0
@@ -208,9 +234,41 @@ def _pinned_node_keys(state: _RadixState) -> set[str]:
 def _prune_meta(state: _RadixState) -> _RadixState:
     live = {k for k, _ in state.l1.entries} | {k for k, _ in state.l2.entries}
     live |= state.writing_back | state.restoring | state.putting | state.wt_in_flight
-    if len(live) == len(state.node_meta):
+    l1_live = {k for k, _ in state.l1.entries} | state.putting | state.restoring
+    node_meta = (
+        state.node_meta
+        if len(live) == len(state.node_meta)
+        else {k: v for k, v in state.node_meta.items() if k in live}
+    )
+    trimmed_tails = (
+        state.trimmed_tails
+        if all(k in l1_live for k in state.trimmed_tails)
+        else {k: v for k, v in state.trimmed_tails.items() if k in l1_live}
+    )
+    checkpointed_nodes = (
+        state.checkpointed_nodes
+        if state.checkpointed_nodes <= live
+        else (state.checkpointed_nodes & live)
+    )
+    pending_branch_checkpoints = (
+        state.pending_branch_checkpoints
+        if state.pending_branch_checkpoints <= live
+        else (state.pending_branch_checkpoints & live)
+    )
+    if (
+        node_meta is state.node_meta
+        and trimmed_tails is state.trimmed_tails
+        and checkpointed_nodes is state.checkpointed_nodes
+        and pending_branch_checkpoints is state.pending_branch_checkpoints
+    ):
         return state
-    return replace(state, node_meta={k: v for k, v in state.node_meta.items() if k in live})
+    return replace(
+        state,
+        node_meta=node_meta,
+        trimmed_tails=trimmed_tails,
+        checkpointed_nodes=checkpointed_nodes,
+        pending_branch_checkpoints=pending_branch_checkpoints,
+    )
 
 
 def radix_prefix_cache(ctx: Binding):
@@ -259,6 +317,28 @@ def radix_prefix_cache(ctx: Binding):
           unpinned slot is evicted (``aux_state_evictions += 1``), shrinking usable LPM depth for
           that branch without freeing KV pages.
 
+        - **Page-level partial tail eviction (``evict_granularity='page'``)**:
+          First reclaims whole unpinned LRU leaves with ``u_v <= deficit``. If a positive deficit
+          remains and the next eligible unpinned LRU leaf ``v`` satisfies ``u_v > deficit``, a
+          dirty leaf without an L2 backup under ``write_back`` is written back whole first;
+          otherwise only ``trim_u = deficit`` tail pages are trimmed, retaining
+          ``keep_u = u_v - trim_u >= 1`` pages via atomic ``Retire`` + ``Allocate(l1_pool, keep_u)``
+          while preserving ``v``'s LRU position and recording cumulative ``(trimmed_u, trimmed_b)``
+          with exact proportional integer byte accounting (``keep_b = cur_b * keep_u // cur_u``,
+          ``trim_b = cur_b - keep_b``). On subsequent ``get``, an L2-backed trimmed node restores
+          only its missing tail ``restore_u = full_u - keep_u`` (``restore_b + aux_state_bytes_per_entry``)
+          over ``restore_link`` before atomically merging back to ``full_u``; an unbacked trimmed
+          node returns a partial L1 hit of ``ancestor_units + keep_u``.
+
+        - **Lazy branching checkpoints (``lazy_branch_checkpoint=True``)**:
+          Models hybrid recurrent-state + KV radix trees that defer intermediate checkpoints until
+          a second branch actually forks at a node. On ``put(c_0, ..., c_{m-1})``, only the leaf
+          endpoint ``c_{m-1}`` is unconditionally marked checkpointed; strict ancestors ``c_j``
+          (``j < m - 1``) are materialized only if already checkpointed or flagged pending by a
+          prior fork miss. On ``get``, if the deepest KV-matched node ``c_k`` is an uncheckpointed
+          strict ancestor, ``c_k`` is flagged pending (``lazy_branch_misses += 1``) and usable
+          depth truncates to the deepest strict ancestor holding a live checkpoint (or ``0``).
+
         - **Pin / Unpin & Write policies**:
           ``pin(k)`` atomically acquires ``Borrow(READ)`` leases on every node in ``P(k)``;
           ``unpin(k)`` releases the entire chain. ``write_through`` copies nodes to L2 on
@@ -271,7 +351,9 @@ def radix_prefix_cache(ctx: Binding):
     Reference(s):
         - Hierarchical prefix-tree KV caching with reference-counted / lease-protected leaf-first
           LRU eviction, two-tier offload/restore, and hit-threshold admission.
-        - Coupled recurrent-state slot LRU for hybrid state-space / linear-attention models.
+        - Coupled recurrent-state slot LRU and lazy fork-point checkpointing for hybrid
+          attention + recurrent-state prefix caching.
+        - Page-level partial tail eviction and tail-only L2 restore for long-context prefix reuse.
 
     Applicability:
         Multi-turn branching workloads, shared repository/system prefixes, two-tier L1/L2 KV
@@ -284,6 +366,8 @@ def radix_prefix_cache(ctx: Binding):
           separate host overhead stages if modeling host metadata stalls).
         - ``aux_state_bytes_per_entry`` is added once per restore, write-back, or write-through
           transfer ``Flow`` rather than per individual KV page.
+        - Partial tail eviction trims strictly from the logical tail of a leaf node and preserves
+          its single-object slot representation upon tail-only L2 merge.
     """
     required = {"write_policy", "restore_overhead_ns", "evict_overhead_ns"}
     optional = {
@@ -291,6 +375,8 @@ def radix_prefix_cache(ctx: Binding):
         "write_through_async",
         "aux_state_bytes_per_entry",
         "aux_state_capacity",
+        "evict_granularity",
+        "lazy_branch_checkpoint",
     }
     p = ctx.params
     if (
@@ -302,6 +388,8 @@ def radix_prefix_cache(ctx: Binding):
         or not isinstance(p.get("write_through_async", False), bool)
         or not _nonneg_int(p.get("aux_state_bytes_per_entry", 0))
         or not _nonneg_int(p.get("aux_state_capacity", 0))
+        or p.get("evict_granularity", "node") not in ("node", "page")
+        or not isinstance(p.get("lazy_branch_checkpoint", False), bool)
     ):
         raise ValueError("invalid radix_prefix_cache parameters")
 
@@ -312,6 +400,8 @@ def radix_prefix_cache(ctx: Binding):
     write_through_async = p.get("write_through_async", False)
     aux_state_bytes = p.get("aux_state_bytes_per_entry", 0)
     aux_state_capacity = p.get("aux_state_capacity", 0)
+    evict_granularity = p.get("evict_granularity", "node")
+    lazy_branch_checkpoint = p.get("lazy_branch_checkpoint", False)
     _ = write_through_async
     l1_pool = ctx.resources["l1_pool"]
     l2_pool = ctx.resources["l2_pool"]
@@ -330,6 +420,7 @@ def radix_prefix_cache(ctx: Binding):
             return _with_radix_peaks(replace(state, aux_lru=_touch(state.aux_lru, key)))
         aux_lru = state.aux_lru
         evicted = state.aux_state_evictions
+        checkpointed = state.checkpointed_nodes
         pinned = _pinned_node_keys(state)
         while len(aux_lru) >= aux_state_capacity:
             victim = next((k for k in aux_lru if k not in pinned and k != key), None)
@@ -337,11 +428,112 @@ def radix_prefix_cache(ctx: Binding):
                 break
             aux_lru = _drop_lru(aux_lru, victim)
             evicted += 1
+            if lazy_branch_checkpoint:
+                checkpointed = checkpointed - {victim}
         if len(aux_lru) < aux_state_capacity:
             aux_lru = (*aux_lru, key)
         return _with_radix_peaks(
-            replace(state, aux_lru=aux_lru, aux_state_evictions=evicted)
+            replace(
+                state,
+                aux_lru=aux_lru,
+                aux_state_evictions=evicted,
+                checkpointed_nodes=checkpointed,
+            )
         )
+
+    def _record_put_checkpoints(state: _RadixState, chain: tuple[str, ...]) -> _RadixState:
+        if not lazy_branch_checkpoint:
+            return _acquire_aux_slot(state, chain[-1])
+        checkpointed = state.checkpointed_nodes
+        pending_cp = state.pending_branch_checkpoints
+        materialized = state.materialized_branch_checkpoints
+        cur = state
+        # Materialize strict ancestors only if flagged pending by a prior fork miss.
+        for anc in chain[:-1]:
+            if anc in pending_cp:
+                pending_cp = pending_cp - {anc}
+                checkpointed = checkpointed | {anc}
+                materialized += 1
+                cur = replace(
+                    cur,
+                    checkpointed_nodes=checkpointed,
+                    pending_branch_checkpoints=pending_cp,
+                    materialized_branch_checkpoints=materialized,
+                )
+                cur = _acquire_aux_slot(cur, anc)
+                checkpointed = cur.checkpointed_nodes
+                pending_cp = cur.pending_branch_checkpoints
+        leaf = chain[-1]
+        checkpointed = checkpointed | {leaf}
+        pending_cp = pending_cp - {leaf}
+        cur = replace(
+            cur,
+            checkpointed_nodes=checkpointed,
+            pending_branch_checkpoints=pending_cp,
+            materialized_branch_checkpoints=materialized,
+        )
+        return _acquire_aux_slot(cur, leaf)
+
+    def _install_trimmed_nodes(
+        cur: _RadixState,
+        trimmed_specs: tuple[_TrimSpec, ...],
+        allocs: tuple[ObjectRef, ...],
+        leases: tuple[int, ...],
+    ) -> tuple[_RadixState, list]:
+        l1 = cur.l1
+        trimmed_tails = dict(cur.trimmed_tails)
+        ver = cur.next_version
+        effects: list = []
+        trimmed_keys: set[str] = set()
+        trim_count = 0
+        trim_pages = 0
+        for spec, ref, write_lease in zip(trimmed_specs, allocs, leases):
+            l1 = l1.install(spec.key, ref, ver, spec.keep_units)
+            prev_tu, prev_tb = trimmed_tails.get(spec.key, (0, 0))
+            trimmed_tails[spec.key] = (prev_tu + spec.trim_units, prev_tb + spec.trim_bytes)
+            effects.append(Publish(ref, ver, (actor,)))
+            effects.append(Release(write_lease))
+            trimmed_keys.add(spec.key)
+            trim_count += 1
+            trim_pages += spec.trim_units
+            ver += 1
+        cur = _with_radix_peaks(
+            replace(
+                cur,
+                l1=l1,
+                trimmed_tails=trimmed_tails,
+                putting=cur.putting - trimmed_keys,
+                next_version=ver,
+                page_trimmed_evictions=cur.page_trimmed_evictions + trim_count,
+                trimmed_pages_total=cur.trimmed_pages_total + trim_pages,
+            )
+        )
+        return cur, effects
+
+    def _emit_standalone_trim(
+        state: _RadixState,
+        trimmed_specs: tuple[_TrimSpec, ...],
+        *,
+        evict_reply: tuple[str, str, int] | None = None,
+    ) -> tuple[_RadixState, list]:
+        if not trimmed_specs:
+            return state, []
+        state, attempt = _next_attempt(state, "trim")
+        pending = {
+            **state.pending_acquires,
+            attempt: _PendingRadixOp(
+                kind="trim_l1",
+                op_id=evict_reply[0] if evict_reply is not None else f"trim_{attempt[1]}",
+                key=trimmed_specs[0].key,
+                total_units=sum(s.keep_units for s in trimmed_specs),
+                total_bytes=0,
+                trimmed_specs=trimmed_specs,
+                evict_reply=evict_reply,
+            ),
+        }
+        state = replace(state, pending_acquires=pending)
+        claims = tuple(Allocate(l1_pool, s.keep_units) for s in trimmed_specs)
+        return state, [Acquire(attempt, claims, mode="ATOMIC", on_busy="REJECT")]
 
     def _plan_node_specs(
         state: _RadixState, key: str, total_units: int, total_bytes: int
@@ -476,18 +668,23 @@ def radix_prefix_cache(ctx: Binding):
         l1_dirty = state.l1_dirty
         l1_hits_by_key = state.l1_hits_by_key
         aux_lru = state.aux_lru
+        trimmed_tails = state.trimmed_tails
+        putting = state.putting
         evicted = state.l1_evictions
         wb_started = False
         attempted_wb: set[str] = set()
+        trimmed_specs: list[_TrimSpec] = []
 
         while free < units:
             parents = _parent_set(l1)
+            deficit = units - free
             made_progress = False
             for victim in tuple(l1_lru):
                 if (
                     victim in exclude
                     or victim in parents
                     or victim in state.writing_back
+                    or victim in putting
                     or victim in attempted_wb
                 ):
                     continue
@@ -496,6 +693,8 @@ def radix_prefix_cache(ctx: Binding):
                     l1_lru = _drop_lru(l1_lru, victim)
                     made_progress = True
                     break
+                if evict_granularity == "page" and entry.units > deficit:
+                    continue
                 obj = view.object(entry.ref)
                 if obj is None or obj.retiring or obj.has_writer:
                     continue
@@ -515,6 +714,8 @@ def radix_prefix_cache(ctx: Binding):
                         l1_dirty=l1_dirty,
                         l1_hits_by_key=l1_hits_by_key,
                         aux_lru=aux_lru,
+                        trimmed_tails=trimmed_tails,
+                        putting=putting,
                         l1_evictions=evicted,
                     )
                     state, wb_eff = _start_writeback(state, victim, view)
@@ -529,6 +730,8 @@ def radix_prefix_cache(ctx: Binding):
                         state.aux_lru,
                         state.l1_evictions,
                     )
+                    trimmed_tails = state.trimmed_tails
+                    putting = state.putting
                     made_progress = True
                     break
                 if rel.get(entry.ref, 0) == 0:
@@ -542,11 +745,94 @@ def radix_prefix_cache(ctx: Binding):
                     l1_dirty = l1_dirty - {victim}
                     l1_hits_by_key = _drop_dict(l1_hits_by_key, victim)
                     aux_lru = _drop_lru(aux_lru, victim)
+                    trimmed_tails = _drop_dict(trimmed_tails, victim)
                     effects.append(retire)
                     free += entry.units
                     evicted += 1
                     made_progress = True
                     break
+            if not made_progress and evict_granularity == "page" and free < units:
+                deficit = units - free
+                for victim in tuple(l1_lru):
+                    if (
+                        victim in exclude
+                        or victim in parents
+                        or victim in state.writing_back
+                        or victim in putting
+                        or victim in attempted_wb
+                    ):
+                        continue
+                    entry = l1._find(victim)
+                    if entry is None or entry.units <= deficit:
+                        continue
+                    obj = view.object(entry.ref)
+                    if obj is None or obj.retiring or obj.has_writer:
+                        continue
+                    effective_readers = obj.reader_count - rel.get(entry.ref, 0)
+                    if effective_readers > 0:
+                        continue
+                    needs_wb = (
+                        write_policy == "write_back"
+                        and victim in l1_dirty
+                        and state.l2._find(victim) is None
+                    )
+                    if needs_wb:
+                        state = replace(
+                            state,
+                            l1=l1,
+                            l1_lru=l1_lru,
+                            l1_dirty=l1_dirty,
+                            l1_hits_by_key=l1_hits_by_key,
+                            aux_lru=aux_lru,
+                            trimmed_tails=trimmed_tails,
+                            putting=putting,
+                            l1_evictions=evicted,
+                        )
+                        state, wb_eff = _start_writeback(state, victim, view)
+                        effects.extend(wb_eff)
+                        wb_started = True
+                        attempted_wb.add(victim)
+                        l1, l1_lru, l1_dirty, l1_hits_by_key, aux_lru, evicted = (
+                            state.l1,
+                            state.l1_lru,
+                            state.l1_dirty,
+                            state.l1_hits_by_key,
+                            state.aux_lru,
+                            state.l1_evictions,
+                        )
+                        trimmed_tails = state.trimmed_tails
+                        putting = state.putting
+                        made_progress = True
+                        break
+                    trim_units = deficit
+                    keep_units = entry.units - trim_units
+                    meta = state.node_meta.get(victim)
+                    prev_tu, prev_tb = trimmed_tails.get(victim, (0, 0))
+                    full_bytes = meta.size_bytes if meta is not None else 0
+                    cur_bytes = max(0, full_bytes - prev_tb)
+                    keep_bytes = cur_bytes * keep_units // entry.units
+                    trim_bytes = cur_bytes - keep_bytes
+                    if rel.get(entry.ref, 0) == 0:
+                        nxt_l1, retire = l1.evict(victim, view)
+                    else:
+                        remaining = tuple(pair for pair in l1.entries if pair[0] != victim)
+                        nxt_l1, retire = SlotCache(remaining), Retire(entry.ref)
+                    if retire is not None:
+                        l1 = nxt_l1
+                        putting = putting | {victim}
+                        effects.append(retire)
+                        trimmed_specs.append(
+                            _TrimSpec(
+                                key=victim,
+                                keep_units=keep_units,
+                                keep_bytes=keep_bytes,
+                                trim_units=trim_units,
+                                trim_bytes=trim_bytes,
+                            )
+                        )
+                        free += trim_units
+                        made_progress = True
+                        break
             if not made_progress:
                 break
 
@@ -558,10 +844,12 @@ def radix_prefix_cache(ctx: Binding):
                 l1_dirty=l1_dirty,
                 l1_hits_by_key=l1_hits_by_key,
                 aux_lru=aux_lru,
+                trimmed_tails=trimmed_tails,
+                putting=putting,
                 l1_evictions=evicted,
             )
         )
-        return nxt, effects, free, wb_started
+        return nxt, effects, free, wb_started, tuple(trimmed_specs)
 
     def _schedule_write_through_nodes(
         state: _RadixState, op_id: str, keys: tuple[str, ...], view
@@ -570,7 +858,7 @@ def radix_prefix_cache(ctx: Binding):
         if write_policy != "write_through":
             return state, effects
         for k in keys:
-            if k in state.wt_in_flight or k in state.writing_back:
+            if k in state.wt_in_flight or k in state.writing_back or k in state.trimmed_tails:
                 continue
             entry1 = state.l1._find(k)
             if entry1 is None:
@@ -617,7 +905,14 @@ def radix_prefix_cache(ctx: Binding):
         for k in chain:
             if k in state.putting:
                 return l1_depth, l1_depth, 0, True, False
-            if state.l1.lookup(k, view) is not None:
+            if k in state.restoring:
+                return l1_depth, l1_depth, 0, False, True
+            hit1 = state.l1.lookup(k, view)
+            if hit1 is not None:
+                hit2 = state.l2.lookup(k, view)
+                if hit2 is not None and hit2.units > hit1.units:
+                    # Stop full L1 depth before a trimmed L2-backed node so tail-only restore triggers.
+                    break
                 l1_depth += 1
             else:
                 break
@@ -642,6 +937,16 @@ def radix_prefix_cache(ctx: Binding):
 
         return l1_depth, l2_depth, usable_l1_depth, False, False
 
+    def _usable_checkpoint_depth(
+        state: _RadixState, chain: tuple[str, ...], max_depth: int
+    ) -> int:
+        aux_set = set(state.aux_lru) if aux_state_capacity > 0 else None
+        for d in range(max_depth, 0, -1):
+            node = chain[d - 1]
+            if node in state.checkpointed_nodes and (aux_set is None or node in aux_set):
+                return d
+        return 0
+
     def _handle_op(
         state: _RadixState,
         payload: tuple,
@@ -655,6 +960,13 @@ def radix_prefix_cache(ctx: Binding):
         if action == "probe":
             chain = _prefix_chain(key)
             l1_depth, l2_depth, usable_l1, _, _ = _lpm_depths(state, chain, view)
+            if lazy_branch_checkpoint:
+                match_depth = max(l1_depth, l2_depth)
+                if 0 < match_depth < len(chain) and chain[match_depth - 1] not in state.checkpointed_nodes:
+                    fallback_d = _usable_checkpoint_depth(state, chain, match_depth - 1)
+                    l1_depth = min(l1_depth, fallback_d)
+                    l2_depth = min(l2_depth, fallback_d)
+                    usable_l1 = min(usable_l1, fallback_d)
             if l2_depth > l1_depth:
                 matched_key = chain[l2_depth - 1]
                 total_u = sum(
@@ -725,7 +1037,7 @@ def radix_prefix_cache(ctx: Binding):
         if action == "evict":
             base_free = view.pool(l1_pool).free
             target = base_free + units
-            state, evict_eff, after_free, wb_started = _free_l1_for(
+            state, evict_eff, after_free, wb_started, trimmed_specs = _free_l1_for(
                 state,
                 target,
                 set(),
@@ -734,6 +1046,11 @@ def radix_prefix_cache(ctx: Binding):
                 released_reads=released_reads,
             )
             freed = max(0, after_free - base_free)
+            if trimmed_specs:
+                state, trim_eff = _emit_standalone_trim(
+                    state, trimmed_specs, evict_reply=(op_id, key, freed)
+                )
+                return state, [*evict_eff, *trim_eff]
             if freed == 0 and wb_started:
                 return replace(state, blocked=(*state.blocked, payload)), evict_eff
             return state, [
@@ -750,34 +1067,75 @@ def radix_prefix_cache(ctx: Binding):
             if wait_put or wait_restore:
                 return replace(state, blocked=(*state.blocked, payload)), []
 
+            if lazy_branch_checkpoint:
+                match_depth = max(l1_depth, l2_depth)
+                if 0 < match_depth < len(chain):
+                    fork_key = chain[match_depth - 1]
+                    if fork_key not in state.checkpointed_nodes:
+                        state = replace(
+                            state,
+                            pending_branch_checkpoints=state.pending_branch_checkpoints
+                            | {fork_key},
+                            lazy_branch_misses=state.lazy_branch_misses + 1,
+                        )
+                        fallback_d = _usable_checkpoint_depth(state, chain, match_depth - 1)
+                        l1_depth = min(l1_depth, fallback_d)
+                        l2_depth = min(l2_depth, fallback_d)
+                        usable_l1 = min(usable_l1, fallback_d)
+
             if l2_depth > l1_depth:
                 l1_ancestors = chain[:l1_depth]
                 l1_anc_entries = [state.l1.lookup(k, view) for k in l1_ancestors]
                 l1_anc_units = sum(e.units for e in l1_anc_entries if e is not None)
                 suffix = chain[l1_depth:l2_depth]
                 suffix_specs: list[tuple[str, int, int]] = []
+                restore_node_plans: list[tuple[str, int, int, int, ObjectRef | None]] = []
                 l2_refs: list[ObjectRef] = []
-                restore_units = 0
+                tail_l1_refs: list[ObjectRef] = []
+                alloc_restore_units = 0
+                full_restore_units = 0
                 for k in suffix:
                     hit2 = state.l2.lookup(k, view)
                     assert hit2 is not None
+                    hit1 = state.l1.lookup(k, view)
                     meta = state.node_meta.get(k)
-                    b = meta.size_bytes if meta is not None else 0
-                    suffix_specs.append((k, hit2.units, b))
+                    full_b = meta.size_bytes if meta is not None else 0
+                    if hit1 is not None and hit2.units > hit1.units:
+                        obj1 = view.object(hit1.ref)
+                        if obj1 is None or obj1.retiring or obj1.has_writer:
+                            return replace(state, blocked=(*state.blocked, payload)), []
+                        restore_u = hit2.units - hit1.units
+                        trimmed = state.trimmed_tails.get(k)
+                        if trimmed is not None and trimmed[0] == restore_u:
+                            restore_b = trimmed[1]
+                        else:
+                            keep_b = full_b * hit1.units // hit2.units
+                            restore_b = max(0, full_b - keep_b)
+                        suffix_specs.append((k, restore_u, restore_b))
+                        restore_node_plans.append((k, restore_u, restore_b, hit2.units, hit1.ref))
+                        tail_l1_refs.append(hit1.ref)
+                        alloc_restore_units += restore_u
+                    else:
+                        suffix_specs.append((k, hit2.units, full_b))
+                        restore_node_plans.append((k, hit2.units, full_b, hit2.units, None))
+                        alloc_restore_units += hit2.units
                     l2_refs.append(hit2.ref)
-                    restore_units += hit2.units
-                if restore_units > view.pool(l1_pool).capacity:
+                    full_restore_units += hit2.units
+                if full_restore_units > view.pool(l1_pool).capacity:
                     raise RuntimeError(f"{actor}: restore units exceed l1_pool capacity")
                 exclude = set(chain[:l2_depth])
-                state, evict_eff, free, wb_started = _free_l1_for(
+                state, evict_eff, free, wb_started, trimmed_specs = _free_l1_for(
                     state,
-                    restore_units,
+                    alloc_restore_units,
                     exclude,
                     view,
                     extra_free=extra_l1_free,
                     released_reads=released_reads,
                 )
-                if free < restore_units:
+                if free < alloc_restore_units:
+                    if trimmed_specs:
+                        state, trim_eff = _emit_standalone_trim(state, trimmed_specs)
+                        evict_eff.extend(trim_eff)
                     if (
                         not wb_started
                         and not state.writing_back
@@ -794,7 +1152,7 @@ def radix_prefix_cache(ctx: Binding):
                         raise RuntimeError(f"{actor}: cannot free L1 space for {key!r}")
                     return replace(state, blocked=(*state.blocked, payload)), evict_eff
                 is_partial = (chain[l2_depth - 1] != key) or (
-                    l1_anc_units + restore_units < units
+                    l1_anc_units + full_restore_units < units
                 )
                 state, attempt = _next_attempt(state, "restore")
                 pending = {
@@ -803,7 +1161,7 @@ def radix_prefix_cache(ctx: Binding):
                         kind="restore_l1",
                         op_id=op_id,
                         key=chain[l2_depth - 1],
-                        total_units=l1_anc_units + restore_units,
+                        total_units=l1_anc_units + full_restore_units,
                         total_bytes=sum(b for _, _, b in suffix_specs),
                         chain=chain[:l2_depth],
                         node_specs=tuple(suffix_specs),
@@ -813,6 +1171,8 @@ def radix_prefix_cache(ctx: Binding):
                         orig_key=key,
                         req_units=units,
                         is_partial=is_partial,
+                        trimmed_specs=trimmed_specs,
+                        restore_node_plans=tuple(restore_node_plans),
                     ),
                 }
                 state = replace(
@@ -821,11 +1181,14 @@ def radix_prefix_cache(ctx: Binding):
                     restoring=state.restoring | set(suffix),
                     pending_acquires=pending,
                 )
-                # Borrow L1 ancestors (if any), Borrow L2 suffix nodes, Allocate L1 suffix nodes.
+                # Borrow L1 ancestors, Borrow trimmed L1 heads, Borrow L2 suffix, Allocate L1 suffix/tails,
+                # and atomically re-allocate any trimmed victim heads.
                 claims = (
                     *(Borrow(e.ref, "READ") for e in l1_anc_entries if e is not None),
+                    *(Borrow(ref, "READ") for ref in tail_l1_refs),
                     *(Borrow(ref, "READ") for ref in l2_refs),
                     *(Allocate(l1_pool, u) for _, u, _ in suffix_specs),
+                    *(Allocate(l1_pool, s.keep_units) for s in trimmed_specs),
                 )
                 return state, [
                     *evict_eff,
@@ -884,18 +1247,18 @@ def radix_prefix_cache(ctx: Binding):
 
             chain, node_specs = _plan_node_specs(state, key, units, size_bytes)
             missing_specs = [
-                (k, u, b) for k, u, b in node_specs if state.l1.lookup(k, view) is None
+                (k, u, b) for k, u, b in node_specs if state.l1._find(k) is None
             ]
             replace_eff: list = []
             reclaimed = 0
 
             if not missing_specs:
-                current_total = sum(state.l1.lookup(k, view).units for k in chain)
-                leaf = state.l1.lookup(key, view)
+                current_total = sum(state.l1._find(k).units for k in chain)
+                leaf = state.l1._find(key)
                 assert leaf is not None
                 if units <= current_total:
                     state = replace(state, l1_lru=_touch_many(state.l1_lru, chain))
-                    state = _acquire_aux_slot(state, key)
+                    state = _record_put_checkpoints(state, chain)
                     return state, [
                         Emit(
                             "result",
@@ -919,7 +1282,7 @@ def radix_prefix_cache(ctx: Binding):
                     or new_leaf_units > view.pool(l1_pool).capacity
                 ):
                     state = replace(state, l1_lru=_touch_many(state.l1_lru, chain))
-                    state = _acquire_aux_slot(state, key)
+                    state = _record_put_checkpoints(state, chain)
                     return state, [
                         Emit(
                             "result",
@@ -937,6 +1300,7 @@ def radix_prefix_cache(ctx: Binding):
                     l1_lru=_drop_lru(state.l1_lru, key),
                     l1_dirty=state.l1_dirty - {key},
                     l1_hits_by_key=_drop_dict(state.l1_hits_by_key, key),
+                    trimmed_tails=_drop_dict(state.trimmed_tails, key),
                 )
                 replace_eff.append(Retire(leaf.ref))
                 reclaimed = leaf.units
@@ -949,7 +1313,7 @@ def radix_prefix_cache(ctx: Binding):
                     Emit("result", (op_id, key, "miss", 0, 0, None, 0)),
                 ]
             exclude = set(chain)
-            state, evict_eff, free, wb_started = _free_l1_for(
+            state, evict_eff, free, wb_started, trimmed_specs = _free_l1_for(
                 state,
                 alloc_units,
                 exclude,
@@ -958,6 +1322,9 @@ def radix_prefix_cache(ctx: Binding):
                 released_reads=released_reads,
             )
             if free < alloc_units:
+                if trimmed_specs:
+                    state, trim_eff = _emit_standalone_trim(state, trimmed_specs)
+                    evict_eff.extend(trim_eff)
                 if (
                     not wb_started
                     and not state.writing_back
@@ -990,6 +1357,7 @@ def radix_prefix_cache(ctx: Binding):
                     total_bytes=size_bytes,
                     chain=chain,
                     node_specs=tuple(missing_specs),
+                    trimmed_specs=trimmed_specs,
                 ),
             }
             missing_keys = {k for k, _, _ in missing_specs}
@@ -998,7 +1366,10 @@ def radix_prefix_cache(ctx: Binding):
                 putting=state.putting | missing_keys,
                 pending_acquires=pending,
             )
-            claims = tuple(Allocate(l1_pool, u) for _, u, _ in missing_specs)
+            claims = (
+                *(Allocate(l1_pool, u) for _, u, _ in missing_specs),
+                *(Allocate(l1_pool, s.keep_units) for s in trimmed_specs),
+            )
             return state, [
                 *replace_eff,
                 *evict_eff,
@@ -1048,9 +1419,12 @@ def radix_prefix_cache(ctx: Binding):
         l1_anc_units: int,
         req_units: int,
         is_partial: bool,
+        restore_node_plans: tuple[tuple[str, int, int, int, ObjectRef | None], ...] = (),
+        tail_l1_leases: tuple[int, ...] = (),
+        orig_key: str = "",
     ):
         xfer_bytes = base_bytes + aux_state_bytes
-        all_leases = (*l1_anc_leases, *l2_leases, *l1_leases)
+        all_leases = (*l1_anc_leases, *tail_l1_leases, *l2_leases, *l1_leases)
         if restore_overhead > 0:
             name = f"{actor}:{op_id}:restore_setup"
             return (
@@ -1070,6 +1444,9 @@ def radix_prefix_cache(ctx: Binding):
                     l1_ancestor_units=l1_anc_units,
                     req_units=req_units,
                     is_partial=is_partial,
+                    restore_node_plans=restore_node_plans,
+                    tail_l1_leases=tail_l1_leases,
+                    orig_key=orig_key,
                 ),
                 Start(name, Fixed(restore_overhead), all_leases, correlation_ids=(op_id,)),
             )
@@ -1092,6 +1469,9 @@ def radix_prefix_cache(ctx: Binding):
                 l1_ancestor_units=l1_anc_units,
                 req_units=req_units,
                 is_partial=is_partial,
+                restore_node_plans=restore_node_plans,
+                tail_l1_leases=tail_l1_leases,
+                orig_key=orig_key,
             ),
             Start(name, work, all_leases, correlation_ids=(op_id,)),
         )
@@ -1205,20 +1585,40 @@ def radix_prefix_cache(ctx: Binding):
                     ),
                 )
 
+            if req.kind == "trim_l1":
+                cur, effects = _install_trimmed_nodes(
+                    cur, req.trimmed_specs, event.allocations, event.leases
+                )
+                if req.evict_reply is not None:
+                    e_op_id, e_key, freed = req.evict_reply
+                    effects.append(
+                        Emit("result", (e_op_id, e_key, "evicted", freed, 0, None, 0))
+                    )
+                cur, more = _retry_blocked(cur, view)
+                effects.extend(more)
+                return cur, tuple(effects)
+
             if req.kind == "put_l1":
+                n_new = len(req.node_specs)
+                new_allocs = event.allocations[:n_new]
+                new_leases = event.leases[:n_new]
+                trim_allocs = event.allocations[n_new:]
+                trim_leases = event.leases[n_new:]
                 l1 = cur.l1
                 meta = dict(cur.node_meta)
                 l1_dirty = cur.l1_dirty
+                trimmed_tails = cur.trimmed_tails
                 ver = cur.next_version
                 effects: list = []
                 new_keys: list[str] = []
                 leaf_ref = None
                 leaf_ver = 0
                 for (k, u, b), ref, write_lease in zip(
-                    req.node_specs, event.allocations, event.leases
+                    req.node_specs, new_allocs, new_leases
                 ):
                     meta[k] = _NodeMeta(u, b, ver)
                     l1 = l1.install(k, ref, ver, u)
+                    trimmed_tails = _drop_dict(trimmed_tails, k)
                     if write_policy == "write_back":
                         l1_dirty = l1_dirty | {k}
                     effects.append(Publish(ref, ver, (actor,)))
@@ -1238,12 +1638,18 @@ def radix_prefix_cache(ctx: Binding):
                     l1=l1,
                     l1_lru=_touch_many(cur.l1_lru, req.chain),
                     node_meta=meta,
+                    trimmed_tails=trimmed_tails,
                     l1_dirty=l1_dirty,
                     putting=cur.putting - set(new_keys),
                     next_version=ver,
                     puts=cur.puts + 1,
                 )
-                cur = _acquire_aux_slot(cur, req.key)
+                if req.trimmed_specs:
+                    cur, trim_eff = _install_trimmed_nodes(
+                        cur, req.trimmed_specs, trim_allocs, trim_leases
+                    )
+                    effects.extend(trim_eff)
+                cur = _record_put_checkpoints(cur, req.chain)
                 cur = _with_radix_peaks(cur)
                 effects.append(
                     Emit(
@@ -1286,16 +1692,26 @@ def radix_prefix_cache(ctx: Binding):
 
             if req.kind == "restore_l1":
                 n_anc = len(req.l1_ancestor_keys)
+                n_tail = sum(1 for p in req.restore_node_plans if p[4] is not None)
                 n_suf = len(req.node_specs)
                 l1_anc_leases = event.leases[:n_anc]
-                l2_leases = event.leases[n_anc : n_anc + n_suf]
-                l1_leases = event.leases[n_anc + n_suf :]
+                tail_l1_leases = event.leases[n_anc : n_anc + n_tail]
+                l2_leases = event.leases[n_anc + n_tail : n_anc + n_tail + n_suf]
+                l1_leases = event.leases[n_anc + n_tail + n_suf : n_anc + n_tail + 2 * n_suf]
+                l1_allocs = event.allocations[:n_suf]
+                trim_allocs = event.allocations[n_suf:]
+                trim_leases = event.leases[n_anc + n_tail + 2 * n_suf :]
+                trim_eff: list = []
+                if req.trimmed_specs:
+                    cur, trim_eff = _install_trimmed_nodes(
+                        cur, req.trimmed_specs, trim_allocs, trim_leases
+                    )
                 name, xfer, start = _start_restore_transfer(
                     req.op_id,
                     req.key,
                     req.total_units,
                     req.total_bytes,
-                    event.allocations,
+                    l1_allocs,
                     l1_leases,
                     req.l2_refs,
                     l2_leases,
@@ -1304,9 +1720,101 @@ def radix_prefix_cache(ctx: Binding):
                     req.l1_ancestor_units,
                     req_units=req.req_units,
                     is_partial=req.is_partial,
+                    restore_node_plans=req.restore_node_plans,
+                    tail_l1_leases=tail_l1_leases,
+                    orig_key=req.orig_key,
                 )
                 active = {**cur.active_transfers, name: xfer}
-                return replace(cur, active_transfers=active), (start,)
+                return replace(cur, active_transfers=active), (*trim_eff, start)
+
+            if req.kind == "merge_l1":
+                assert req.merge_meta is not None
+                restored_keys, xfer_bytes, matched_units, is_partial, _, _ = req.merge_meta
+                l1 = cur.l1
+                trimmed_tails = cur.trimmed_tails
+                ver = cur.next_version
+                effects = []
+                leaf_ref = event.allocations[-1]
+                leaf_ver = ver
+                for (k, _, _, full_u, old_ref), ref, write_lease in zip(
+                    req.restore_node_plans, event.allocations, event.leases
+                ):
+                    if old_ref is not None:
+                        remaining = tuple(pair for pair in l1.entries if pair[0] != k)
+                        l1 = SlotCache(remaining)
+                    l1 = l1.install(k, ref, ver, full_u)
+                    trimmed_tails = _drop_dict(trimmed_tails, k)
+                    effects.append(Publish(ref, ver, (actor,)))
+                    effects.append(Release(write_lease))
+                    leaf_ref = ref
+                    leaf_ver = ver
+                    ver += 1
+                full_chain = _prefix_chain(req.key)
+                checkpointed = cur.checkpointed_nodes
+                pending_cp = cur.pending_branch_checkpoints
+                if lazy_branch_checkpoint:
+                    checkpointed = checkpointed | {req.key}
+                    pending_cp = pending_cp - {req.key}
+                cur = replace(
+                    cur,
+                    l1=l1,
+                    l1_lru=_touch_many(cur.l1_lru, full_chain),
+                    trimmed_tails=trimmed_tails,
+                    checkpointed_nodes=checkpointed,
+                    pending_branch_checkpoints=pending_cp,
+                    restoring=cur.restoring - set(restored_keys),
+                    next_version=ver,
+                    l2_restores=cur.l2_restores + 1,
+                    partial_l2_restores=cur.partial_l2_restores + (1 if is_partial else 0),
+                    restored_bytes=cur.restored_bytes + xfer_bytes,
+                    matched_pages_total=cur.matched_pages_total + matched_units,
+                )
+                cur = _acquire_aux_slot(cur, req.key)
+                cur = _with_radix_peaks(cur)
+                effects.append(
+                    Emit(
+                        "result",
+                        (
+                            req.op_id,
+                            req.key,
+                            "l2_restore",
+                            matched_units,
+                            xfer_bytes,
+                            leaf_ref,
+                            leaf_ver,
+                        ),
+                    )
+                )
+                other_blocked = []
+                for payload in cur.blocked:
+                    if payload[1] == "get" and payload[2] == req.key:
+                        is_p = matched_units < payload[3]
+                        cur = replace(
+                            cur,
+                            l1_hits=cur.l1_hits + 1,
+                            partial_l1_hits=cur.partial_l1_hits + (1 if is_p else 0),
+                            matched_pages_total=cur.matched_pages_total + matched_units,
+                        )
+                        effects.append(
+                            Emit(
+                                "result",
+                                (
+                                    payload[0],
+                                    req.key,
+                                    "l1_hit",
+                                    matched_units,
+                                    0,
+                                    leaf_ref,
+                                    leaf_ver,
+                                ),
+                            )
+                        )
+                    else:
+                        other_blocked.append(payload)
+                cur = replace(cur, blocked=tuple(other_blocked))
+                cur, more = _retry_blocked(cur, view)
+                effects.extend(more)
+                return cur, tuple(effects)
 
             if req.kind in ("wt_l2", "wb_l2"):
                 (l2_ref,) = event.allocations
@@ -1337,6 +1845,65 @@ def radix_prefix_cache(ctx: Binding):
             cur = replace(cur, pending_acquires=pending)
             if event.reason == "IMPOSSIBLE":
                 raise RuntimeError(f"{actor}: pool capacity insufficient for {req.key!r}")
+
+            if req.trimmed_specs:
+                trim_keys = {s.key for s in req.trimmed_specs}
+                l1_lru = cur.l1_lru
+                l1_dirty = cur.l1_dirty
+                l1_hits_by_key = cur.l1_hits_by_key
+                aux_lru = cur.aux_lru
+                trimmed_tails = cur.trimmed_tails
+                for tk in trim_keys:
+                    l1_lru = _drop_lru(l1_lru, tk)
+                    l1_dirty = l1_dirty - {tk}
+                    l1_hits_by_key = _drop_dict(l1_hits_by_key, tk)
+                    aux_lru = _drop_lru(aux_lru, tk)
+                    trimmed_tails = _drop_dict(trimmed_tails, tk)
+                cur = _prune_meta(
+                    replace(
+                        cur,
+                        l1_lru=l1_lru,
+                        l1_dirty=l1_dirty,
+                        l1_hits_by_key=l1_hits_by_key,
+                        aux_lru=aux_lru,
+                        trimmed_tails=trimmed_tails,
+                        putting=cur.putting - trim_keys,
+                        l1_evictions=cur.l1_evictions + len(trim_keys),
+                    )
+                )
+
+            if req.kind == "trim_l1":
+                eff_out: list = []
+                if req.evict_reply is not None:
+                    e_op_id, e_key, _ = req.evict_reply
+                    eff_out.append(Emit("result", (e_op_id, e_key, "evicted", 0, 0, None, 0)))
+                cur, more = _retry_blocked(cur, view)
+                eff_out.extend(more)
+                return cur, tuple(eff_out)
+
+            if req.kind == "merge_l1":
+                assert req.merge_meta is not None
+                restored_keys, _, matched_units, _, req_units, orig_key = req.merge_meta
+                l1 = cur.l1
+                l1_lru = cur.l1_lru
+                trimmed_tails = cur.trimmed_tails
+                for k, _, _, _, old_ref in req.restore_node_plans:
+                    if old_ref is not None:
+                        l1 = SlotCache(tuple(pair for pair in l1.entries if pair[0] != k))
+                        l1_lru = _drop_lru(l1_lru, k)
+                        trimmed_tails = _drop_dict(trimmed_tails, k)
+                cur = _prune_meta(
+                    replace(
+                        cur,
+                        l1=l1,
+                        l1_lru=l1_lru,
+                        trimmed_tails=trimmed_tails,
+                        restoring=cur.restoring - set(restored_keys),
+                    )
+                )
+                raw = (req.op_id, "get", orig_key or req.key, req_units or matched_units, 0)
+                cur, eff = _handle_op(cur, raw, view)
+                return cur, tuple(eff)
 
             if req.kind == "restore_l1":
                 suffix_keys = {k for k, _, _ in req.node_specs}
@@ -1390,7 +1957,12 @@ def radix_prefix_cache(ctx: Binding):
                     Flow(xfer.xfer_bytes, ((restore_link, 1),)) if xfer.xfer_bytes > 0 else Fixed(0)
                 )
                 nxt = replace(xfer, kind="restore")
-                all_leases = (*xfer.l1_ancestor_leases, *xfer.l2_leases, *xfer.l1_leases)
+                all_leases = (
+                    *xfer.l1_ancestor_leases,
+                    *xfer.tail_l1_leases,
+                    *xfer.l2_leases,
+                    *xfer.l1_leases,
+                )
                 cur = replace(cur, active_transfers={**cur.active_transfers, name: nxt})
                 return cur, (
                     Start(name, work, all_leases, correlation_ids=(xfer.op_id,)),
@@ -1409,6 +1981,47 @@ def radix_prefix_cache(ctx: Binding):
                 )
 
             if xfer.kind == "restore":
+                if any(p[4] is not None for p in xfer.restore_node_plans):
+                    effects = []
+                    for anc_lease in xfer.l1_ancestor_leases:
+                        effects.append(Release(anc_lease))
+                    for tail_lease in xfer.tail_l1_leases:
+                        effects.append(Release(tail_lease))
+                    for l2_lease in xfer.l2_leases:
+                        effects.append(Release(l2_lease))
+                    for l1_lease in xfer.l1_leases:
+                        effects.append(Release(l1_lease))
+                    for _, _, _, _, old_ref in xfer.restore_node_plans:
+                        if old_ref is not None:
+                            effects.append(Retire(old_ref))
+                    for ref in xfer.l1_refs:
+                        effects.append(Retire(ref))
+                    restored_keys = tuple(p[0] for p in xfer.restore_node_plans)
+                    cur, merge_attempt = _next_attempt(cur, "merge")
+                    pending = {
+                        **cur.pending_acquires,
+                        merge_attempt: _PendingRadixOp(
+                            kind="merge_l1",
+                            op_id=xfer.op_id,
+                            key=xfer.key,
+                            total_units=xfer.units,
+                            total_bytes=xfer.xfer_bytes,
+                            restore_node_plans=xfer.restore_node_plans,
+                            merge_meta=(
+                                restored_keys,
+                                xfer.xfer_bytes,
+                                xfer.units,
+                                xfer.is_partial,
+                                xfer.req_units,
+                                xfer.orig_key,
+                            ),
+                        ),
+                    }
+                    claims = tuple(Allocate(l1_pool, p[3]) for p in xfer.restore_node_plans)
+                    cur = replace(cur, pending_acquires=pending)
+                    effects.append(Acquire(merge_attempt, claims, mode="ATOMIC", on_busy="REJECT"))
+                    return cur, tuple(effects)
+
                 l1 = cur.l1
                 ver = cur.next_version
                 effects = []
@@ -1429,10 +2042,17 @@ def radix_prefix_cache(ctx: Binding):
                 for anc_lease in xfer.l1_ancestor_leases:
                     effects.append(Release(anc_lease))
                 full_chain = _prefix_chain(xfer.key)
+                checkpointed = cur.checkpointed_nodes
+                pending_cp = cur.pending_branch_checkpoints
+                if lazy_branch_checkpoint:
+                    checkpointed = checkpointed | {xfer.key}
+                    pending_cp = pending_cp - {xfer.key}
                 cur = replace(
                     cur,
                     l1=l1,
                     l1_lru=_touch_many(cur.l1_lru, full_chain),
+                    checkpointed_nodes=checkpointed,
+                    pending_branch_checkpoints=pending_cp,
                     restoring=cur.restoring - set(restored_keys),
                     next_version=ver,
                     l2_restores=cur.l2_restores + 1,
@@ -1572,6 +2192,10 @@ def radix_prefix_cache_report(state: _RadixState | None, params: dict) -> dict:
             "matched_pages_total": 0,
             "requested_pages_total": 0,
             "aux_state_evictions": 0,
+            "page_trimmed_evictions": 0,
+            "trimmed_pages_total": 0,
+            "lazy_branch_misses": 0,
+            "materialized_branch_checkpoints": 0,
             "peak_l1_pages": 0,
             "peak_l2_pages": 0,
             "peak_aux_state_slots": 0,
@@ -1607,6 +2231,10 @@ def radix_prefix_cache_report(state: _RadixState | None, params: dict) -> dict:
         "matched_pages_total": state.matched_pages_total,
         "requested_pages_total": state.requested_pages_total,
         "aux_state_evictions": state.aux_state_evictions,
+        "page_trimmed_evictions": state.page_trimmed_evictions,
+        "trimmed_pages_total": state.trimmed_pages_total,
+        "lazy_branch_misses": state.lazy_branch_misses,
+        "materialized_branch_checkpoints": state.materialized_branch_checkpoints,
         "peak_l1_pages": state.peak_l1_pages,
         "peak_l2_pages": state.peak_l2_pages,
         "peak_aux_state_slots": state.peak_aux_state_slots,

@@ -299,14 +299,19 @@ def radix_prefix_cache(
     write_through_async=False,
     aux_state_bytes_per_entry=0,
     aux_state_capacity=0,
+    evict_granularity="node",
+    lazy_branch_checkpoint=False,
 ):
     """Build a hierarchical two-tier ``radix_prefix_cache@1`` over L1/L2 pools and links.
 
     Plug-compatible with ``cached_serving_batcher@1`` and ``spec_serving_batcher@1`` via the
     ``cache_op@1`` / ``cache_slice@1`` protocol. Supports ``'/'``-delimited prefix trees,
-    leaf-first LRU eviction, optional deferred/async write-through, auxiliary checkpoint transfer
-    bytes, and bounded hybrid recurrent-state LRU capacity (``aux_state_capacity > 0``). Full
-    equations and omissions live in ``infrarig.components.device.radix_cache.radix_prefix_cache``.
+    leaf-first LRU eviction, optional page-level partial tail eviction (``evict_granularity='page'``),
+    lazy branching checkpoints (``lazy_branch_checkpoint=True``), deferred/async write-through,
+    auxiliary checkpoint transfer bytes, and bounded hybrid recurrent-state LRU capacity
+    (``aux_state_capacity > 0``). Optional parameters are emitted only when non-default to keep
+    default model JSON unchanged. Full equations and omissions live in
+    ``infrarig.components.device.radix_cache.radix_prefix_cache``.
     """
     params = dict(
         write_policy=write_policy,
@@ -321,6 +326,10 @@ def radix_prefix_cache(
         params["aux_state_bytes_per_entry"] = aux_state_bytes_per_entry
     if aux_state_capacity != 0 or isinstance(aux_state_capacity, bool):
         params["aux_state_capacity"] = aux_state_capacity
+    if evict_granularity != "node":
+        params["evict_granularity"] = evict_granularity
+    if lazy_branch_checkpoint is not False:
+        params["lazy_branch_checkpoint"] = lazy_branch_checkpoint
     return Block(
         "radix_prefix_cache@1",
         params,
