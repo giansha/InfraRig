@@ -1,0 +1,44 @@
+{
+    "r2_s224_c512_nospec":  {
+                                "variant_id":  "r2_s224_c512_nospec",
+                                "vram_peak_mib":  32170,
+                                "overflow_or_failed":  true,
+                                "note":  "Overflow/failure check: peak=32170 MiB exit=0 wall=130.31s"
+                            },
+    "r2_s180_c512_nospec":  {
+                                "variant_id":  "r2_s180_c512_nospec",
+                                "vram_peak_mib":  29656,
+                                "overflow_or_failed":  false,
+                                "note":  "Observed peak VRAM during Strata R2 bench run"
+                            },
+    "r2_s96_c512_nospec":  {
+                               "variant_id":  "r2_s96_c512_nospec",
+                               "vram_peak_mib":  19576,
+                               "overflow_or_failed":  false,
+                               "note":  "Observed peak VRAM during Strata R2 bench run"
+                           },
+    "r2_s156_c512_spec2":  {
+                               "variant_id":  "r2_s156_c512_spec2",
+                               "vram_peak_mib":  28756,
+                               "overflow_or_failed":  false,
+                               "note":  "Observed peak VRAM during Strata R2 bench run"
+                           },
+    "r2_s180_c128_nospec":  {
+                                "variant_id":  "r2_s180_c128_nospec",
+                                "vram_peak_mib":  29538,
+                                "overflow_or_failed":  false,
+                                "note":  "Observed peak VRAM during Strata R2 bench run"
+                            },
+    "r2_s144_c512_spec3":  {
+                               "variant_id":  "r2_s144_c512_spec3",
+                               "vram_peak_mib":  27316,
+                               "overflow_or_failed":  false,
+                               "note":  "Observed peak VRAM during Strata R2 bench run"
+                           },
+    "r2_s144_c512_nospec":  {
+                                "variant_id":  "r2_s144_c512_nospec",
+                                "vram_peak_mib":  25336,
+                                "overflow_or_failed":  false,
+                                "note":  "Observed peak VRAM during Strata R2 bench run"
+                            }
+}
