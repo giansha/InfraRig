@@ -1,0 +1,193 @@
+{
+  "study_id": "v04-longctx-agent",
+  "corpus_root": "/opt/qwen4/work/qsa-prefill-indexer-sglang/python/sglang",
+  "tokenizer_path": "/opt/qwen4/models/Qwen4-35B-A3B-NVFP4-Abliterated",
+  "tokenizer_vocab_size": 248320,
+  "seed": 20261227,
+  "cases": {
+    "agent_8k_cold": {
+      "case_id": "agent_8k_cold",
+      "kind": "cold",
+      "prompt_tokens": 8192,
+      "expected_cached_tokens": 0,
+      "expected_new_prefill": 8192,
+      "system_header_tokens": 437,
+      "file_count": 5,
+      "overlap_with_previous_cases": 0,
+      "unique_16gram_ratio_sampled": 0.972851,
+      "min_token_id": 1,
+      "max_token_id": 248067,
+      "input_ids_sha256": "a6098c42e28e8fee224fba3522bee6804acc2032ec561a7c23e9166762cb7f35",
+      "first_5_files": [
+        "kernels/ops/lora/moe/trtllm_lora_temp/__init__.py",
+        "srt/arg_groups/model_overrides/llama4.py",
+        "multimodal_gen/runtime/distributed/device_communicators/base_device_communicator.py",
+        "multimodal_gen/test/unit/fixtures/offline_script_runtime_import.py",
+        "benchmark/datasets/image.py"
+      ],
+      "last_3_files": [
+        "multimodal_gen/runtime/distributed/device_communicators/base_device_communicator.py",
+        "multimodal_gen/test/unit/fixtures/offline_script_runtime_import.py",
+        "benchmark/datasets/image.py"
+      ]
+    },
+    "agent_32k_cold": {
+      "case_id": "agent_32k_cold",
+      "kind": "cold",
+      "prompt_tokens": 32768,
+      "expected_cached_tokens": 0,
+      "expected_new_prefill": 32768,
+      "system_header_tokens": 438,
+      "file_count": 14,
+      "overlap_with_previous_cases": 0,
+      "unique_16gram_ratio_sampled": 0.936067,
+      "min_token_id": 1,
+      "max_token_id": 248067,
+      "input_ids_sha256": "cf68148cb68781f800d67de2bb52f649c7f626e7c4ee84a8fc150297cad7d147",
+      "first_5_files": [
+        "test/kv_canary/utils.py",
+        "srt/models/mimo_mtp.py",
+        "srt/debug_utils/comparator/aligner/reorderer/executor.py",
+        "srt/multimodal/processors/unlimited_ocr.py",
+        "multimodal_gen/test/unit/test_openai_image_api.py"
+      ],
+      "last_3_files": [
+        "multimodal_gen/test/unit/test_stop_profile.py",
+        "srt/kv_canary/perturb/real_kv_post_forward.py",
+        "kernels/ops/attention/fused_qk_rope_reshape_and_cache.py"
+      ]
+    },
+    "agent_128k_cold": {
+      "case_id": "agent_128k_cold",
+      "kind": "cold",
+      "prompt_tokens": 131072,
+      "expected_cached_tokens": 0,
+      "expected_new_prefill": 131072,
+      "system_header_tokens": 439,
+      "file_count": 47,
+      "overlap_with_previous_cases": 0,
+      "unique_16gram_ratio_sampled": 0.958843,
+      "min_token_id": 0,
+      "max_token_id": 248067,
+      "input_ids_sha256": "edbefb16e5ddcf352dbd882b6a94d74e6a7f7c3e7cb44595c9bb6b591e7dc0df",
+      "first_5_files": [
+        "kernels/ops/moe/moe_front.py",
+        "srt/layers/rotary_embedding/yarn.py",
+        "multimodal_gen/runtime/loader/component_loaders/bridge_loader.py",
+        "srt/models/falcon_mamba.py",
+        "test/kernels/extend_attention.py"
+      ],
+      "last_3_files": [
+        "srt/model_executor/weight_checker_comparator.py",
+        "srt/lora/trtllm_lora_temp/deepseek_mla_correction.py",
+        "test/gpt_oss_common.py"
+      ]
+    },
+    "agent_256k_cold": {
+      "case_id": "agent_256k_cold",
+      "kind": "cold",
+      "prompt_tokens": 262144,
+      "expected_cached_tokens": 0,
+      "expected_new_prefill": 262144,
+      "system_header_tokens": 439,
+      "file_count": 76,
+      "overlap_with_previous_cases": 0,
+      "unique_16gram_ratio_sampled": 0.977835,
+      "min_token_id": 0,
+      "max_token_id": 248067,
+      "input_ids_sha256": "5afbd7a4d998560be4f5d30c2c828fd5230c7c8b67fbc3a091678b4b02715aad",
+      "first_5_files": [
+        "test/scripted_runtime/io_struct.py",
+        "multimodal_gen/runtime/utils/precision_types.py",
+        "srt/layers/moe/mega_moe_sm90.py",
+        "kernels/ops/kvcache/cache_ops.py",
+        "srt/mem_cache/kv/build.py"
+      ],
+      "last_3_files": [
+        "test/kits/unified_radix_cache/load_back.py",
+        "multimodal_gen/runtime/pipelines_core/stages/model_specific_stages/sana_wm/refiner.py",
+        "kernels/ops/attention/flash_attn/cute/flash_fwd_mla_sm100.py"
+      ]
+    },
+    "agent_500k_cold": {
+      "case_id": "agent_500k_cold",
+      "kind": "cold",
+      "prompt_tokens": 500000,
+      "expected_cached_tokens": 0,
+      "expected_new_prefill": 500000,
+      "system_header_tokens": 439,
+      "file_count": 96,
+      "overlap_with_previous_cases": 0,
+      "unique_16gram_ratio_sampled": 0.98786,
+      "min_token_id": 0,
+      "max_token_id": 248069,
+      "input_ids_sha256": "152a6ce6cbba86eac57db2f39cdbef9433e49985acfe76ec427cdfb64dfd2052",
+      "first_5_files": [
+        "multimodal_gen/runtime/managers/forward_context.py",
+        "srt/layers/attention/dsa/dsa_topk_backend.py",
+        "srt/models/gemma3n_causal.py",
+        "srt/parser/inkling_renderer.py",
+        "srt/lora/utils.py"
+      ],
+      "last_3_files": [
+        "srt/hardware_backend/npu/modules/glm5_next_processor.py",
+        "srt/entrypoints/openai/transcription_adapters/whisper.py",
+        "multimodal_gen/runtime/pipelines_core/stages/model_specific_stages/ltx_2/denoising.py"
+      ]
+    },
+    "agent_128k_turn2_hit": {
+      "case_id": "agent_128k_turn2_hit",
+      "kind": "turn2_hit",
+      "parent_case_id": "agent_128k_cold",
+      "prompt_tokens": 133120,
+      "expected_cached_tokens": 131072,
+      "expected_new_prefill": 2048,
+      "prefix_matches_parent_exact": true,
+      "file_count": 1,
+      "overlap_with_previous_cases": 0,
+      "suffix_unique_16gram_ratio": 0.982292,
+      "input_ids_sha256": "fb475e4313060c763971c10be583890ce892e47972f334183f31bcfc5c16a7ee",
+      "suffix_ids_sha256": "09d1494c596780cad86475def581070fe5a0cf64997449e9388734c3564f71d4",
+      "suffix_files": [
+        "multimodal_gen/runtime/models/dits/minimax_h3_vdn_attention.py"
+      ]
+    },
+    "agent_256k_turn2_hit": {
+      "case_id": "agent_256k_turn2_hit",
+      "kind": "turn2_hit",
+      "parent_case_id": "agent_256k_cold",
+      "prompt_tokens": 264192,
+      "expected_cached_tokens": 262144,
+      "expected_new_prefill": 2048,
+      "prefix_matches_parent_exact": true,
+      "file_count": 3,
+      "overlap_with_previous_cases": 0,
+      "suffix_unique_16gram_ratio": 0.970487,
+      "input_ids_sha256": "c5463635c58c349d3b6c3165d09ad8e4677b5a483fcfaac7ecd98b7a27ecfb5c",
+      "suffix_ids_sha256": "1f4456ec49d50922eeb57f2075661ded1b7363567d51194b91375f48435be83f",
+      "suffix_files": [
+        "srt/kv_canary/canary_info/checker.py",
+        "srt/model_executor/runner_backend_utils/tc_piecewise_cuda_graph/__init__.py",
+        "srt/models/kimi_vl_moonvit.py"
+      ]
+    },
+    "agent_500k_turn2_hit": {
+      "case_id": "agent_500k_turn2_hit",
+      "kind": "turn2_hit",
+      "parent_case_id": "agent_500k_cold",
+      "prompt_tokens": 502048,
+      "expected_cached_tokens": 500000,
+      "expected_new_prefill": 2048,
+      "prefix_matches_parent_exact": true,
+      "file_count": 1,
+      "overlap_with_previous_cases": 0,
+      "suffix_unique_16gram_ratio": 0.988195,
+      "input_ids_sha256": "4b228d25d768ab816608ec75d5e4e8a245bb40f5226f92ca301c70b08f0a91bf",
+      "suffix_ids_sha256": "a1e9aea3f434e8e1b17a73e6a91100738b8aa65f5da9da94e680937ca29d5b8d",
+      "suffix_files": [
+        "srt/models/deepseek_v4_nextn.py"
+      ]
+    }
+  },
+  "total_unique_files_used": 243
+}
