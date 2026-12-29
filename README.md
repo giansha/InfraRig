@@ -25,6 +25,7 @@
 </p>
 
 <p>
+  <a href="#benchmarks">实测精度与验证</a> ·
   <a href="#quickstart">快速开始</a> ·
   <a href="#why-infrarig">设计理念</a> ·
   <a href="#layers">7 层模型库</a> ·
@@ -41,6 +42,32 @@
 > **项目状态：积极开发中（Active Development）**，模型库、接口契约与文档会持续演进，可能包含不兼容变更。
 
 **InfraRig** 是一款面向推理基础设施工程师与 AI Agent 的通用离散事件仿真（DES）与性能调优实验场。使用纯 Python 组合硬件规格、模型结构、调度策略与通信拓扑，在投入昂贵真机压测前推演资源争用、缓存生命周期、流量突增、混部压制与链路降级，自动化筛选约束设计空间，并在获得实机轨迹后精准定位最早分歧。
+
+<a id="benchmarks"></a>
+## 📊 实测精度与能力实证
+
+InfraRig 在单卡实机留出与公开大规模集群一手 Profiling 上均提供可离线复现的精度与决策验证（所有结果严格区分**零实测先验推导**、**单卡/单层标定外推**与**真机留出实测**）。
+
+### 1. 大规模集群真实 Trace 精度对账（DeepSeek-V3 H800 公开 Profiling）
+
+对照 `deepseek-ai/profile-data` 公开 H800 实测 Trace（Prefill：4 节点 EP32、61 层、16,384 tok/GPU、4K Prompt，实测 Wall `2120.38 ms`；Decode：16 节点 EP128、60 层、128 reqs/GPU、4K KV，实测 Wall `95.90 ms`），同一套标准积木与双后端 DES（`Heap == SimPy` 逐位一致）呈现清晰的三档误差收敛：
+
+| 场景 | 建模档位 | 证据边界 | Wall 预测 (ms) | Wall 实测 (ms) | Wall 误差 | 8 大阶段 MAPE |
+|---|---|---|---:|---:|---:|---:|
+| **Prefill (EP32)** | 粗略零标定 | 默认效率先验，对称注意力，忽略通信同步/胶水/发射空泡 | `1958.73` | `2120.38` | `-7.62%` | `41.63%` |
+| **Prefill (EP32)** | 结构完整零标定 | **零实测拟合**；补齐非对称 MLA、EP 胶水、通信同步与边界露尾 | `2260.45` | `2120.38` | `+6.61%` | `20.16%` |
+| **Prefill (EP32)** | **单卡/单层标定外推** | 同一多机拓扑注入单卡算子 MFU/MBU 与单层 IB/同步标定 | **`2095.77`** | `2120.38` | **`-1.16%`** | **`0.71%`** |
+| **Decode (EP128)** | 粗略零标定 | 默认效率先验，未启共享潜在 KV，忽略计算流 RDMA 钩子与空泡 | `45.98` | `95.90` | `-52.05%` | `55.89%` |
+| **Decode (EP128)** | 结构完整零标定 | **零实测拟合**；启用共享潜在 MLA、BF16 吸收 `bmm`、RDMA 钩子与空泡 | `67.68` | `95.90` | `-29.42%` | `23.07%` |
+| **Decode (EP128)** | **单卡/单层标定外推** | 同一多机拓扑注入单卡小 Batch MBU 与单层 RDMA 钩子标定 | **`97.96`** | `95.90` | **`+2.15%`** | **`2.80%`** |
+
+### 2. 核心决策与单机留出验证亮点
+
+- **约束 DSE 与跨模型迁移（RTX 5090 D 实机留出）**：12 候选 3D 约束 DSE 达到 `K=2` 选型损失 **`0.000%`**（搜索缩减 `83.33%`、端到端 MAPE `2.56%`）；同引擎跨模型迁移（`Qwen3.8-27B → DeepSeek-R1-32B`）显存 MAPE **`1.47%`**，仅补测 1 个探针后 TPOT MAPE 降至 **`3.47%`**。
+- **超长上下文与分层缓存（8K–502K 真实 Coding Agent 实机）**：16 组运行 `0` OOM，500K/8K 扩展斜率误差 **`2.57%`**，支持 Radix 树页级尾部驱逐、混合 SSM 延迟分叉检查点及 L2 Swap/Recompute 抢占。
+- **PD 分离、在线迁移与零提示外部 Agent（公开基准 + 盲测复现）**：精确复现 `pd-bench` 公开 24 卡 `1P2D` 锚点并定位 RDMA 降速反转拐点；Llumnix 两阶段 Pre-copy 在 `4K → 128K` 扩展下停顿恒为 $O(1)$ 且断网零池泄漏；零提示外部 Coding Agent 仅凭文档与目录自主完成 4 卡集群选型，选型损失 **`0.000%`**。
+
+> 完整数据、证据边界与离线复现入口见 [多机集群与公开基准验证报告](experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)（可一键运行 `uv run --offline --no-project --with pytest --with simpy==4.1.2 python -m pytest -q tests/research/test_v05b_cluster_studies.py` 离线复算）。
 
 <a id="why-infrarig"></a>
 ## 🎯 为什么选择 InfraRig？
@@ -132,7 +159,7 @@ python -m infrarig.research --help
 
 | 结构层级 (`layer`) | 核心积木与抽象（目录共 **62** 个组件） | 负责刻画的物理机制与争用边界 |
 |---|---|---|
-| **1. 算子级** (`operator`) | `gemm_op@1`、`gqa_attention_op@1`（含 `kv_budget`/`kv_stride`/`topk_select_budget`/`sector_bytes` 及多请求精确二次项）、`linear_attn_op@1`、`grouped_moe_op@1`（含热点 `straggler_factor`）、`expert_cache_op@1`（CPU/GPU 混合 MoE 专家缓存、跨步驻留预热与 H2D 卸载隔离）、`elementwise_op@1`、`attention_op@1`、`roofline_op@1`、`curve_op@1`、`expert_stage@1`、`expert_work@1`、`batch_fork@1`、`batch_join@1`、`step_finish@1` | 运算量与必经访存字节、精度倍率 `precision_mult`、事务对齐放大、稀疏索引 Top-K 选页、EP 热点木桶放大、MoE 专家缓存预热与 H2D 带宽争用、`calib_points` 微基准标定 `Flow` |
+| **1. 算子级** (`operator`) | `gemm_op@1`、`gqa_attention_op@1`（含 `v_head_dim`/`shared_kv_latent` 非对称与潜在 MLA、`kv_budget`/`kv_stride`/`topk_select_budget`/`sector_bytes` 及多请求精确二次项）、`linear_attn_op@1`、`grouped_moe_op@1`（含热点 `straggler_factor`）、`expert_cache_op@1`（CPU/GPU 混合 MoE 专家缓存、跨步驻留预热与 H2D 卸载隔离）、`elementwise_op@1`（含可选 `fixed_ns` 微核发射/钩子底噪）、`attention_op@1`、`roofline_op@1`、`curve_op@1`、`expert_stage@1`、`expert_work@1`、`batch_fork@1`、`batch_join@1`、`step_finish@1` | 运算量与必经访存字节、精度倍率 `precision_mult`、事务对齐放大、稀疏索引 Top-K 选页、EP 热点木桶放大、MoE 专家缓存预热与 H2D 带宽争用、`calib_points` 微基准标定 `Flow` |
 | **2. 线程与执行流** (`execution`) | `command_ring_buffer@1`（有限深度 Host–GPU 命令环与显式同步栅栏）、`request_ingress@1`（HTTP/分词/IPC 主机流，`max_worker_rate` 单核封顶）、`launch_overhead_op@1`（Eager vs Graph + 分相主机固定开销）、`host_thread@1`、`fork_join@1`、`submit_tail@1`、`submit_burst@1`、`pair_sequence@1` | 流内 FIFO 顺序、有界队列背压、图捕获批上限（`graph_max_tokens` / `graph_max_seqs`）与主机提交偏序 |
 | **3. 亚卡与卡级** (`device`) | 硬件抽象 `DeviceSpec`（`GPU` 共享算力 / `NPU` Cube+Vector 解耦 / `TPU` MXU+VPU）；调度与缓存 `continuous_batcher@1`、`serving_batcher@1`、`cached_serving_batcher@1`、`spec_batcher@1`（无前缀缓存独立 Draft+Verify）、`spec_serving_batcher@1`（含前缀缓存 Draft+Verify，支持 `use_cache=False`、`allow_mixed_batch`、`watermark_pages` 与 `recompute/swap` 抢占）、`state_pool_gate@1`、`prefix_cache@1`、`tiered_cache@1`（支持命中阈值与异步两级回写）、`radix_prefix_cache@1`（树形前缀部分命中、节点/页级尾部 LRU 驱逐、延迟分叉检查点与可选耦合辅助状态池）、`admission@1`、`staging@1`、`compute@1` | 分页 KV 容量租约与水位准入保护、L2 换出/重算双抢占模式、前缀树部分命中与页级局部驱逐、混合递归状态槽驱逐与延迟分叉检查点、投机验证吞吐与驱动降级 |
 | **4. 节点级** (`node@1` / `gpu_node@1`) | `NodeSpec`（支持同构及多架构异构设备混部）、`device@1`、`gpu@1` | 主机多核周期流 `host`、节点内高速互连 `local`、网卡发/收方向 `tx` / `rx` 物理边界 |
@@ -203,6 +230,7 @@ tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
 | [模型库规范](docs/zh/MODEL_LIBRARY.md) | 7 层标准组件、领域端口契约、算子参数语义与局部细化不变量 |
 | [约束设计空间探索指南](docs/zh/ARCHITECTURE_V03A.md) | `Workspace` / `Model` 原生约束搜索、Pareto 前沿、Minimax-Regret 短名单与反转边界扫描 |
 | [建模迁移与研究审阅指南](docs/zh/ARCHITECTURE_V03B.md) | Schema v1 结构化模型 Diff、跨模型迁移与负迁移审计、区分探针规划及多方案决策报告 CLI |
+| [多机集群、在线迁移与容灾指南](docs/zh/ARCHITECTURE_V05B.md) | `xPyD` PD 分离路由、两阶段在线 KV 迁移与零泄漏回退、EP 热点偏斜与混部升级治理 |
 | [项目原理](docs/zh/INFERENCE_SIMULATION_PRINCIPLES.md) | 通用推理仿真理论框架、决策损失、置信边界与跨架构迁移方法 |
 
 ### 参与开发与研究文档

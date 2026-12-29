@@ -25,6 +25,7 @@
 </p>
 
 <p>
+  <a href="#benchmarks">Verified Accuracy</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#why-infrarig">Design Philosophy</a> ·
   <a href="#layers">7-Layer Model Library</a> ·
@@ -41,6 +42,32 @@
 > **Project Status: Active Development.** The model library, API contracts, and documentation are evolving rapidly and may include breaking changes.
 
 **InfraRig** is a general-purpose discrete-event simulation (DES) and performance tuning workbench built for inference infrastructure engineers and AI agents. Compose hardware specs, model architectures, schedulers, and interconnect topologies in standard Python to analyze resource contention, cache lifecycles, traffic bursts, colocation suppression, and link degradation—screen constrained design spaces before committing live hardware, and isolate earliest divergences once real traces arrive.
+
+<a id="benchmarks"></a>
+## 📊 Measured Accuracy & Verified Capabilities
+
+InfraRig ships offline-reproducible validation across live single-node GPU holdouts and public large-scale cluster traces, strictly separating **zero-fit analytical priors**, **single-GPU/single-layer calibrated extrapolation**, and **held-out hardware measurements**.
+
+### 1. Real Multi-Node Trace Accuracy (DeepSeek-V3 H800 Public Profiling)
+
+Cross-checked against real H800 Chrome traces from `deepseek-ai/profile-data` (Prefill: 4-node EP32, 61 layers, 16,384 tok/GPU, 4K prompt, measured wall `2120.38 ms`; Decode: 16-node EP128, 60 layers, 128 reqs/GPU, 4K KV, measured wall `95.90 ms`) using standard InfraRig blocks with bit-exact `Heap == SimPy` parity:
+
+| Workload | Modeling Tier | Evidence Boundary | Predicted Wall (ms) | Measured Wall (ms) | Wall Error | 8-Stage MAPE |
+|---|---|---|---:|---:|---:|---:|
+| **Prefill (EP32)** | Naive Zero-Fit | Default efficiency priors, symmetric attention, omits comm sync / glue / launch gaps | `1958.73` | `2120.38` | `-7.62%` | `41.63%` |
+| **Prefill (EP32)** | Structurally Complete Zero-Fit | **Zero target fitting**; adds asymmetric MLA, EP glue, comm sync & boundary tail | `2260.45` | `2120.38` | `+6.61%` | `20.16%` |
+| **Prefill (EP32)** | **Single-GPU / 1-Layer Calibrated** | Same multi-node DES with single-GPU op MFU/MBU & 1-layer IB/sync calibration | **`2095.77`** | `2120.38` | **`-1.16%`** | **`0.71%`** |
+| **Decode (EP128)** | Naive Zero-Fit | Default efficiency priors, separate K+V, omits compute-stream RDMA hooks & launch gaps | `45.98` | `95.90` | `-52.05%` | `55.89%` |
+| **Decode (EP128)** | Structurally Complete Zero-Fit | **Zero target fitting**; adds shared-latent MLA, BF16 absorbed `bmm`, RDMA hooks & gaps | `67.68` | `95.90` | `-29.42%` | `23.07%` |
+| **Decode (EP128)** | **Single-GPU / 1-Layer Calibrated** | Same multi-node DES with single-GPU small-batch MBU & 1-layer RDMA hook calibration | **`97.96`** | `95.90` | **`+2.15%`** | **`2.80%`** |
+
+### 2. Key Decision & Single-Node Holdout Highlights
+
+- **Constrained DSE & Cross-Model Migration (Live RTX 5090 D Holdouts)**: 12-candidate 3D constrained DSE achieved **`0.000%`** `K=2` selection regret (`83.33%` search reduction, `2.56%` end-to-end MAPE); cross-model migration (`Qwen3.8-27B → DeepSeek-R1-32B`) hit **`1.47%`** VRAM MAPE and **`3.47%`** TPOT MAPE after a single microbenchmark probe.
+- **Ultra-Long Context & Tiered Eviction (Live 8K–502K Coding Agent Runs)**: 16 runs with `0` OOM and **`2.57%`** 500K/8K scaling slope error, backed by page-level Radix tail eviction, hybrid-SSM lazy branch checkpoints, and L2 swap/recompute preemption.
+- **PD Disaggregation, Live Migration & Zero-Hint External Agents (Public Anchors + Blind Trial)**: Reproduces the published `pd-bench` 24-GPU `1P2D` sizing anchor and bisects the exact RDMA throttling reversal point; Llumnix two-stage Pre-copy keeps Stage-2 pause $O(1)$ across `4K → 128K` with zero pool leak on link outage; a zero-hint external Coding Agent reading only docs and catalog achieved **`0.000%`** selection regret on a 4-GPU cluster DSE benchmark.
+
+> Full metrics, provenance boundaries, and offline reproduction commands are documented in the [Multi-Node Cluster & Public Benchmark Validation Report](experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md) (reproduce offline via `uv run --offline --no-project --with pytest --with simpy==4.1.2 python -m pytest -q tests/research/test_v05b_cluster_studies.py`).
 
 <a id="why-infrarig"></a>
 ## 🎯 Why InfraRig?
@@ -132,7 +159,7 @@ The standard catalog is organized across inference system scales with vendor-neu
 
 | Structural Layer (`layer`) | Core Blocks & Abstractions (**62** Registered Blocks) | Physical Mechanisms & Contention Boundaries |
 |---|---|---|
-| **1. Operator** (`operator`) | `gemm_op@1`, `gqa_attention_op@1` (`kv_budget`/`kv_stride`/`topk_select_budget`/`sector_bytes` & exact multi-request slices), `linear_attn_op@1`, `grouped_moe_op@1` (including hot-rank `straggler_factor`), `expert_cache_op@1` (CPU/GPU hybrid MoE expert LRU cache, stateful warming & H2D link isolation), `elementwise_op@1`, `attention_op@1`, `roofline_op@1`, `curve_op@1`, `expert_stage@1`, `expert_work@1`, `batch_fork@1`, `batch_join@1`, `step_finish@1` | FLOPs and required memory bytes, precision multiplier `precision_mult`, sector alignment amplification, sparse-indexer Top-K selection, EP straggler scaling, active-expert warming and offloaded H2D bandwidth contention, microbenchmark `calib_points` calibrated `Flow` |
+| **1. Operator** (`operator`) | `gemm_op@1`, `gqa_attention_op@1` (`v_head_dim`/`shared_kv_latent` asymmetric & latent MLA, `kv_budget`/`kv_stride`/`topk_select_budget`/`sector_bytes` & exact multi-request slices), `linear_attn_op@1`, `grouped_moe_op@1` (including hot-rank `straggler_factor`), `expert_cache_op@1` (CPU/GPU hybrid MoE expert LRU cache, stateful warming & H2D link isolation), `elementwise_op@1` (optional `fixed_ns` launch/hook floor), `attention_op@1`, `roofline_op@1`, `curve_op@1`, `expert_stage@1`, `expert_work@1`, `batch_fork@1`, `batch_join@1`, `step_finish@1` | FLOPs and required memory bytes, precision multiplier `precision_mult`, sector alignment amplification, sparse-indexer Top-K selection, EP straggler scaling, active-expert warming and offloaded H2D bandwidth contention, microbenchmark `calib_points` calibrated `Flow` |
 | **2. Thread & Execution Stream** (`execution`) | `command_ring_buffer@1` (bounded Host–GPU command ring & explicit sync barrier), `request_ingress@1` (HTTP/tokenizer/IPC host stream with `max_worker_rate` per-core cap), `launch_overhead_op@1` (Eager vs Graph + phase-specific host cost), `host_thread@1`, `fork_join@1`, `submit_tail@1`, `submit_burst@1`, `pair_sequence@1` | In-stream FIFO ordering, bounded queue backpressure, graph capture batch limits (`graph_max_tokens` / `graph_max_seqs`), and host submission partial order |
 | **3. Sub-Device & Device** (`device`) | `DeviceSpec` (`GPU` unified compute / `NPU` decoupled Cube+Vector / `TPU` MXU+VPU); schedulers & caches: `continuous_batcher@1`, `serving_batcher@1`, `cached_serving_batcher@1`, `spec_batcher@1` (uncached separate Draft+Verify), `spec_serving_batcher@1` (cached Draft+Verify, supports `use_cache=False`, `allow_mixed_batch`, `watermark_pages`, and `recompute/swap` preemption), `state_pool_gate@1`, `prefix_cache@1`, `tiered_cache@1` (hit-threshold & async L1↔L2 write-through), `radix_prefix_cache@1` (hierarchical partial prefix hits, node/page-level tail LRU eviction, lazy branching checkpoints & optional coupled auxiliary state pool), `admission@1`, `staging@1`, `compute@1` | Paged KV leases & watermark admission protection, L2 swap vs recompute preemption, prefix-tree partial hits & page-level eviction, hybrid recurrent state-slot eviction & lazy branching checkpoints, speculative verification throughput, and driver throttling |
 | **4. Node** (`node@1` / `gpu_node@1`) | `NodeSpec` (homogeneous & multi-arch heterogeneous multi-device nodes), `device@1`, `gpu@1` | Multi-core `host` cycles, intra-node `local` interconnect, unidirectional NIC `tx` / `rx` physical boundaries |
@@ -203,6 +230,7 @@ Copy any example outside the repository into your own directory and freely custo
 | [Model Library Spec](docs/en/MODEL_LIBRARY.md) | 7-layer standard blocks, domain port contracts, operator parameter semantics & local refinement invariants |
 | [Constrained DSE Guide](docs/en/ARCHITECTURE_V03A.md) | `Workspace` / `Model` native constrained search, Pareto fronts, minimax-regret shortlists & reversal-boundary bisection |
 | [Migration & Research Review Guide](docs/en/ARCHITECTURE_V03B.md) | Structural model diff, cross-model migration & negative-transfer audit, discriminating probe planning & multi-variant review report CLI |
+| [Cluster, Live Migration & Resilience Guide](docs/en/ARCHITECTURE_V05B.md) | `xPyD` PD disaggregation routing, two-stage live KV migration with zero-leak rollback, EP straggler skew & throttle→migrate governance |
 | [Simulation Principles](docs/en/INFERENCE_SIMULATION_PRINCIPLES.md) | General inference simulation framework, decision regret, confidence bounds & cross-architecture transfer |
 
 ### Development & Research
