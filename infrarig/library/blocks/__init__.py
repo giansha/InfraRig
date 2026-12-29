@@ -1,7 +1,16 @@
 """Layered block templates: operators, execution, device, comm, cluster, workloads."""
 
 from . import cluster, comm, device, execution, operators, workloads
-from .cluster import fault_profile, qos_controller, rate_control
+from .cluster import (
+    fault_profile,
+    live_kv_migrator,
+    pd_decode_endpoint,
+    pd_prefill_endpoint,
+    pd_router,
+    qos_controller,
+    qos_escalation_controller,
+    rate_control,
+)
 from .comm import (
     all_reduce,
     all_reduce_compute,
@@ -47,6 +56,7 @@ from .workloads import (
     cache_driver,
     closed_loop_source,
     comm_driver,
+    migration_driver,
     open_workload,
     operator_source,
     request_source,
@@ -84,13 +94,19 @@ __all__ = [
     "kv_transfer",
     "launch_overhead_op",
     "linear_attn_op",
+    "live_kv_migrator",
     "loopback",
+    "migration_driver",
     "open_workload",
     "operator_source",
     "operators",
     "p2p_link",
+    "pd_decode_endpoint",
+    "pd_prefill_endpoint",
+    "pd_router",
     "prefix_cache",
     "qos_controller",
+    "qos_escalation_controller",
     "radix_prefix_cache",
     "rate_control",
     "rdma_compute_path",

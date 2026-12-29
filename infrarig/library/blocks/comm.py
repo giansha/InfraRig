@@ -54,23 +54,31 @@ def all_reduce(
     alpha_ns=0,
     bw_curve=(),
     stage="all_reduce",
+    protocol_steps=(),
+    ack_overhead_bps=0,
+    rank_skew_ns=0,
 ):
     """Build an ``all_reduce@1`` collective flow: ``alpha_ns + S * gamma(N, algo) / (eta(S) * C_link)``.
 
     ``gamma`` is ``0`` (``ranks=1``), ``2*(N-1)/N`` (``ring``), ``2`` (``tree``), or ``1`` (``flat``).
+    Optional ``protocol_steps``, ``ack_overhead_bps``, and ``rank_skew_ns`` are omitted from
+    ``Block.params`` when left at defaults to preserve frozen Model JSON hashes.
     Full Hockney equations, references, and omissions live in ``infrarig.components.comm.comm_ops._build_all_reduce``.
     """
-    return Block(
-        "all_reduce@1",
-        dict(
-            ranks=ranks,
-            algo=algo,
-            alpha_ns=alpha_ns,
-            bw_curve=[list(pair) for pair in bw_curve],
-            stage=stage,
-        ),
-        {"link": link},
+    params = dict(
+        ranks=ranks,
+        algo=algo,
+        alpha_ns=alpha_ns,
+        bw_curve=[list(pair) for pair in bw_curve],
+        stage=stage,
     )
+    if protocol_steps:
+        params["protocol_steps"] = [list(pair) for pair in protocol_steps]
+    if type(ack_overhead_bps) is bool or ack_overhead_bps != 0:
+        params["ack_overhead_bps"] = ack_overhead_bps
+    if type(rank_skew_ns) is bool or rank_skew_ns != 0:
+        params["rank_skew_ns"] = rank_skew_ns
+    return Block("all_reduce@1", params, {"link": link})
 
 
 def all_reduce_compute(
@@ -83,24 +91,32 @@ def all_reduce_compute(
     alpha_ns=0,
     bw_curve=(),
     stage="all_reduce",
+    protocol_steps=(),
+    ack_overhead_bps=0,
+    rank_skew_ns=0,
 ):
     """Build an ``all_reduce_compute@1`` contending simultaneously on ``link`` [B/ns] and ``compute`` [FLOP/ns].
 
     Couples ``compute_flops_per_byte`` onto transmitted effective bytes to model SM contention (TBO/DBO).
+    Optional ``protocol_steps``, ``ack_overhead_bps`` (wire-only), and ``rank_skew_ns`` are omitted
+    from ``Block.params`` when left at defaults to preserve frozen Model JSON hashes.
     Full model lives in ``infrarig.components.comm.comm_ops._build_all_reduce``.
     """
-    return Block(
-        "all_reduce_compute@1",
-        dict(
-            ranks=ranks,
-            algo=algo,
-            alpha_ns=alpha_ns,
-            bw_curve=[list(pair) for pair in bw_curve],
-            stage=stage,
-            compute_flops_per_byte=compute_flops_per_byte,
-        ),
-        {"link": link, "compute": compute},
+    params = dict(
+        ranks=ranks,
+        algo=algo,
+        alpha_ns=alpha_ns,
+        bw_curve=[list(pair) for pair in bw_curve],
+        stage=stage,
+        compute_flops_per_byte=compute_flops_per_byte,
     )
+    if protocol_steps:
+        params["protocol_steps"] = [list(pair) for pair in protocol_steps]
+    if type(ack_overhead_bps) is bool or ack_overhead_bps != 0:
+        params["ack_overhead_bps"] = ack_overhead_bps
+    if type(rank_skew_ns) is bool or rank_skew_ns != 0:
+        params["rank_skew_ns"] = rank_skew_ns
+    return Block("all_reduce_compute@1", params, {"link": link, "compute": compute})
 
 
 def rdma_compute_path(
@@ -114,20 +130,29 @@ def rdma_compute_path(
     compute,
     alpha_ns=0,
     compute_flops_per_byte=0,
+    protocol_steps=(),
+    ack_overhead_bps=0,
 ):
     """Build a ``rdma_compute_path@1`` coupled 3-hop path with optional ``alpha_ns`` and SM contention.
 
+    Optional ``protocol_steps`` and wire-only ``ack_overhead_bps`` are omitted from ``Block.params``
+    when left at defaults to preserve frozen Model JSON hashes.
     Full joint-bottleneck model and omissions live in ``infrarig.components.comm.comm_ops.rdma_compute_path``.
     """
+    params = dict(
+        src=src,
+        dst=dst,
+        phase=phase,
+        alpha_ns=alpha_ns,
+        compute_flops_per_byte=compute_flops_per_byte,
+    )
+    if protocol_steps:
+        params["protocol_steps"] = [list(pair) for pair in protocol_steps]
+    if type(ack_overhead_bps) is bool or ack_overhead_bps != 0:
+        params["ack_overhead_bps"] = ack_overhead_bps
     return Block(
         "rdma_compute_path@1",
-        dict(
-            src=src,
-            dst=dst,
-            phase=phase,
-            alpha_ns=alpha_ns,
-            compute_flops_per_byte=compute_flops_per_byte,
-        ),
+        params,
         {"tx": tx, "fabric": fabric, "rx": rx, "compute": compute},
     )
 
@@ -213,25 +238,47 @@ def hier_collective(
     bw_curve_intra=(),
     bw_curve_inter=(),
     stage="hier_collective",
+    protocol_steps_intra=(),
+    protocol_steps_inter=(),
+    ack_overhead_bps=0,
+    rank_skew_ns=0,
+    straggler_factor=1,
+    inter_traffic_scale=1,
 ):
     """Build a 2D ``hier_collective@1`` over ``intra_link`` and ``inter_link`` [B/ns] with chunk pipelining.
 
     Implements ASTRA-sim v2.0 2D collective decomposition (``all_reduce`` RS->AR->AG,
     ``reduce_scatter``, ``all_gather``, ``all_to_all``) with deadlock-free separate phase lanes
-    and piecewise link efficiency curves. See ``infrarig.components.comm.hier_collective.hier_collective``.
+    and piecewise link efficiency curves. Optional protocol latency steps, reverse ACK overhead,
+    single-application ``rank_skew_ns``, ``straggler_factor``, and ``inter_traffic_scale`` are
+    omitted from ``Block.params`` when left at defaults to preserve frozen Model JSON hashes.
+    See ``infrarig.components.comm.hier_collective.hier_collective``.
     """
+    params = dict(
+        collective=collective,
+        intra_ranks=intra_ranks,
+        inter_ranks=inter_ranks,
+        chunks=chunks,
+        alpha_intra_ns=alpha_intra_ns,
+        alpha_inter_ns=alpha_inter_ns,
+        bw_curve_intra=[list(pair) for pair in bw_curve_intra],
+        bw_curve_inter=[list(pair) for pair in bw_curve_inter],
+        stage=stage,
+    )
+    if protocol_steps_intra:
+        params["protocol_steps_intra"] = [list(pair) for pair in protocol_steps_intra]
+    if protocol_steps_inter:
+        params["protocol_steps_inter"] = [list(pair) for pair in protocol_steps_inter]
+    if type(ack_overhead_bps) is bool or ack_overhead_bps != 0:
+        params["ack_overhead_bps"] = ack_overhead_bps
+    if type(rank_skew_ns) is bool or rank_skew_ns != 0:
+        params["rank_skew_ns"] = rank_skew_ns
+    if type(straggler_factor) is bool or straggler_factor != 1:
+        params["straggler_factor"] = straggler_factor
+    if type(inter_traffic_scale) is bool or inter_traffic_scale != 1:
+        params["inter_traffic_scale"] = inter_traffic_scale
     return Block(
         "hier_collective@1",
-        dict(
-            collective=collective,
-            intra_ranks=intra_ranks,
-            inter_ranks=inter_ranks,
-            chunks=chunks,
-            alpha_intra_ns=alpha_intra_ns,
-            alpha_inter_ns=alpha_inter_ns,
-            bw_curve_intra=[list(pair) for pair in bw_curve_intra],
-            bw_curve_inter=[list(pair) for pair in bw_curve_inter],
-            stage=stage,
-        ),
+        params,
         {"intra_link": intra_link, "inter_link": inter_link},
     )

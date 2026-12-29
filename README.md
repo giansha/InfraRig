@@ -18,7 +18,7 @@
   <img src="https://img.shields.io/badge/Status-积极开发中-F59E0B?style=flat-square" alt="状态：积极开发中">
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/DES_Kernel-Exact_Rational-0EA5E9?style=flat-square" alt="Exact Rational DES Kernel">
-  <img src="https://img.shields.io/badge/Catalog-56_Blocks_%C2%B7_7_Layers-10B981?style=flat-square" alt="Catalog 56 Blocks">
+  <img src="https://img.shields.io/badge/Catalog-62_Blocks_%C2%B7_7_Layers-10B981?style=flat-square" alt="Catalog 62 Blocks">
   <img src="https://img.shields.io/badge/Backends-Heap_%7C_SimPy-6366F1?style=flat-square" alt="Heap and SimPy Backends">
   <img src="https://img.shields.io/badge/Exports-Perfetto_%7C_Mermaid_%7C_SVG-F59E0B?style=flat-square" alt="Trace and Topology Exports">
   <img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square" alt="Apache-2.0 License">
@@ -108,7 +108,7 @@ print("end_ns =", report["simulation_end_ns"], "overlap_ns =", report["global"][
 ### 3. 命令行查询目录、独立重放与可视化导出
 
 ```powershell
-# 查询 7 层标准目录与参数契约（共 56 个积木、7 个硬件/构图模板）
+# 查询 7 层标准目录与参数契约（共 62 个积木、7 个硬件/构图模板）
 python -m infrarig.library
 python -m infrarig.library --layer operator
 python -m infrarig.library grouped_moe_op@1
@@ -130,15 +130,15 @@ python -m infrarig.research --help
 
 标准库按照推理系统的结构尺度统一分层，底层资源角色全部去厂商化（`compute` / `memory`），支持跨层级精确绑定同一物理硬件实例：
 
-| 结构层级 (`layer`) | 核心积木与抽象（目录共 **56** 个组件） | 负责刻画的物理机制与争用边界 |
+| 结构层级 (`layer`) | 核心积木与抽象（目录共 **62** 个组件） | 负责刻画的物理机制与争用边界 |
 |---|---|---|
-| **1. 算子级** (`operator`) | `gemm_op@1`、`gqa_attention_op@1`（含 `kv_budget`/`kv_stride`/`topk_select_budget`/`sector_bytes` 及多请求精确二次项）、`linear_attn_op@1`、`grouped_moe_op@1`、`expert_cache_op@1`（CPU/GPU 混合 MoE 专家缓存、跨步驻留预热与 H2D 卸载隔离）、`elementwise_op@1`、`attention_op@1`、`roofline_op@1`、`curve_op@1`、`expert_stage@1`、`expert_work@1`、`batch_fork@1`、`batch_join@1`、`step_finish@1` | 运算量与必经访存字节、精度倍率 `precision_mult`、事务对齐放大、稀疏索引 Top-K 选页、MoE 专家缓存预热与 H2D 带宽争用、`calib_points` 微基准标定 `Flow` |
+| **1. 算子级** (`operator`) | `gemm_op@1`、`gqa_attention_op@1`（含 `kv_budget`/`kv_stride`/`topk_select_budget`/`sector_bytes` 及多请求精确二次项）、`linear_attn_op@1`、`grouped_moe_op@1`（含热点 `straggler_factor`）、`expert_cache_op@1`（CPU/GPU 混合 MoE 专家缓存、跨步驻留预热与 H2D 卸载隔离）、`elementwise_op@1`、`attention_op@1`、`roofline_op@1`、`curve_op@1`、`expert_stage@1`、`expert_work@1`、`batch_fork@1`、`batch_join@1`、`step_finish@1` | 运算量与必经访存字节、精度倍率 `precision_mult`、事务对齐放大、稀疏索引 Top-K 选页、EP 热点木桶放大、MoE 专家缓存预热与 H2D 带宽争用、`calib_points` 微基准标定 `Flow` |
 | **2. 线程与执行流** (`execution`) | `command_ring_buffer@1`（有限深度 Host–GPU 命令环与显式同步栅栏）、`request_ingress@1`（HTTP/分词/IPC 主机流，`max_worker_rate` 单核封顶）、`launch_overhead_op@1`（Eager vs Graph + 分相主机固定开销）、`host_thread@1`、`fork_join@1`、`submit_tail@1`、`submit_burst@1`、`pair_sequence@1` | 流内 FIFO 顺序、有界队列背压、图捕获批上限（`graph_max_tokens` / `graph_max_seqs`）与主机提交偏序 |
 | **3. 亚卡与卡级** (`device`) | 硬件抽象 `DeviceSpec`（`GPU` 共享算力 / `NPU` Cube+Vector 解耦 / `TPU` MXU+VPU）；调度与缓存 `continuous_batcher@1`、`serving_batcher@1`、`cached_serving_batcher@1`、`spec_batcher@1`（无前缀缓存独立 Draft+Verify）、`spec_serving_batcher@1`（含前缀缓存 Draft+Verify，支持 `use_cache=False`、`allow_mixed_batch`、`watermark_pages` 与 `recompute/swap` 抢占）、`state_pool_gate@1`、`prefix_cache@1`、`tiered_cache@1`（支持命中阈值与异步两级回写）、`radix_prefix_cache@1`（树形前缀部分命中、节点/页级尾部 LRU 驱逐、延迟分叉检查点与可选耦合辅助状态池）、`admission@1`、`staging@1`、`compute@1` | 分页 KV 容量租约与水位准入保护、L2 换出/重算双抢占模式、前缀树部分命中与页级局部驱逐、混合递归状态槽驱逐与延迟分叉检查点、投机验证吞吐与驱动降级 |
 | **4. 节点级** (`node@1` / `gpu_node@1`) | `NodeSpec`（支持同构及多架构异构设备混部）、`device@1`、`gpu@1` | 主机多核周期流 `host`、节点内高速互连 `local`、网卡发/收方向 `tx` / `rx` 物理边界 |
-| **5. 通信与集合** (`comm`) | `hier_collective@1`（两级机内+跨机流水集合）、`topk_router@1`、`barrier@1`、`loopback@1`、`p2p_link@1`、`rdma_path@1`、`rdma_compute_path@1`、`all_reduce@1`、`all_reduce_compute@1`、`kv_transfer@1`、`batch_transfer_op@1` | $\alpha$-$\beta$ 链路共享争用、分层流水重叠、通信内嵌归约算力与 GPU 算子争用、租约背压 |
-| **6. 网络与集群** (`cluster`) | `qos_controller@1`（延迟遥测闭环压制）、`fault_profile@1`（定时降级/断流/恢复）、`rate_control@1` | 在线混部 QoS 闭环压制、延迟反馈过冲与精确时刻链路降级/故障注入 |
-| **7. 横切流量源** (`workload`) | `open_workload@1`、`closed_loop_source@1`、`request_source@1`（支持可选 `ingress_ns_per_token`）、`operator_source@1`、`cache_driver@1`、`comm_driver@1` | 恒定/泊松/潮汐突发开环流量、可选客户端入口解析延迟，以及带 `think_jitter_ns`、上下文累计截断与按会话超时统计的闭环多轮会话 |
+| **5. 通信与集合** (`comm`) | `hier_collective@1`（两级机内+跨机流水集合、协议阶跃、同步偏斜与热点/跨机缩放）、`topk_router@1`、`barrier@1`、`loopback@1`、`p2p_link@1`、`rdma_path@1`、`rdma_compute_path@1`、`all_reduce@1`、`all_reduce_compute@1`、`kv_transfer@1`（含预分配/传输双队列统计）、`batch_transfer_op@1` | $\alpha$-$\beta$ 链路共享争用、分层流水重叠、小包协议阶跃与反向控制流开销、多卡同步偏斜、EP 热点放大、通信内嵌归约算力与租约背压 |
+| **6. 网络与集群** (`cluster`) | `qos_controller@1`（延迟遥测闭环压制）、`qos_escalation_controller@1`（持续违约升级迁出）、`fault_profile@1`（定时降级/断流/恢复）、`rate_control@1`、`live_kv_migrator@1`（两阶段在线 KV 迁移与零泄漏回退）、`pd_router@1`、`pd_prefill_endpoint@1`、`pd_decode_endpoint@1`（`xPyD` Prefill–Decode 分离路由与 D 端前缀共享） | 在线混部 QoS 闭环压制与升级迁出、精确时刻链路降级/故障注入、并发 Pre-copy + 末轮冻结毛刺计费，以及 `xPyD` 集群联合 TTFT/TPOT Goodput 统计 |
+| **7. 横切流量源** (`workload`) | `open_workload@1`、`closed_loop_source@1`、`request_source@1`（支持可选 `ingress_ns_per_token`）、`operator_source@1`、`cache_driver@1`、`comm_driver@1`、`migration_driver@1` | 恒定/泊松/潮汐突发开环流量、可选客户端入口解析延迟、带 `think_jitter_ns` 与超时统计的闭环多轮会话，以及独立在线 KV 迁移驱动 |
 
 <a id="calibration"></a>
 ## 🔬 第一性原理建模、微基准标定与 Roofline 对照

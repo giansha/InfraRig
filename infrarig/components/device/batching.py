@@ -367,7 +367,7 @@ def _plan_entries(
             if len(entries) > before and phase is None:
                 phase = kind
 
-    def schedule_waiting():
+    def schedule_waiting(only_kind: str | None = None):
         nonlocal budget
         if not allow_new:
             return
@@ -378,6 +378,18 @@ def _plan_entries(
             if req.pending_swap_keys:
                 continue
             rem = req.target_prompt - req.computed
+            req_kind = "decode" if rem <= 0 else "prefill"
+            if only_kind is not None and req_kind != only_kind:
+                continue
+            if not allow_mixed_batch and entries and req_kind != entries[0].kind:
+                continue
+            if req_kind == "decode":
+                take = min(verify_width, budget)
+                entries.append(_Entry(req.req_id, "decode", take, 0, req.computed + take))
+                admit_ids.append(req.req_id)
+                active += 1
+                budget -= take
+                continue
             if chunked_prefill:
                 take = min(rem, budget)
             elif rem <= budget or not entries:
@@ -398,25 +410,31 @@ def _plan_entries(
             schedule_waiting()
         elif policy == "prefill_first":
             schedule_running_prefills()
-            schedule_waiting()
+            schedule_waiting("prefill")
             schedule_decodes()
+            schedule_waiting("decode")
         else:  # "fcfs"
             schedule_running_fcfs()
             schedule_waiting()
     elif policy == "decode_first":
         schedule_decodes()
-        if not entries:
+        if entries:
+            schedule_waiting("decode")
+        else:
             schedule_running_prefills()
             schedule_waiting()
     elif policy == "prefill_first":
         schedule_running_prefills()
-        schedule_waiting()
+        schedule_waiting("prefill")
         if not entries:
             schedule_decodes()
+            schedule_waiting("decode")
     else:  # "fcfs"
         schedule_running_fcfs()
         if not entries or entries[0].kind == "prefill":
             schedule_waiting()
+        else:
+            schedule_waiting("decode")
 
     return tuple(entries), tuple(admit_ids)
 
@@ -589,6 +607,8 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
         optional = optional | {"cache_prefix_write"}
     if use_draft:
         optional = optional | {"spec_draft_steps"}
+    if emit_completed:
+        optional = optional | {"assume_prefilled"}
 
     p = ctx.params
     if not required.issubset(p.keys()) or not set(p.keys()).issubset(required | optional):
@@ -596,6 +616,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
     allow_mixed_batch = p.get("allow_mixed_batch", True)
     watermark_pages = p.get("watermark_pages", 0)
     emit_prefill_slices = p.get("emit_prefill_slices", False)
+    assume_prefilled = p.get("assume_prefilled", False) if emit_completed else False
     raw_preemption = p["preemption"]
     raw_preemption_mode = p.get("preemption_mode")
     if raw_preemption_mode is not None:
@@ -614,6 +635,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
         or type(allow_mixed_batch) is not bool
         or not _nonneg_int(watermark_pages)
         or type(emit_prefill_slices) is not bool
+        or type(assume_prefilled) is not bool
         or p["policy"] not in ("decode_first", "prefill_first", "fcfs")
         or preemption not in ("recompute", "swap")
     ):
@@ -1030,6 +1052,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                 slo_ns=slo_ns,
                 arrival_ns=view.now,
                 target_prompt=prompt,
+                computed=prompt if assume_prefilled else 0,
             )
             if use_cache and prefix_key and prompt >= page_size:
                 cur, op_id = _next_cache_op(cur, "get")
@@ -1179,7 +1202,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                 if outcome == "pinned":
                     req = replace(
                         req,
-                        computed=matched_tokens,
+                        computed=req.prompt_tokens if assume_prefilled else matched_tokens,
                         cached_prefix_tokens=matched_tokens,
                         pinned_prefix_keys=(key,),
                         pinned_key_tokens=((key, matched_tokens),),
@@ -1334,14 +1357,20 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                             spec_steps += 1
                         else:
                             accepted = 1
-                        assert req.last_token_ns is not None
-                        step_dt = view.now - req.last_token_ns
-                        extra_itls = (step_dt,) + (Fraction(0),) * (accepted - 1)
+                        if req.first_token_ns is None:
+                            first_ns = view.now
+                            extra_itls = (Fraction(0),) * (accepted - 1)
+                        else:
+                            assert req.last_token_ns is not None
+                            first_ns = req.first_token_ns
+                            step_dt = view.now - req.last_token_ns
+                            extra_itls = (step_dt,) + (Fraction(0),) * (accepted - 1)
                         req = replace(
                             req,
                             computed=req.computed + accepted,
                             generated=req.generated + accepted,
                             decode_steps=step_idx,
+                            first_token_ns=first_ns,
                             last_token_ns=view.now,
                             itl_ns=(*req.itl_ns, *extra_itls),
                         )

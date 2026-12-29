@@ -20,6 +20,7 @@ def _resolve_batcher_params(
     emit_prefill_slices,
     cache_prefix_write=None,
     spec_draft_steps=None,
+    assume_prefilled=False,
 ):
     eff_preemption = preemption
     if preemption_mode is not None:
@@ -46,6 +47,8 @@ def _resolve_batcher_params(
         params["watermark_pages"] = watermark_pages
     if emit_prefill_slices is not False:
         params["emit_prefill_slices"] = emit_prefill_slices
+    if assume_prefilled is not False:
+        params["assume_prefilled"] = assume_prefilled
     return params
 
 
@@ -112,12 +115,14 @@ def serving_batcher(
     allow_mixed_batch=True,
     watermark_pages=0,
     emit_prefill_slices=False,
+    assume_prefilled=False,
 ):
     """Build a ``serving_batcher@1`` with fan-in arrivals and fan-out ``request_done@1`` receipts.
 
-    Full scheduling (including ``allow_mixed_batch``, ``watermark_pages``, and
-    ``emit_prefill_slices``), preemption, and speculative equations live in
-    ``infrarig.components.device.batching._build_batcher``.
+    Optional ``assume_prefilled=True`` skips prefill compute for upstream prefilled or migrated
+    requests (omitted when ``False`` to keep default model JSON hashes unchanged). Full scheduling
+    (including ``allow_mixed_batch``, ``watermark_pages``, and ``emit_prefill_slices``),
+    preemption, and speculative equations live in ``infrarig.components.device.batching._build_batcher``.
     """
     return Block(
         "serving_batcher@1",
@@ -135,6 +140,7 @@ def serving_batcher(
             allow_mixed_batch=allow_mixed_batch,
             watermark_pages=watermark_pages,
             emit_prefill_slices=emit_prefill_slices,
+            assume_prefilled=assume_prefilled,
         ),
         {"kv_pool": kv_pool},
     )
@@ -157,14 +163,15 @@ def cached_serving_batcher(
     allow_mixed_batch=True,
     watermark_pages=0,
     emit_prefill_slices=False,
+    assume_prefilled=False,
 ):
     """Build a ``cached_serving_batcher@1`` connecting ``serving_batcher`` to ``prefix_cache@1``/``tiered_cache@1``.
 
     Skips page-aligned prefix tokens up to ``(prompt - 1) // page_size``, pins L1 blocks during
     execution, supports ``preemption='recompute'|'swap'`` (or ``preemption_mode`` alias),
-    optional ``watermark_pages`` admission reserve, optional 7-tuple ``emit_prefill_slices``, and
-    requests cache evictions under KV pressure. See
-    ``infrarig.components.device.batching._build_batcher``.
+    optional ``watermark_pages`` admission reserve, optional 7-tuple ``emit_prefill_slices``,
+    optional ``assume_prefilled=True`` (omitted when ``False``), and requests cache evictions under
+    KV pressure. See ``infrarig.components.device.batching._build_batcher``.
     """
     return Block(
         "cached_serving_batcher@1",
@@ -183,6 +190,7 @@ def cached_serving_batcher(
             allow_mixed_batch=allow_mixed_batch,
             watermark_pages=watermark_pages,
             emit_prefill_slices=emit_prefill_slices,
+            assume_prefilled=assume_prefilled,
         ),
         {"kv_pool": kv_pool},
     )
@@ -205,11 +213,13 @@ def spec_batcher(
     allow_mixed_batch=True,
     watermark_pages=0,
     emit_prefill_slices=False,
+    assume_prefilled=False,
 ):
     """Build an uncached two-stage ``spec_batcher@1`` issuing ``draft_dispatch`` before verify.
 
     Requires NO ``prefix_cache@1`` or ``cache_req``/``cache_res`` wiring. Wire ``draft_dispatch``
     and ``draft_done`` for draft passes alongside ``dispatch`` and ``step_done`` for verification.
+    Optional ``assume_prefilled=True`` skips prefill compute (omitted when ``False``).
     See ``infrarig.components.device.batching._build_batcher``.
     """
     return Block(
@@ -229,6 +239,7 @@ def spec_batcher(
             allow_mixed_batch=allow_mixed_batch,
             watermark_pages=watermark_pages,
             emit_prefill_slices=emit_prefill_slices,
+            assume_prefilled=assume_prefilled,
         ),
         {"kv_pool": kv_pool},
     )
@@ -253,6 +264,7 @@ def spec_serving_batcher(
     watermark_pages=0,
     emit_prefill_slices=False,
     use_cache=True,
+    assume_prefilled=False,
 ):
     """Build a two-stage speculative serving batcher issuing ``draft_dispatch`` passes before verify.
 
@@ -261,7 +273,8 @@ def spec_serving_batcher(
     When ``use_cache=False``, returns ``spec_batcher@1``, omitting prefix-cache ports entirely.
     Supports single-pass block drafts (``spec_draft_steps=1``) or ``k``-step autoregressive drafts,
     ``preemption='recompute'|'swap'`` (when ``use_cache=True``), optional ``watermark_pages``,
-    optional 7-tuple ``emit_prefill_slices``, and optional non-hybrid batching.
+    optional 7-tuple ``emit_prefill_slices``, optional ``assume_prefilled=True`` (omitted when
+    ``False``), and optional non-hybrid batching.
     See ``infrarig.components.device.batching._build_batcher``.
     """
     if not use_cache:
@@ -281,6 +294,7 @@ def spec_serving_batcher(
             allow_mixed_batch=allow_mixed_batch,
             watermark_pages=watermark_pages,
             emit_prefill_slices=emit_prefill_slices,
+            assume_prefilled=assume_prefilled,
         )
     return Block(
         "spec_serving_batcher@1",
@@ -300,6 +314,7 @@ def spec_serving_batcher(
             allow_mixed_batch=allow_mixed_batch,
             watermark_pages=watermark_pages,
             emit_prefill_slices=emit_prefill_slices,
+            assume_prefilled=assume_prefilled,
         ),
         {"kv_pool": kv_pool},
     )

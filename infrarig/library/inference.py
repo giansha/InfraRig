@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from infrarig.assembly import ComponentType, Port
-from infrarig.components import comm, device, execution, operators, workloads
+from infrarig.components import cluster, comm, device, execution, operators, workloads
 from infrarig.components.device import residency, routed
 
 from .definitions import Card, Expansion
@@ -46,6 +46,22 @@ _CACHE_SLICE = Port(
     "cache_slice@1",
     "op_id,key,outcome,units,transferred_bytes,ref,version",
     validate=device.validate_cache_slice,
+)
+_MIG_REQ = Port(
+    "migration_req@1",
+    "mig_id,kv_tokens,remaining_tokens,prefix_key,kv_bytes_per_token,slo_ns,aux_state_bytes",
+    external=False,
+    validate=cluster.validate_migration_req,
+)
+_ROUTED_PD_REQ = Port(
+    "routed_pd_req@1",
+    "instance_id,req,xfer_bytes",
+    validate=cluster.validate_routed_pd_req,
+)
+_ROUTED_PD_DONE = Port(
+    "routed_pd_done@1",
+    "instance_id,req_done",
+    validate=cluster.validate_routed_pd_done,
 )
 _BANDWIDTH = ("flow", "B/ns")
 _COMPUTE = ("flow", "FLOP/ns")
@@ -118,32 +134,111 @@ def inference_cards():
         {"link": _BANDWIDTH},
     )
     qos_ctrl = ComponentType(
-        comm.qos_controller,
+        cluster.qos_controller,
         {
             "control": Port(
                 "qos_signal@1",
                 "signal",
                 external=True,
-                validate=comm.validate_qos_signal,
+                validate=cluster.validate_qos_signal,
             )
         },
         {},
         {"link": _BANDWIDTH},
-        finish=comm.qos_controller_report,
+        finish=cluster.qos_controller_report,
+    )
+    qos_esc = ComponentType(
+        cluster.qos_escalation_controller,
+        {
+            "control": Port(
+                "qos_signal@1",
+                "signal",
+                external=True,
+                validate=cluster.validate_qos_signal,
+            )
+        },
+        {"escalate": replace(_MIG_REQ, fanout=True)},
+        {"link": _BANDWIDTH},
+        finish=cluster.qos_escalation_report,
     )
     fault_prof = ComponentType(
-        comm.fault_profile,
+        cluster.fault_profile,
         {
             "arm": Port(
                 "fault_arm@1",
                 "signal",
                 external=True,
-                validate=comm.validate_fault_arm,
+                validate=cluster.validate_fault_arm,
             )
         },
         {},
         {"link": _BANDWIDTH},
-        finish=comm.fault_profile_report,
+        finish=cluster.fault_profile_report,
+    )
+    live_mig = ComponentType(
+        cluster.live_kv_migrator,
+        {"arrive": replace(_MIG_REQ, fanin=True)},
+        {
+            "handoff": replace(_INTERNAL_REQUEST, fanout=True),
+            "fallback": replace(_INTERNAL_REQUEST, fanout=True),
+        },
+        {
+            "src_pool": ("pool", "page"),
+            "dst_pool": ("pool", "page"),
+            "tx": _BANDWIDTH,
+            "fabric": _BANDWIDTH,
+            "rx": _BANDWIDTH,
+        },
+        ("transfer",),
+        finish=cluster.live_kv_migrator_report,
+    )
+    mig_drv = ComponentType(
+        workloads.migration_driver,
+        {
+            "arrive": replace(_MIG_REQ, external=True),
+            "handoff": replace(_INTERNAL_REQUEST, fanin=True),
+            "fallback": replace(_INTERNAL_REQUEST, fanin=True),
+        },
+        {"send": _MIG_REQ},
+        finish=workloads.migration_driver_report,
+    )
+    pd_rtr = ComponentType(
+        cluster.pd_router,
+        {
+            "arrive": replace(_INTERNAL_REQUEST, fanin=True),
+            "p_done": replace(_ROUTED_PD_DONE, fanin=True),
+            "d_done": replace(_ROUTED_PD_DONE, fanin=True),
+        },
+        {
+            "p_dispatch": replace(_ROUTED_PD_REQ, fanout=True),
+            "d_dispatch": replace(_ROUTED_PD_REQ, fanout=True),
+            "completed": replace(_REQUEST_DONE, fanout=True),
+        },
+        finish=cluster.pd_router_report,
+    )
+    pd_p_ep = ComponentType(
+        cluster.pd_prefill_endpoint,
+        {
+            "dispatch": replace(_ROUTED_PD_REQ, fanin=True),
+            "batcher_done": replace(_REQUEST_DONE, fanin=True),
+        },
+        {
+            "to_batcher": replace(_INTERNAL_REQUEST, fanout=True),
+            "done": replace(_ROUTED_PD_DONE, fanout=True),
+        },
+    )
+    pd_d_ep = ComponentType(
+        cluster.pd_decode_endpoint,
+        {
+            "dispatch": replace(_ROUTED_PD_REQ, fanin=True),
+            "xfer_done": replace(_COMM, fanin=True),
+            "batcher_done": replace(_REQUEST_DONE, fanin=True),
+        },
+        {
+            "to_xfer": replace(_COMM, fanout=True),
+            "to_batcher": replace(_INTERNAL_REQUEST, fanout=True),
+            "done": replace(_ROUTED_PD_DONE, fanout=True),
+        },
     )
     source = ComponentType(
         execution.source,
@@ -435,6 +530,7 @@ def inference_cards():
             "kv_pool": ("pool", "page"),
         },
         ("transfer",),
+        finish=comm.kv_transfer_report,
     )
     batch_xfer = ComponentType(
         comm.batch_transfer_op,
@@ -493,6 +589,10 @@ def inference_cards():
             "bool (default False): when True, appends 7th tuple element ((p_i, c_i), ...) to "
             "batch@1 for exact per-request quadratic causal-pair accounting."
         ),
+        "assume_prefilled": (
+            "bool (default False): when True, incoming requests start directly in decode with "
+            "computed=prompt_tokens (zero redundant prefill FLOPs) for disaggregated D / migration targets."
+        ),
     }
     batcher_needs = (
         "max_num_batched_tokens",
@@ -512,6 +612,18 @@ def inference_cards():
         "bw_curve": (
             "list[[bytes>=0, eff_pct in 1..100]] (default []): optional piecewise-linear "
             "bus-bandwidth efficiency curve by message size; empty uses full link capacity."
+        ),
+        "protocol_steps": (
+            "list[[min_bytes>=1, step_alpha_ns>=0]] (default []): optional piecewise Eager->Rendezvous "
+            "startup latency step table with strictly increasing min_bytes."
+        ),
+        "ack_overhead_bps": (
+            "int in 0..10000 (default 0): reverse ACK/control cross-traffic overhead scaling link "
+            "wire demand only (never GPU SM compute demand)."
+        ),
+        "rank_skew_ns": (
+            "int>=0 (default 0) ns: multi-rank launch/barrier synchronization skew added once per op "
+            "when ranks > 1."
         ),
         "stage": "nonempty str (default 'all_reduce'): span stage label.",
     }
@@ -936,6 +1048,11 @@ def inference_cards():
                 "sector_bytes": (
                     "int>=0 (default 0) B: optional minimum memory transaction sector granularity "
                     "rounding up expected per-expert activation slices; 0 disables sector rounding."
+                ),
+                "straggler_factor": (
+                    "int>=1 or 'p/q' rational >= 1 (default 1): EP straggler-rank load multiplier "
+                    "scaling routed-expert FLOPs, active-expert occupancy, and routed activations "
+                    "(DP-replicated shared experts remain 1x)."
                 ),
                 "precision_mult": "int>=1 or 'p/q' rational (default 1): peak compute ratio vs compute flow.",
                 "mfu_bps": "int in 1..10000 (default 10000): achievable compute utilization in bps.",
@@ -1627,6 +1744,14 @@ def inference_cards():
                 "compute_flops_per_byte": (
                     "int>=0 (default 0) FLOP/B: compute demand coupled per byte (0 disables contention)."
                 ),
+                "protocol_steps": (
+                    "list[[min_bytes>=1, step_alpha_ns>=0]] (default []): optional Eager->Rendezvous "
+                    "startup latency step table."
+                ),
+                "ack_overhead_bps": (
+                    "int in 0..10000 (default 0): reverse ACK/control wire overhead scaling link "
+                    "demand only."
+                ),
             },
             layer="comm",
         ),
@@ -1730,6 +1855,27 @@ def inference_cards():
                 "bw_curve_inter": (
                     "list[[bytes>=0, eff_pct in 1..100]] (default []): piecewise efficiency curve on inter_link."
                 ),
+                "protocol_steps_intra": (
+                    "list[[min_bytes>=1, step_alpha_ns>=0]] (default []): optional intra-node "
+                    "Eager->Rendezvous startup step table evaluated at per-chunk size."
+                ),
+                "protocol_steps_inter": (
+                    "list[[min_bytes>=1, step_alpha_ns>=0]] (default []): optional inter-node "
+                    "Eager->Rendezvous startup step table evaluated at per-chunk inter payload."
+                ),
+                "ack_overhead_bps": (
+                    "int in 0..10000 (default 0): reverse ACK/control wire overhead scaling link demand."
+                ),
+                "rank_skew_ns": (
+                    "int>=0 (default 0) ns: multi-rank barrier skew applied once on chunk 0 phase 0."
+                ),
+                "straggler_factor": (
+                    "int>=1 or 'p/q' rational >= 1 (default 1): EP hotspot rank traffic multiplier."
+                ),
+                "inter_traffic_scale": (
+                    "int or 'p/q' rational in [0, 2] (default 1): group-limited / locality cross-node "
+                    "traffic scaling factor on inter_link (0 bypasses inter bytes)."
+                ),
                 "stage": "nonempty str (default 'hier_collective'): span stage label.",
             },
             layer="comm",
@@ -1787,6 +1933,169 @@ def inference_cards():
                 "schedule": "list[[at_ns>=0, capacity>=0]]: strictly increasing timestamps and target capacities.",
                 "stage": "nonempty str (default 'fault_profile'): span stage label.",
             },
+            layer="cluster",
+        ),
+        "qos_escalation_controller@1": Card(
+            qos_esc,
+            "control",
+            (
+                "colocation_qos",
+                "delayed_telemetry",
+                "hysteresis_suppression",
+                "capacity_change",
+                "migration_escalation",
+            ),
+            (
+                "Two-tier Koordinator/Llumnix governance controller: throttles bound BE link on "
+                "telemetry breach and escalates sustained breaches to live_kv_migrator@1 with "
+                "cooldown gating."
+            ),
+            (
+                "source_id",
+                "metric_key",
+                "interval_ns",
+                "horizon_ns",
+                "nominal_capacity",
+                "min_capacity",
+                "high_watermark",
+                "low_watermark",
+                "suppress_bps",
+                "restore_bps",
+                "stage",
+                "escalate_after_ticks",
+                "escalate_cooldown_ticks",
+                "migration_plan",
+            ),
+            param_specs={
+                "source_id": "nonempty str: telemetry Snapshot source_id declared in actor sources.",
+                "metric_key": "nonempty str: telemetry key polled via view.read(source_id, metric_key).",
+                "interval_ns": "int>=1 ns: periodic closed-loop polling interval.",
+                "horizon_ns": "int>=1 ns: simulation horizon at which periodic polling terminates.",
+                "nominal_capacity": "int>=1: nominal unthrottled BE flow capacity.",
+                "min_capacity": "int>=0 (default 0, <= nominal_capacity): minimum BE flow floor.",
+                "high_watermark": "int>=1: strict > threshold triggering BE suppression and breach streak.",
+                "low_watermark": "int>=0 (<= high_watermark): strict < threshold triggering BE recovery.",
+                "suppress_bps": "int in 1..9999 (default 5000): multiplicative throttle ratio (bps).",
+                "restore_bps": "int in 1..10000 (default 2500): additive recovery step (% of nominal in bps).",
+                "stage": "nonempty str (default 'qos_esc'): span stage label.",
+                "escalate_after_ticks": "int>=1 (default 3): consecutive breach ticks before escalating.",
+                "escalate_cooldown_ticks": (
+                    "int>=0 (default 2): suppressed ticks after each escalation (next eligible at k+K+1)."
+                ),
+                "migration_plan": (
+                    "list[[mig_id, kv_tokens, remaining_tokens, prefix_key, kv_bytes_per_token, "
+                    "slo_ns, aux_state_bytes]] (default []): queued migration requests emitted on escalation."
+                ),
+            },
+            layer="cluster",
+        ),
+        "live_kv_migrator@1": Card(
+            live_mig,
+            "migration",
+            (
+                "live_kv_migration",
+                "two_stage_precopy",
+                "stop_and_copy_freeze",
+                "borrow_read_pinning",
+                "zero_leak_rollback",
+                "aux_state_transfer",
+            ),
+            (
+                "Llumnix-style two-stage append-only live KV migrator: concurrent Stage 1 pre-copy "
+                "under source Borrow(READ) while source decode continues, brief Stage 2 Stop-and-copy "
+                "(incremental KV + aux recurrent state), and zero-leak timeout/busy fallback."
+            ),
+            (
+                "page_size",
+                "src_step_ns",
+                "max_precopy_rounds",
+                "stop_copy_threshold_pages",
+                "alpha_ns",
+                "stage2_alpha_ns",
+                "src_on_busy",
+                "dst_on_busy",
+                "abort_timeout_ns",
+                "flow_weight",
+                "stage",
+            ),
+            param_specs={
+                "page_size": "int>=1 (default 16): KV tokens per pool page.",
+                "src_step_ns": "int>=1 ns: source active decode step interval during Stage 1 pre-copy.",
+                "max_precopy_rounds": "int>=0 (default 3): Stage 1 rounds (0 = pure Stop-and-copy).",
+                "stop_copy_threshold_pages": (
+                    "int>=1 (default 2): enter Stage 2 once dirty uncopied pages <= threshold."
+                ),
+                "alpha_ns": "int>=0 (default 0) ns: per-round Stage 1 RDMA startup latency.",
+                "stage2_alpha_ns": "int>=0 (default 0) ns: Stage 2 freeze handshake + RDMA startup latency.",
+                "src_on_busy": "'WAIT' (default) | 'REJECT': initial src_pool acquisition policy.",
+                "dst_on_busy": "'WAIT' (default) | 'REJECT': upfront dst_pool preallocation policy.",
+                "abort_timeout_ns": (
+                    "int>=0 (default 0) ns: watchdog timeout triggering zero-leak fallback (0 disables)."
+                ),
+                "flow_weight": (
+                    "int>=1 or 'p/q' rational (default 1): link fair-share weight on (tx, fabric, rx)."
+                ),
+                "stage": "nonempty str (default 'kv_migrate'): span stage label.",
+            },
+            layer="cluster",
+        ),
+        "pd_router@1": Card(
+            pd_rtr,
+            "pd_disagg",
+            (
+                "pd_disaggregation",
+                "xpyd_routing",
+                "prefix_affinity",
+                "d_shared_prefix_directory",
+                "joint_sla_goodput",
+            ),
+            (
+                "Disaggregated xPyD Prefill-Decode cluster router with round-robin, least-inflight, "
+                "or deterministic CRC32 prefix-affinity routing, optional bounded D-side shared "
+                "prefix directory, single-token D-bypass, and per-request joint (TTFT, TPOT) Goodput."
+            ),
+            ("num_p", "num_d", "p_policy", "d_policy", "d_shared_prefix_caching"),
+            param_specs={
+                "num_p": "int>=1: number of Prefill worker instances.",
+                "num_d": "int>=1: number of Decode worker instances.",
+                "p_policy": "'least_inflight' (default) | 'round_robin' | 'prefix_affinity'.",
+                "d_policy": "'least_inflight' (default) | 'round_robin' | 'prefix_affinity'.",
+                "affinity_max_load_skew": (
+                    "int>=0 (default 2): inflight skew threshold above which prefix_affinity spills "
+                    "to least_inflight."
+                ),
+                "d_shared_prefix_caching": (
+                    "bool (default False): track per-D shared prefix hits to transfer only uncached "
+                    "KV suffix bytes over P->D kv_transfer@1."
+                ),
+                "page_size": "int>=1 (default 16): page granularity for D-side prefix directory.",
+                "d_prefix_max_tokens": (
+                    "int>=0 (default 0): optional cap on flat-key shared prefix match length (0 = prompt-1)."
+                ),
+                "d_cache_capacity_pages": (
+                    "int>=0 (default 0): bounded per-D LRU directory page capacity (0 = unbounded)."
+                ),
+                "ttft_slo_ns": "int>=0 (default 0) ns: optional per-request E2E TTFT SLA for Goodput.",
+                "tpot_slo_ns": "int>=0 (default 0) ns: optional per-request Decode TPOT SLA for Goodput.",
+            },
+            layer="cluster",
+        ),
+        "pd_prefill_endpoint@1": Card(
+            pd_p_ep,
+            "pd_disagg",
+            ("pd_disaggregation", "prefill_worker_adapter"),
+            "Filters routed_pd_req@1 for instance_id and dispatches max_new_tokens=1 to local P batcher.",
+            ("instance_id",),
+            param_specs={"instance_id": "int>=0: Prefill worker instance index matched by pd_router@1."},
+            layer="cluster",
+        ),
+        "pd_decode_endpoint@1": Card(
+            pd_d_ep,
+            "pd_disagg",
+            ("pd_disaggregation", "decode_worker_adapter", "kv_transfer_handoff"),
+            "Filters routed_pd_req@1 for instance_id, runs kv_transfer@1, then forwards to D batcher.",
+            ("instance_id",),
+            param_specs={"instance_id": "int>=0: Decode worker instance index matched by pd_router@1."},
             layer="cluster",
         ),
         # Cross-cutting workload sources & drivers
@@ -1884,6 +2193,13 @@ def inference_cards():
             "workload",
             ("comm_arrivals",),
             "External workload driver and completion collector for comm_op@1.",
+            layer="workload",
+        ),
+        "migration_driver@1": Card(
+            mig_drv,
+            "workload",
+            ("migration_arrivals",),
+            "External migration_req@1 driver and handoff/fallback collector for live_kv_migrator@1.",
             layer="workload",
         ),
     }

@@ -35,7 +35,7 @@ def _expected_active_experts(
     Mathematical Model:
         For ``N = num_experts`` local experts, ``K = top_k`` selections per token, ``T = tokens``,
         and skew ``s = skew_bps / 10_000 in [0, 1]``:
-        - Boundary cases: returns ``0`` if ``T <= 0``, and ``K`` if ``T == 1``, ``K == N``, or
+        - Boundary cases: returns ``0`` if ``T <= 0``, and ``K`` if ``T <= 1``, ``K == N``, or
           ``skew_bps == 10_000``.
         - Uniform routing coupon-collector expectation:
               E[E_unif] = clamp( N * (1 - ((N - K) / N)^T), K, N )
@@ -61,7 +61,7 @@ def _expected_active_experts(
     """
     if tokens <= 0:
         return Fraction(0)
-    if tokens == 1 or top_k == num_experts or skew_bps == BPS_SCALE:
+    if tokens <= 1 or top_k == num_experts or skew_bps == BPS_SCALE:
         return Fraction(top_k)
     p_miss = (num_experts - top_k) / num_experts
     unif = num_experts * (1.0 - math.pow(p_miss, float(tokens)))
@@ -104,38 +104,47 @@ def grouped_moe_op(ctx: Binding):
     Mathematical Model:
         For total step tokens ``T = prefill + decode``, ``L = layers``, ``M = matrices_per_expert``,
         hidden width ``H``, routed intermediate ``I_moe``, shared intermediate ``I_shared``,
-        optional sector granularity ``S_sec = sector_bytes`` (``>= 0`` B), and expected unique
-        active experts ``E_active = _expected_active_experts(N, K, T, skew_bps)``:
+        optional sector granularity ``S_sec = sector_bytes`` (``>= 0`` B), and optional synchronous
+        EP hot-rank amplification ``sigma_strag = straggler_factor >= 1`` (default ``1``):
 
-            FLOPs      = L * M * 2 * T * H * (K * I_moe + I_shared)
+            T_routed   = T * sigma_strag
+            E_active   = min(N, T_routed * K, _expected_active_experts(N, K, T_routed, skew_bps))
+            FLOPs      = L * M * 2 * H * (T_routed * K * I_moe + T * I_shared)
             raw_c      = FLOPs / S_prec
             W_bytes    = L * M * H * (E_active * I_moe + I_shared) * (b_w / 8)
             A_shared   = L * M * T * 1_{I_shared > 0} * (H + I_shared) * (b_a / 8)
             If S_sec == 0:
-                A_routed = L * M * T * K * (H + I_moe) * (b_a / 8)
-            If S_sec > 0 and T > 0:
-                exp_act_b = M * ((T * K) / E_active) * (H + I_moe) * (b_a / 8)
+                A_routed = L * M * T_routed * K * (H + I_moe) * (b_a / 8)
+            If S_sec > 0 and T_routed > 0:
+                exp_act_b = M * ((T_routed * K) / E_active) * (H + I_moe) * (b_a / 8)
                 A_routed  = ceil(exp_act_b / S_sec) * S_sec * E_active * L
             raw_m      = W_bytes + A_routed + A_shared
 
-        Uncalibrated execution divides by ``(MFU, MBU)``; when 1D ``calib_points`` are provided,
-        rescales ``(raw_c, raw_m)`` via ``calibrate_work()`` anchored at ``interp_1d_clamped(..., T)``.
+        Only the routed-expert branch scales by ``sigma_strag``; DP-replicated shared experts
+        remain at ``1x`` local ``T``. Uncalibrated execution divides by ``(MFU, MBU)``; when 1D
+        ``calib_points`` are provided, rescales ``(raw_c, raw_m)`` via ``calibrate_work()``
+        anchored at the hot rank's effective routed load ``interp_1d_clamped(..., T_routed)``
+        (evaluated without double-multiplying ``sigma_strag`` on the unskewed calibration anchor).
+        When ``straggler_factor == 1``, reduces identically to the unskewed formulation.
         Safely unpacks ``batch[:6]`` and forwards the full incoming ``batch@1`` tuple unchanged.
 
     Reference(s):
         Vidur MoE Roofline analytical estimators; GPGPU-Sim ``abstract_hardware_model.cc``
-        (sector-aligned global memory transaction rounding); Mixtral (Jiang et al., 2024) and
-        DeepSeek-V3 (arXiv:2412.19437).
+        (sector-aligned global memory transaction rounding); Mixtral (Jiang et al., 2024),
+        DeepSeek-V3 (arXiv:2412.19437), and EPLB synchronous EP straggler load imbalance.
 
     Applicability:
         Single-device or TP/EP-sharded sparse MoE FFN stages driven by token-count batches without
-        explicit per-token routing score matrices, across GPU, NPU, and TPU device models.
+        explicit per-token routing score matrices, across GPU, NPU, and TPU device models, including
+        synchronous EP hot-rank bottleneck sweeps.
 
     Simplifications & Omissions:
         - Omits token-to-expert routing gate GEMM/Top-K softmax overhead and token gather/scatter
           permutation kernels unless charged in ``gemm_op`` / ``elementwise_op``.
         - Applies sector rounding to the expected per-expert activation slice rather than concrete
           per-bucket token histograms; weight loading assumes full contiguous expert tiles.
+        - Applies a single scalar ``straggler_factor`` to routed token volume rather than
+          simulating per-rank expert histograms.
         - Assumes permanently active shared experts run at the same quantization precision as routed
           experts unless ``shared_intermediate_size=0`` and split into a separate ``gemm_op``.
     """
@@ -156,7 +165,13 @@ def grouped_moe_op(ctx: Binding):
         "streams",
         "stage",
     }
-    optional = {"calib_points", "calib_ref_compute_rate", "calib_ref_memory_rate", "sector_bytes"}
+    optional = {
+        "calib_points",
+        "calib_ref_compute_rate",
+        "calib_ref_memory_rate",
+        "sector_bytes",
+        "straggler_factor",
+    }
     p = ctx.params
     sector_bytes = p.get("sector_bytes", 0)
     if (
@@ -175,6 +190,10 @@ def grouped_moe_op(ctx: Binding):
         or not nonneg_int(sector_bytes)
     ):
         raise ValueError("invalid grouped_moe_op parameters")
+
+    straggler_factor = _parse_pos_rate(p.get("straggler_factor", 1), "straggler_factor")
+    if straggler_factor < 1:
+        raise ValueError(f"straggler_factor must be >= 1, got {p.get('straggler_factor')!r}")
 
     weight_bytes_per_elem = pos_rational(p["weight_bits"]) / 8
     act_bytes_per_elem = pos_rational(p["act_bits"]) / 8
@@ -196,27 +215,37 @@ def grouped_moe_op(ctx: Binding):
     scale = layers * matrices
     compute, memory = ctx.resources["compute"], ctx.resources["memory"]
 
-    def raw_work(tok: int | Fraction) -> tuple[Fraction, Fraction]:
-        active_experts = _expected_active_experts(num_experts, top_k, tok, skew_bps)
-        flops = Fraction(scale * 2 * hidden * (top_k * moe_inter + shared_inter)) * tok
+    def raw_work(tok: int | Fraction, *, apply_straggler: bool = True) -> tuple[Fraction, Fraction]:
+        t_local = Fraction(tok)
+        t_routed = t_local * straggler_factor if apply_straggler else t_local
+        active_experts = min(
+            Fraction(num_experts),
+            t_routed * top_k,
+            _expected_active_experts(num_experts, top_k, t_routed, skew_bps),
+        )
+        flops = Fraction(scale * 2 * hidden) * (
+            t_routed * top_k * moe_inter + t_local * shared_inter
+        )
         weight_bytes = (
             scale * hidden * (active_experts * moe_inter + shared_inter) * weight_bytes_per_elem
         )
         shared_act_bytes = (
-            scale * tok * (hidden + shared_inter) * act_bytes_per_elem
+            scale * t_local * (hidden + shared_inter) * act_bytes_per_elem
             if shared_inter
             else Fraction(0)
         )
-        if sector_bytes > 0 and tok > 0:
+        if sector_bytes > 0 and t_routed > 0:
             exp_act_b = (
                 Fraction(matrices)
-                * (Fraction(tok * top_k) / active_experts)
+                * ((t_routed * top_k) / active_experts)
                 * (hidden + moe_inter)
                 * act_bytes_per_elem
             )
             routed_act_bytes = _sector_round_up(exp_act_b, sector_bytes) * active_experts * layers
         else:
-            routed_act_bytes = scale * tok * top_k * (hidden + moe_inter) * act_bytes_per_elem
+            routed_act_bytes = (
+                scale * t_routed * top_k * (hidden + moe_inter) * act_bytes_per_elem
+            )
         return flops / precision_mult, weight_bytes + routed_act_bytes + shared_act_bytes
 
     def work(batch):
@@ -226,8 +255,13 @@ def grouped_moe_op(ctx: Binding):
             return None
         raw_c, raw_m = raw_work(tokens)
         if calib_pts:
-            tok_anchor, per_layer_ns = interp_1d_clamped(calib_pts, tokens)
-            anc_c, anc_m = raw_work(tok_anchor) if tok_anchor != tokens else (raw_c, raw_m)
+            t_routed = Fraction(tokens) * straggler_factor
+            tok_anchor, per_layer_ns = interp_1d_clamped(calib_pts, t_routed)
+            anc_c, anc_m = (
+                raw_work(tok_anchor, apply_straggler=False)
+                if (tok_anchor != tokens or straggler_factor != 1)
+                else (raw_c, raw_m)
+            )
             eff_compute, eff_memory = calibrate_work(
                 raw_c, raw_m, anc_c, anc_m, layers * per_layer_ns, ref_c, ref_m
             )

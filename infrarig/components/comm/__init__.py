@@ -16,6 +16,7 @@ from .comm_ops import (
     comm_driver,
     comm_driver_report,
     kv_transfer,
+    kv_transfer_report,
     rdma_compute_path,
     validate_comm_op,
 )
@@ -35,6 +36,7 @@ __all__ = [
     "fault_profile_report",
     "hier_collective",
     "kv_transfer",
+    "kv_transfer_report",
     "path",
     "qos_controller",
     "qos_controller_report",

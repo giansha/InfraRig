@@ -6,7 +6,7 @@
 
 # 外部仿真器与开源引擎源码调研、机制映射及差距审计
 
-记录对体系结构模拟器（**gem5 / GPGPU-Sim / Accel-Sim**）、分布式/推理/混部仿真器（**SimGrid / ASTRA-sim v2.0 / Vidur / Koordinator / ColocationSim / Llumnix**）、算子求解器（**TileSight**）以及开源推理与卸载引擎（**SGLang / vLLM / Strata / Fiddler / FlexGen / llama.cpp**）的上游源码核查结论，明确哪些结构不变量已沉淀进 InfraRig、哪些高价值机制待下一步吸收，以及哪些边界不应照搬。
+记录对体系结构模拟器（**gem5 / GPGPU-Sim / Accel-Sim**）、分布式/推理/混部仿真器（**SimGrid / ASTRA-sim v2.0 / Vidur / Koordinator / ColocationSim / Llumnix**）、算子求解器（**TileSight**）、公开集群基准（**`mantuoluozk/pd-bench` / `deepseek-ai/profile-data` / `EPLB`**）以及开源推理与卸载引擎（**SGLang / vLLM / Strata / Fiddler / FlexGen / llama.cpp**）的上游源码核查结论，明确哪些结构不变量已沉淀进 InfraRig、哪些公开基准用于无本地多机条件下的 Tier-A 交叉对账，以及哪些边界不应照搬。
 
 ## 一、定位与方法论边界：抽离结构不变量 vs 黑盒库接入
 
@@ -57,13 +57,25 @@ InfraRig 不将周期级模拟器、外部浮点求解器或无外推力的纯�
 | **3. 跨步专家缓存预热状态演化与需求/预取带宽隔离** | **gem5** `src/mem/cache/mshr_queue.cc`（`demandReserve`）+ **FlexGen / Strata** 工作集预热 | 连续刻画未锁页首块冷穿透向热态 Decode 的槽位收敛与激进预取挤占前台带宽边界 | **已入库（`v0.4.2`）**：`expert_cache_op@1` 支持 `stateful_warmup`、`initial_resident_slots`、`cold_max_rate` 与 `flow_weight`；[research.py](../../../infrarig/library/research.py) 提供 `derive_two_phase_offload_params()` 双相校准辅助 |
 | **4. 最小事务粒度（Sector）对齐放大、在途带宽封顶与图捕获显存预算** | **GPGPU-Sim** `abstract_hardware_model.cc`（32 B Sector 合并）& `gpu-cache.cc`（`mshr_table` Little's Law 封顶）；**vLLM / SGLang** 图捕获显存规划器 | 用物理参数推导极稀疏 Tile、离散 KV Gather 与浅队列传输带宽折损，并解析估算多档位设备图捕获池显存 | **已入库（`v0.4.2`）**：[_common.py](../../../infrarig/components/operators/_common.py) `sector_amplified_bytes()` / `inflight_bandwidth_cap()`、`gqa_attention_op@1` & `grouped_moe_op@1` 的 `sector_bytes`、`batch_transfer_op@1` & `expert_cache_op@1` 的 `max_inflight_bytes` / `link_latency_ns`，以及 [arch.py](../../../infrarig/library/arch.py) `GraphCaptureMemorySpec` |
 
-### 3.2 多机集群、在线迁移与容灾治理（规划归入 `v0.5b`）
+### 3.2 多机集群、在线迁移与容灾治理（`v0.5b` 底座已实现；Tier-A/B 验证进行中）
 
-| 待吸收机制 | 外部参考出处 | 当前盲区与集群外推痛点 | 去厂商化灰盒落地方案 |
+| 机制 | 外部参考出处 | 解决的盲区与集群外推痛点 | 已落地的去厂商化灰盒实现与状态 |
 | :--- | :--- | :--- | :--- |
-| **5. 两阶段在线 KV 迁移状态机（Pre-copy + Stop-and-copy）** | **Llumnix** 在线负载均衡与故障前切流架构 | `kv_transfer@1` 仅表达静态一次性拷贝，无法表达源实例边 Decode 边后台追赶 KV、末轮短暂冻结同步增量（含循环状态槽）并转化为单次 TPOT 毛刺的在线迁移过程 | 基于 `Borrow(READ)` + `Flow` + `Allocate/Retire` 构建通用积木 `live_kv_migrator@1`，支持多轮迭代追赶阈值、末轮冻结毛刺计费与超时安全回退 |
-| **6. 小包协议跳变、多卡发射同步偏斜与 EP 热点木桶效应** | **SimGrid** SMPI/LV08（Eager→Rendezvous 分段时延阶跃与反向 ACK 交叉流）+ **Vidur**（多卡 NCCL 同步偏斜项）+ **ASTRA-sim v2.0** | `collective.py` 的 EP 点对点 `path` 与 `barrier@1` 当前为零启动延迟、零同步偏斜；`hier_collective@1` 尚未计入随 rank 数增长的发射偏斜与路由倾斜引发的 Straggler 热点卡拖尾 | 为多卡 EP 与集合通信补齐分段协议启动时延阶跃、反向控制流带宽占用、多 rank 同步偏斜项及 `routing_skew` 驱动的最慢 rank 流量/算力放大 |
-| **7. 混部压制 → 抢占/迁出二级治理闭环** | **Alibaba Koordinator**（先限流压制 BE、持续违约升级触发驱逐/迁出） | `qos_controller@1` 目前仅通过 `SetCapacity` 调节带宽/算力速率，当高优 LS 流量持续突破高水位时无法自动联动调度器释放显存或迁出低优请求 | 为 `qos_controller@1` 增加可选持续违约计数窗口与二级控制信号端口，无缝对接调度器抢占或 `live_kv_migrator@1` |
+| **5. 两阶段在线 KV 迁移状态机（Pre-copy + Stop-and-copy）** | **Llumnix**（OSDI '24）在线负载均衡与故障前切流架构 | `kv_transfer@1` 仅表达静态一次性拷贝，无法表达源实例边 Decode 边后台追赶 KV、末轮短暂冻结同步增量（含循环状态槽）并转化为单次 TPOT 毛刺的在线迁移过程 | **底座已入库（`v0.5b`）**：`live_kv_migrator@1` + `migration_driver@1`（[live_migration.py](../../../infrarig/components/cluster/live_migration.py)），基于 `Borrow(READ)` + 目标一次性预分配 + `Flow` + `Allocate/Retire` 实现，支持超时平局决胜与零泄漏回退（`C12–C14` 最小反例已通过） |
+| **6. 小包协议跳变、多卡发射同步偏斜与 EP 热点木桶效应** | **SimGrid** SMPI/LV08（Eager→Rendezvous 分段时延阶跃与反向 ACK 交叉流）+ **Vidur**（多卡 NCCL 同步偏斜项）+ **ASTRA-sim v2.0** + **`deepseek-ai/EPLB`** | 补齐小消息 Decode 与大消息 Prefill 间的协议启动时延阶跃、纯链路反向控制流开销、单次多卡发射偏斜与路由倾斜引发的最慢 Rank 拖尾 | **底座已入库（`v0.5b`）**：`all_reduce*` / `rdma_compute_path@1` / `hier_collective@1` 增加 `protocol_steps*`、`ack_overhead_bps`、`rank_skew_ns`、`straggler_factor`、`inter_traffic_scale`；`grouped_moe_op@1` 增加仅作用于路由专家的 `straggler_factor`；[research.py](../../../infrarig/library/research.py) 新增 `derive_ep_straggler_profile()` 与 `derive_rank_skew_ns()` |
+| **7. 混部压制 → 抢占/迁出二级治理闭环** | **Alibaba Koordinator**（先限流压制 BE、持续违约升级触发驱逐/迁出） | `qos_controller@1` 仅调节速率而无法在持续突破高水位时联动迁移请求以释放显存或缓解拥塞 | **底座已入库（`v0.5b`）**：新增 `qos_escalation_controller@1`（[control.py](../../../infrarig/components/cluster/control.py)），维护严格 `val > high_watermark` 连续违约计数与 `escalate_cooldown_ticks` 冷却防抖端口（`C15` 已通过） |
+| **8. `xPyD` PD 分离两段式排队、D 端前缀共享与静态配比对照** | **`mantuoluozk/pd-bench`**（8 卡 SGLang `0.5.18` 实测样表、`calculator.py` 与指标定义）+ Mooncake / DistServe | 拆解目标 KV 预分配与跨机传输双队列拥塞、长上下文 D 端前缀共享减负、单 Token `p_only` 直出旁路及静态 `0.90` 折扣失效边界 | **底座已入库（`v0.5b`）**：`pd_router@1` / `pd_prefill_endpoint@1` / `pd_decode_endpoint@1`（[pd_disagg.py](../../../infrarig/components/cluster/pd_disagg.py)）、batcher `assume_prefilled`、`kv_transfer_report` 双队列指标及 `estimate_static_pd_sizing()` 基线辅助 |
+
+### 3.3 新增公开集群基准边界与交叉对账锚点（Tier-A）
+
+1. **`mantuoluozk/pd-bench` 定位边界与吸收的 4 项结构洞察**：
+   - *定位边界*：仅作 **Tier-A 公开测量锚点与启发式配比基线参照**，不将外部压测脚本、`0.90` 静态经验折扣或特定框架参数硬编码入 `infrarig/` 运行库。
+   - *吸收的 4 项洞察*：(1) 将 D 端请求等待明确拆分为 **`DECODE_PREALLOC_QUEUE`（目标池容量阻塞）** 与 **`DECODE_TRANSFER_QUEUE`（跨机网卡传输）**（对应 `kv_transfer_report`）；(2) 单 Token `p_only` 请求直接在路由器旁路 D 端与 `kv_transfer@1`；(3) 长上下文高命中场景支持 **D 端前缀缓存共享**（`d_shared_prefix_caching` + 有界 LRU 目录），同时缓解槽位上限并削减 P→D 字节量；(4) 提取 `calculator.py` 互质 `(rp, rd)` 与 `min(rp * p_qps, rd * d_qps) * discount` 为显式静态基线 `estimate_static_pd_sizing()`，在公开 `100K/1K`（`90%` 缓存，`1P=3.632 QPS`、`1D=1.778 QPS` → `1P2D`）锚点之上扫描突发、RDMA 降速与前缀共享下的失效边界。
+2. **`deepseek-ai/profile-data` 与 `EPLB` 公开锚点**：
+   - *Profiler 轨迹与节点吞吐锚点*：以官方公开发布的 H800 Chrome Trace（`prefill.json`：`4` 机 `EP32, TP1` 双微批重叠；`decode.json`：`16` 机 `EP128, TP1` 纯 RDMA 零 SM 占用双微批重叠）与《DeepSeek-V3/R1 Inference System Overview》节点吞吐（Prefill `~73.7k input tok/s/node` @ `56.3%` 命中，Decode `~14.8k output tok/s/node` @ 平均 `4989` KV 长度）作为 `Tier-A1` 阶段占比与量级核对锚点。
+   - *`EPLB` 算法真值锚点*：以官方 `EPLB` 2 层 12 专家（`num_redundant_experts=4, num_groups=4, num_nodes=2, num_ranks=8, policy="hierarchical"`）公开示例与 `EP144`（`256+32=288`）整除条件检验 `derive_ep_straggler_profile()` 的冗余副本分配、LPT 装箱与跨机流量缩放单调性（绝不写入厂商魔法常数）。
+
+> 当前 `v0.5b` 底座代码与 `C12–C15` 最小反例已落地；`Tier-A` 公开基准交叉对账与 `Tier-B` 单卡外推零提示盲测 Agent 试验正在进行中（详见 [ARCHITECTURE_V05B.md](../../zh/ARCHITECTURE_V05B.md)）。
 
 ---
 

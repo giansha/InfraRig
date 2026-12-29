@@ -86,8 +86,8 @@ def _run_detailed(model, registry, *, scheduler=HeapScheduler, trace: bool = Fal
 
     report["actor_reports"] = actor_reports
     summary_options = dict(options)
-    # Occupancy includes the physical lifetime of cancelled device work.
-    if "execution_device@1" in types:
+    # Occupancy includes the physical lifetime of cancelled device work or aborted migrations.
+    if types & {"execution_device@1", "live_kv_migrator@1"}:
         summary_options["physical"] = True
     if "stages" not in summary_options:
         observed: list[str] = []

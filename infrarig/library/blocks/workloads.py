@@ -98,3 +98,11 @@ def comm_driver():
     See ``infrarig.components.comm.comm_ops.comm_driver``.
     """
     return Block("comm_driver@1")
+
+
+def migration_driver():
+    """Build a ``migration_driver@1`` external workload driver for ``live_kv_migrator@1``.
+
+    See ``infrarig.components.workloads.drivers.migration_driver``.
+    """
+    return Block("migration_driver@1")

@@ -27,7 +27,7 @@ def test_catalog_registers_v04_blocks_with_param_specs():
     assert {"expert_cache_op@1", "batch_fork@1", "spec_batcher@1", "radix_prefix_cache@1"} <= set(
         catalog
     )
-    assert len(catalog) == 56
+    assert len(catalog) == 62
 
     bf = catalog["batch_fork@1"]
     assert bf["layer"] == "operator"

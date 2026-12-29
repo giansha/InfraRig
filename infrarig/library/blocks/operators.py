@@ -320,6 +320,7 @@ def grouped_moe_op(
     act_bits=16,
     routing_skew_bps=0,
     sector_bytes=0,
+    straggler_factor=1,
     precision_mult=1,
     mfu_bps=10_000,
     mbu_bps=10_000,
@@ -332,8 +333,10 @@ def grouped_moe_op(
     """Build a ``grouped_moe_op@1`` sparse MoE + shared-expert operator on ``batch@1``.
 
     Uses coupon-collector expected unique experts blended by ``routing_skew_bps`` (0..10000),
-    optional ``sector_bytes`` per-expert activation rounding, and optional 1D ``calib_points``.
-    Full equations, references, and omissions live in ``infrarig.components.operators.moe.grouped_moe_op``.
+    optional ``sector_bytes`` per-expert activation rounding, optional synchronous EP hot-rank
+    ``straggler_factor >= 1`` (scaling routed branch only; omitted when default ``1``), and
+    optional 1D ``calib_points``. Full equations, references, and omissions live in
+    ``infrarig.components.operators.moe.grouped_moe_op``.
     """
     params = dict(
         hidden_size=hidden_size,
@@ -354,6 +357,8 @@ def grouped_moe_op(
     )
     if type(sector_bytes) is bool or sector_bytes != 0:
         params["sector_bytes"] = sector_bytes
+    if type(straggler_factor) is bool or straggler_factor != 1:
+        params["straggler_factor"] = straggler_factor
     return Block(
         "grouped_moe_op@1",
         _attach_calib(

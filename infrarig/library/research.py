@@ -2110,12 +2110,638 @@ def derive_two_phase_offload_params(
     }
 
 
+_VALID_EP_POLICIES = ("none", "global", "hierarchical")
+
+
+def _format_exact_rational(value: Fraction) -> int | str:
+    return value.numerator if value.denominator == 1 else f"{value.numerator}/{value.denominator}"
+
+
+def _parse_nonneg_exact_load(value: Any, label: str) -> Fraction:
+    if isinstance(value, bool):
+        raise ValueError(f"{label} must be a nonnegative int or Fraction, got {value!r}")
+    if isinstance(value, Fraction):
+        if value < 0:
+            raise ValueError(f"{label} must be nonnegative, got {value!r}")
+        return value
+    if type(value) is int:
+        if value < 0:
+            raise ValueError(f"{label} must be nonnegative, got {value!r}")
+        return Fraction(value)
+    raise ValueError(f"{label} must be a nonnegative int or Fraction, got {value!r}")
+
+
+def _replicate_experts_greedy(
+    expert_ids: Sequence[int],
+    loads: Sequence[Fraction],
+    extra_slots: int,
+) -> dict[int, int]:
+    counts = {eid: 1 for eid in expert_ids}
+    for _ in range(extra_slots):
+        best_id = min(
+            expert_ids,
+            key=lambda eid: (-Fraction(loads[eid], counts[eid]), eid),
+        )
+        counts[best_id] += 1
+    return counts
+
+
+def _lpt_pack_equal_bins(
+    items: Sequence[tuple[int, Fraction]],
+    num_bins: int,
+) -> tuple[list[list[int]], list[Fraction]]:
+    cap = len(items) // num_bins
+    ordered = sorted(items, key=lambda pair: (-pair[1], pair[0]))
+    bin_items: list[list[int]] = [[] for _ in range(num_bins)]
+    bin_loads: list[Fraction] = [Fraction(0) for _ in range(num_bins)]
+    for item_id, item_load in ordered:
+        best_bin = min(
+            (b for b in range(num_bins) if len(bin_items[b]) < cap),
+            key=lambda b: (bin_loads[b], b),
+        )
+        bin_items[best_bin].append(item_id)
+        bin_loads[best_bin] += item_load
+    return bin_items, bin_loads
+
+
+@dataclass(frozen=True)
+class EPStragglerProfile:
+    """Immutable exact-rational expert-parallel straggler and traffic-locality profile.
+
+    Mathematical Model:
+        Captures the static contiguous-partition straggler ratio
+        ``raw_straggler_factor = max_r(L_r^raw) / mean_r(L_r^raw)``, the post-placement
+        ratio ``balanced_straggler_factor = max_r(L_r^bal) / mean_r(L_r^bal)``, and the
+        normalized cross-node traffic multiplier ``inter_node_traffic_scale`` in ``[0, 1]``
+        (``0`` when ``num_nodes == 1``) derived by ``derive_ep_straggler_profile()``.
+        All load and ratio fields are stored as exact ``fractions.Fraction`` values.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V05B.md (Section 3.1.2) and ``deepseek-ai/EPLB``
+        load-balanced expert replication and packing formulation.
+
+    Applicability:
+        Inputs to ``hier_collective@1`` (``straggler_factor``, ``inter_traffic_scale``)
+        and ``grouped_moe_op@1`` (``straggler_factor``) for large-scale EP cluster
+        extrapolation without instantiating ``N x N`` per-rank graphs.
+
+    Simplifications & Omissions:
+        Serialization via ``to_dict()`` emits exact ``int`` or ``'p/q'`` rational strings
+        for ``Fraction`` fields so values remain directly accepted by block parameter
+        parsers and strict JSON encoders.
+    """
+
+    num_experts: int
+    num_ranks: int
+    num_nodes: int
+    num_redundant_experts: int
+    policy: str
+    raw_straggler_factor: Fraction
+    balanced_straggler_factor: Fraction
+    inter_node_traffic_scale: Fraction
+    replica_counts: tuple[int, ...]
+    rank_loads: tuple[Fraction, ...]
+    rank_assignments: tuple[tuple[int, ...], ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize profile into a strictly JSON-safe dictionary with exact rationals."""
+        out: dict[str, Any] = {
+            "num_experts": self.num_experts,
+            "num_ranks": self.num_ranks,
+            "num_nodes": self.num_nodes,
+            "num_redundant_experts": self.num_redundant_experts,
+            "policy": self.policy,
+            "raw_straggler_factor": _format_exact_rational(self.raw_straggler_factor),
+            "balanced_straggler_factor": _format_exact_rational(self.balanced_straggler_factor),
+            "inter_node_traffic_scale": _format_exact_rational(self.inter_node_traffic_scale),
+            "replica_counts": list(self.replica_counts),
+            "rank_loads": [_format_exact_rational(v) for v in self.rank_loads],
+            "rank_assignments": [list(a) for a in self.rank_assignments],
+        }
+        json.dumps(out, sort_keys=True, allow_nan=False)
+        return out
+
+
+def derive_ep_straggler_profile(
+    expert_loads: Sequence[int | Fraction],
+    *,
+    num_ranks: int,
+    num_nodes: int = 1,
+    num_redundant_experts: int = 0,
+    policy: Literal["none", "global", "hierarchical"] = "none",
+    num_groups: int = 1,
+) -> EPStragglerProfile:
+    """Derive exact EP straggler amplification and cross-node traffic scale from expert loads.
+
+    Mathematical Model:
+        Given exact nonnegative expert loads ``w_0, ..., w_{E-1}`` with ``W = sum(w_e) > 0``,
+        rank count ``R = num_ranks``, node count ``N = num_nodes``, redundant replica count
+        ``M = num_redundant_experts``, and group count ``G = num_groups``:
+
+        1. Strict divisibility invariants:
+               E >= 1,  R >= 1,  N >= 1,  M >= 0,  W > 0,
+               R mod N == 0,  (E + M) mod R == 0,
+           when ``policy == "none"`` additionally:
+               M == 0  (which implies E mod R == 0),
+           and when ``policy == "hierarchical"`` additionally:
+               E mod G == 0,  G mod N == 0,  M mod N == 0.
+        2. Static contiguous baseline (balanced order-preserving partition):
+               q, rem = divmod(E, R),
+               rank r receives q + 1 consecutive experts if r < rem else q,
+               L_r^raw = sum_{e in raw_assign[r]} w_e,
+               raw_straggler_factor = 1  (if R == 1) else max_r(L_r^raw) / (W / R).
+        3. Placement policies:
+           - ``"none"``: retains static contiguous partition (``replica_counts = (1, ..., 1)``).
+           - ``"global"``: greedily increments replica count ``c_e`` ``M`` times, picking
+             ``argmax_e (w_e / c_e)`` (tie-breaking on smallest expert ID ``e``); then packs
+             all ``E + M`` replicas of weight ``w_e / c_e`` into ``R`` equal-capacity ranks
+             via Longest-Processing-Time (LPT) assignment (descending load, tie-break smallest
+             expert ID; least-loaded eligible rank, tie-break smallest rank ID).
+           - ``"hierarchical"``: partitions contiguous expert groups of size ``E // G`` onto
+             ``N`` equal-capacity nodes via LPT on group totals; within each node independently
+             runs ``M // N`` greedy replications and LPT packing across that node's ``R // N``
+             ranks.
+        4. Balanced straggler and cross-node traffic locality:
+               balanced_straggler_factor = 1  (if R == 1) else max_r(L_r^bal) / (W / R).
+           When ``N == 1``, ``inter_node_traffic_scale = 0``. For ``N > 1``, letting
+           ``f_local(e) = |nodes hosting >= 1 replica of e| / N`` under uniform source-node
+           demand with local-replica-first routing:
+               p_inter = sum_e w_e * (1 - f_local(e)) / W,
+               inter_node_traffic_scale = p_inter / ((N - 1) / N)  in [0, 1].
+           With zero cross-node replication, ``inter_node_traffic_scale`` equals exactly ``1``.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V05B.md (Section 3.1.2) and ``deepseek-ai/EPLB``
+        (hierarchical and global redundant expert load balancing algorithm).
+
+    Applicability:
+        Vendor-neutral offline derivation of exact rational ``straggler_factor`` and
+        ``inter_traffic_scale`` parameters for ``hier_collective@1`` and ``grouped_moe_op@1``
+        under arbitrary MoE routing histograms (including production shapes where
+        ``(E + M) % R == 0`` while ``E % R != 0``). Raises ``ValueError`` loudly on any
+        violated divisibility or input constraint.
+
+    Simplifications & Omissions:
+        - Models uniform source-node DP token origin and deterministic local-replica-first
+          routing when estimating ``inter_node_traffic_scale``.
+        - Does not model replica selection jitter among multiple remote nodes or dynamic
+          per-step migration overhead between rebalancing epochs.
+    """
+    if isinstance(expert_loads, (str, bytes)) or not isinstance(expert_loads, Sequence):
+        raise ValueError("expert_loads must be a non-empty sequence of nonnegative int or Fraction")
+    if len(expert_loads) == 0:
+        raise ValueError("expert_loads must be non-empty")
+    loads = tuple(
+        _parse_nonneg_exact_load(val, f"expert_loads[{idx}]")
+        for idx, val in enumerate(expert_loads)
+    )
+    num_experts = len(loads)
+    _require_pos_int(num_ranks, "num_ranks")
+    _require_pos_int(num_nodes, "num_nodes")
+    _require_nonneg_int(num_redundant_experts, "num_redundant_experts")
+    _require_pos_int(num_groups, "num_groups")
+    if policy not in _VALID_EP_POLICIES:
+        raise ValueError(f"policy must be one of {_VALID_EP_POLICIES}, got {policy!r}")
+
+    total_load = sum(loads, Fraction(0))
+    if total_load <= 0:
+        raise ValueError("sum(expert_loads) must be strictly positive")
+    if num_ranks % num_nodes != 0:
+        raise ValueError(f"num_ranks ({num_ranks}) must be divisible by num_nodes ({num_nodes})")
+    if (num_experts + num_redundant_experts) % num_ranks != 0:
+        raise ValueError(
+            f"(num_experts + num_redundant_experts) ({num_experts + num_redundant_experts}) "
+            f"must be divisible by num_ranks ({num_ranks})"
+        )
+    if policy == "none" and num_redundant_experts != 0:
+        raise ValueError(
+            f"num_redundant_experts ({num_redundant_experts}) must be 0 when policy == 'none'"
+        )
+    if policy == "hierarchical":
+        if num_experts % num_groups != 0:
+            raise ValueError(
+                f"num_experts ({num_experts}) must be divisible by num_groups ({num_groups})"
+            )
+        if num_groups % num_nodes != 0:
+            raise ValueError(
+                f"num_groups ({num_groups}) must be divisible by num_nodes ({num_nodes})"
+            )
+        if num_redundant_experts % num_nodes != 0:
+            raise ValueError(
+                f"num_redundant_experts ({num_redundant_experts}) must be divisible by "
+                f"num_nodes ({num_nodes}) for hierarchical policy"
+            )
+
+    q, rem = divmod(num_experts, num_ranks)
+    raw_assign_list: list[tuple[int, ...]] = []
+    start = 0
+    for r in range(num_ranks):
+        count = q + 1 if r < rem else q
+        raw_assign_list.append(tuple(range(start, start + count)))
+        start += count
+    raw_assignments = tuple(raw_assign_list)
+    raw_loads = tuple(sum((loads[e] for e in assigned), Fraction(0)) for assigned in raw_assignments)
+    mean_load = total_load / num_ranks
+    raw_straggler = Fraction(1) if num_ranks == 1 else max(raw_loads) / mean_load
+
+    if policy == "none":
+        replica_counts = tuple(1 for _ in range(num_experts))
+        rank_assignments = raw_assignments
+        rank_loads = raw_loads
+    elif policy == "global":
+        counts_map = _replicate_experts_greedy(range(num_experts), loads, num_redundant_experts)
+        replica_counts = tuple(counts_map[e] for e in range(num_experts))
+        items: list[tuple[int, Fraction]] = []
+        for eid in range(num_experts):
+            per_rep = Fraction(loads[eid], counts_map[eid])
+            for _ in range(counts_map[eid]):
+                items.append((eid, per_rep))
+        packed_items, packed_loads = _lpt_pack_equal_bins(items, num_ranks)
+        rank_assignments = tuple(tuple(slot) for slot in packed_items)
+        rank_loads = tuple(packed_loads)
+    else:
+        # policy == "hierarchical"
+        experts_per_group = num_experts // num_groups
+        group_items: list[tuple[int, Fraction]] = []
+        group_experts: list[tuple[int, ...]] = []
+        for gid in range(num_groups):
+            g_ids = tuple(range(gid * experts_per_group, (gid + 1) * experts_per_group))
+            group_experts.append(g_ids)
+            group_items.append((gid, sum((loads[e] for e in g_ids), Fraction(0))))
+        node_groups, _ = _lpt_pack_equal_bins(group_items, num_nodes)
+
+        ranks_per_node = num_ranks // num_nodes
+        extra_per_node = num_redundant_experts // num_nodes
+        counts_list = [1] * num_experts
+        all_rank_assignments: list[tuple[int, ...]] = []
+        all_rank_loads: list[Fraction] = []
+        for node_id in range(num_nodes):
+            node_eids = sorted(eid for gid in node_groups[node_id] for eid in group_experts[gid])
+            node_counts = _replicate_experts_greedy(node_eids, loads, extra_per_node)
+            node_items: list[tuple[int, Fraction]] = []
+            for eid in node_eids:
+                counts_list[eid] = node_counts[eid]
+                per_rep = Fraction(loads[eid], node_counts[eid])
+                for _ in range(node_counts[eid]):
+                    node_items.append((eid, per_rep))
+            packed_items, packed_loads = _lpt_pack_equal_bins(node_items, ranks_per_node)
+            all_rank_assignments.extend(tuple(slot) for slot in packed_items)
+            all_rank_loads.extend(packed_loads)
+        replica_counts = tuple(counts_list)
+        rank_assignments = tuple(all_rank_assignments)
+        rank_loads = tuple(all_rank_loads)
+
+    balanced_straggler = Fraction(1) if num_ranks == 1 else max(rank_loads) / mean_load
+
+    if num_nodes == 1:
+        inter_node_traffic_scale = Fraction(0)
+    else:
+        ranks_per_node = num_ranks // num_nodes
+        hosting_nodes: list[set[int]] = [set() for _ in range(num_experts)]
+        for r, assigned in enumerate(rank_assignments):
+            node_id = r // ranks_per_node
+            for eid in assigned:
+                hosting_nodes[eid].add(node_id)
+        p_inter = (
+            sum(
+                (
+                    loads[eid] * (Fraction(1) - Fraction(len(hosting_nodes[eid]), num_nodes))
+                    for eid in range(num_experts)
+                ),
+                Fraction(0),
+            )
+            / total_load
+        )
+        p_unif = Fraction(num_nodes - 1, num_nodes)
+        inter_node_traffic_scale = p_inter / p_unif
+
+    return EPStragglerProfile(
+        num_experts=num_experts,
+        num_ranks=num_ranks,
+        num_nodes=num_nodes,
+        num_redundant_experts=num_redundant_experts,
+        policy=policy,
+        raw_straggler_factor=raw_straggler,
+        balanced_straggler_factor=balanced_straggler,
+        inter_node_traffic_scale=inter_node_traffic_scale,
+        replica_counts=replica_counts,
+        rank_loads=rank_loads,
+        rank_assignments=rank_assignments,
+    )
+
+
+def derive_rank_skew_ns(single_rank_jitter_ns: int | float, ranks: int) -> int:
+    """Estimate multi-rank collective launch/barrier skew in integer nanoseconds.
+
+    Mathematical Model:
+        Approximates the expected maximum order statistic across ``R = ranks``
+        independent zero-mean Gaussian launch-jitter draws with standard deviation
+        ``sigma = single_rank_jitter_ns``:
+            rank_skew_ns = 0                                   if R == 1 or sigma == 0
+                         = floor(sigma * sqrt(2 * ln(R)))      otherwise.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V05B.md (Section 3.1.2); Vidur multi-rank collective
+        synchronization jitter modeling.
+
+    Applicability:
+        Converts a measured or assumed per-rank launch jitter standard deviation into
+        the deterministic ``rank_skew_ns`` parameter accepted by collective blocks.
+
+    Simplifications & Omissions:
+        Uses the leading-order asymptotic Gaussian maximum ``sigma * sqrt(2 ln R)``
+        and omits the ``- (ln ln R + ln 4pi) / (2 sqrt(2 ln R))`` Gumbel shift,
+        cross-rank clock correlation, and heavy-tailed OS/fabric interference spikes.
+    """
+    _require_pos_int(ranks, "ranks")
+    jitter = _validate_finite_real(single_rank_jitter_ns, "single_rank_jitter_ns")
+    jitter_f = float(jitter)
+    if jitter_f < 0.0:
+        raise ValueError(f"single_rank_jitter_ns must be nonnegative, got {single_rank_jitter_ns!r}")
+    if ranks == 1 or jitter_f == 0.0:
+        return 0
+    return int(math.floor(jitter_f * math.sqrt(2.0 * math.log(ranks))))
+
+
+@dataclass(frozen=True)
+class StaticPDRatioCandidate:
+    """Single coprime ``xPyD`` cluster ratio evaluated under the static linear baseline.
+
+    Mathematical Model:
+        For ``rp`` prefill nodes and ``rd`` decode nodes with per-node capacities
+        ``p_qps`` and ``d_qps`` and safety discount ``delta in (0, 1]``:
+            p_cap = rp * p_qps,  d_cap = rd * d_qps,
+            qps_ceiling = min(p_cap, d_cap),  qps_conservative = qps_ceiling * delta,
+            headroom_pct = 0  if p_cap == d_cap  else (max - min) / max * 100,
+            balance_score = (output_tps_ceiling / total_gpus)
+                            * (1 - 0.015 * max(0, min(rp, rd) - 1)).
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V05B.md (Section 3.3.3) and ``mantuoluozk/pd-bench``
+        ``calculator.py`` static ``xPyD`` ratio sizing baseline.
+
+    Applicability:
+        Reference analytical baseline for comparing static linear sizing against
+        discrete-event ``xPyD`` cluster simulations.
+
+    Simplifications & Omissions:
+        Ignores bursty arrivals, RDMA brownouts, KV-cache capacity cliffs, shared
+        prefix eviction, and live-migration downtime stalls.
+    """
+
+    ratio_label: str
+    num_p_nodes: int
+    num_d_nodes: int
+    p_gpus: int
+    d_gpus: int
+    total_gpus: int
+    p_capacity_qps: float
+    d_capacity_qps: float
+    qps_ceiling: float
+    qps_conservative: float
+    input_tps_ceiling: float
+    output_tps_ceiling: float
+    input_tps_conservative: float
+    output_tps_conservative: float
+    output_tps_per_gpu_ceiling: float
+    output_tps_per_gpu_conservative: float
+    bottleneck: Literal["P", "D", "balanced"]
+    headroom_pct: float
+    balance_score: float
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize candidate metrics into a strictly JSON-safe dictionary."""
+        out: dict[str, Any] = {
+            "ratio_label": self.ratio_label,
+            "num_p_nodes": self.num_p_nodes,
+            "num_d_nodes": self.num_d_nodes,
+            "p_gpus": self.p_gpus,
+            "d_gpus": self.d_gpus,
+            "total_gpus": self.total_gpus,
+            "p_capacity_qps": _json_number(self.p_capacity_qps, "p_capacity_qps"),
+            "d_capacity_qps": _json_number(self.d_capacity_qps, "d_capacity_qps"),
+            "qps_ceiling": _json_number(self.qps_ceiling, "qps_ceiling"),
+            "qps_conservative": _json_number(self.qps_conservative, "qps_conservative"),
+            "input_tps_ceiling": _json_number(self.input_tps_ceiling, "input_tps_ceiling"),
+            "output_tps_ceiling": _json_number(self.output_tps_ceiling, "output_tps_ceiling"),
+            "input_tps_conservative": _json_number(
+                self.input_tps_conservative, "input_tps_conservative"
+            ),
+            "output_tps_conservative": _json_number(
+                self.output_tps_conservative, "output_tps_conservative"
+            ),
+            "output_tps_per_gpu_ceiling": _json_number(
+                self.output_tps_per_gpu_ceiling, "output_tps_per_gpu_ceiling"
+            ),
+            "output_tps_per_gpu_conservative": _json_number(
+                self.output_tps_per_gpu_conservative, "output_tps_per_gpu_conservative"
+            ),
+            "bottleneck": self.bottleneck,
+            "headroom_pct": _json_number(self.headroom_pct, "headroom_pct"),
+            "balance_score": _json_number(self.balance_score, "balance_score"),
+        }
+        json.dumps(out, sort_keys=True, allow_nan=False)
+        return out
+
+
+@dataclass(frozen=True)
+class StaticPDSizingResult:
+    """Result bundle from ``estimate_static_pd_sizing()``.
+
+    Mathematical Model:
+        Stores the input node rates, token lengths, discount factor, ideal decode-to-prefill
+        node ratio ``ideal_d_per_p = p_qps / d_qps``, the top-ranked ``recommended``
+        candidate, and all evaluated coprime candidates ordered by descending
+        ``balance_score``.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V05B.md (Section 3.3.3) and ``mantuoluozk/pd-bench``
+        ``calculator.py``.
+
+    Applicability:
+        Static baseline comparison output alongside DES-based ``xPyD`` cluster studies.
+
+    Simplifications & Omissions:
+        Represents steady-state linear node-rate composition only; does not emit
+        tail-latency distributions or per-request joint goodput.
+    """
+
+    p_qps: float
+    d_qps: float
+    input_len: int
+    output_len: int
+    p_gpus_per_node: int
+    d_gpus_per_node: int
+    discount: float
+    ideal_d_per_p: float
+    recommended: StaticPDRatioCandidate
+    candidates: tuple[StaticPDRatioCandidate, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize sizing result and ranked candidates into a strictly JSON-safe dictionary."""
+        out: dict[str, Any] = {
+            "p_qps": _json_number(self.p_qps, "p_qps"),
+            "d_qps": _json_number(self.d_qps, "d_qps"),
+            "input_len": self.input_len,
+            "output_len": self.output_len,
+            "p_gpus_per_node": self.p_gpus_per_node,
+            "d_gpus_per_node": self.d_gpus_per_node,
+            "discount": _json_number(self.discount, "discount"),
+            "ideal_d_per_p": _json_number(self.ideal_d_per_p, "ideal_d_per_p"),
+            "recommended": self.recommended.to_dict(),
+            "candidates": [c.to_dict() for c in self.candidates],
+        }
+        json.dumps(out, sort_keys=True, allow_nan=False)
+        return out
+
+
+def estimate_static_pd_sizing(
+    p_qps: float,
+    d_qps: float,
+    *,
+    input_len: int,
+    output_len: int,
+    p_gpus_per_node: int = 8,
+    d_gpus_per_node: int = 8,
+    discount: float = 0.90,
+    max_nodes_per_side: int = 16,
+) -> StaticPDSizingResult:
+    """Compute the static linear ``xPyD`` cluster ratio baseline for disaggregated serving.
+
+    Mathematical Model:
+        Given single-node sustainable prefill throughput ``p_qps > 0`` and decode
+        throughput ``d_qps > 0`` with ideal ratio ``r* = p_qps / d_qps``:
+
+        1. Enumerates coprime node pairs ``(rp, rd)`` with ``1 <= rp, rd <= max_nodes_per_side``
+           by rounding ``rp * r*`` to clamped ``floor`` and ``ceil`` neighbors and keeping
+           pairs with ``gcd(rp, rd) == 1``.
+        2. Evaluates each pair under the linear bottleneck formula:
+               p_cap = rp * p_qps,  d_cap = rd * d_qps,
+               qps_ceiling = min(p_cap, d_cap),
+               qps_conservative = qps_ceiling * discount,
+               output_tps_ceiling = qps_ceiling * output_len,
+               balance_score = (output_tps_ceiling / total_gpus)
+                               * (1 - 0.015 * max(0, min(rp, rd) - 1)).
+        3. Ranks candidates by descending ``balance_score`` (tie-breaking on ascending
+           ``total_gpus``, ``rp``, ``rd``) and returns the top entry as ``recommended``.
+
+    Reference(s):
+        docs/zh/ARCHITECTURE_V05B.md (Section 3.3.3) and ``mantuoluozk/pd-bench``
+        ``calculator.py`` static ratio calculator.
+
+    Applicability:
+        Explicit event-free heuristic baseline used to quantify where steady-state
+        linear sizing holds versus where arrival burstiness, fabric brownouts,
+        D-side prefix sharing, or migration stalls cause divergence in DES replay.
+
+    Simplifications & Omissions:
+        - Assumes throughput scales linearly with node count and applies a single
+          caller-supplied scalar ``discount`` instead of modeling queuing, KV-transfer
+          contention, or per-request TTFT/TPOT SLO constraints.
+        - ``discount=0.90`` is an explicit caller-configurable baseline default, not a
+          calibrated hardware constant.
+    """
+    p_qps_f = float(_validate_finite_real(p_qps, "p_qps"))
+    d_qps_f = float(_validate_finite_real(d_qps, "d_qps"))
+    if p_qps_f <= 0.0:
+        raise ValueError(f"p_qps must be strictly positive, got {p_qps!r}")
+    if d_qps_f <= 0.0:
+        raise ValueError(f"d_qps must be strictly positive, got {d_qps!r}")
+    _require_pos_int(input_len, "input_len")
+    _require_pos_int(output_len, "output_len")
+    _require_pos_int(p_gpus_per_node, "p_gpus_per_node")
+    _require_pos_int(d_gpus_per_node, "d_gpus_per_node")
+    _require_pos_int(max_nodes_per_side, "max_nodes_per_side")
+    discount_f = float(_validate_finite_real(discount, "discount"))
+    if discount_f <= 0.0 or discount_f > 1.0:
+        raise ValueError(f"discount must be in (0, 1], got {discount!r}")
+
+    ideal_d_per_p = p_qps_f / d_qps_f
+    pairs: set[tuple[int, int]] = set()
+    for rp in range(1, max_nodes_per_side + 1):
+        target_rd = rp * ideal_d_per_p
+        for raw_rd in (math.floor(target_rd), math.ceil(target_rd)):
+            rd = max(1, min(max_nodes_per_side, raw_rd))
+            if math.gcd(rp, rd) == 1:
+                pairs.add((rp, rd))
+
+    candidates: list[StaticPDRatioCandidate] = []
+    for rp, rd in pairs:
+        p_gpus = rp * p_gpus_per_node
+        d_gpus = rd * d_gpus_per_node
+        total_gpus = p_gpus + d_gpus
+        p_cap = rp * p_qps_f
+        d_cap = rd * d_qps_f
+        qps_ceil = min(p_cap, d_cap)
+        qps_cons = qps_ceil * discount_f
+        in_ceil = qps_ceil * input_len
+        out_ceil = qps_ceil * output_len
+        in_cons = qps_cons * input_len
+        out_cons = qps_cons * output_len
+        out_per_gpu_ceil = out_ceil / total_gpus
+        out_per_gpu_cons = out_cons / total_gpus
+        if math.isclose(p_cap, d_cap, rel_tol=1e-12, abs_tol=1e-12):
+            bottleneck: Literal["P", "D", "balanced"] = "balanced"
+            headroom_pct = 0.0
+        elif p_cap < d_cap:
+            bottleneck = "P"
+            headroom_pct = ((d_cap - p_cap) / d_cap) * 100.0
+        else:
+            bottleneck = "D"
+            headroom_pct = ((p_cap - d_cap) / p_cap) * 100.0
+        penalty = 1.0 - 0.015 * max(0, min(rp, rd) - 1)
+        balance_score = out_per_gpu_ceil * penalty
+        candidates.append(
+            StaticPDRatioCandidate(
+                ratio_label=f"{rp}P{rd}D",
+                num_p_nodes=rp,
+                num_d_nodes=rd,
+                p_gpus=p_gpus,
+                d_gpus=d_gpus,
+                total_gpus=total_gpus,
+                p_capacity_qps=p_cap,
+                d_capacity_qps=d_cap,
+                qps_ceiling=qps_ceil,
+                qps_conservative=qps_cons,
+                input_tps_ceiling=in_ceil,
+                output_tps_ceiling=out_ceil,
+                input_tps_conservative=in_cons,
+                output_tps_conservative=out_cons,
+                output_tps_per_gpu_ceiling=out_per_gpu_ceil,
+                output_tps_per_gpu_conservative=out_per_gpu_cons,
+                bottleneck=bottleneck,
+                headroom_pct=headroom_pct,
+                balance_score=balance_score,
+            )
+        )
+
+    candidates.sort(key=lambda c: (-c.balance_score, c.total_gpus, c.num_p_nodes, c.num_d_nodes))
+    return StaticPDSizingResult(
+        p_qps=p_qps_f,
+        d_qps=d_qps_f,
+        input_len=input_len,
+        output_len=output_len,
+        p_gpus_per_node=p_gpus_per_node,
+        d_gpus_per_node=d_gpus_per_node,
+        discount=discount_f,
+        ideal_d_per_p=ideal_d_per_p,
+        recommended=candidates[0],
+        candidates=tuple(candidates),
+    )
+
+
 __all__ = [
+    "EPStragglerProfile",
     "ModelProfile",
+    "StaticPDRatioCandidate",
+    "StaticPDSizingResult",
     "VariantSpec",
     "audit_model_migration",
+    "derive_ep_straggler_profile",
+    "derive_rank_skew_ns",
     "derive_two_phase_offload_params",
     "device_from_dict",
+    "estimate_static_pd_sizing",
     "quant_policy_from_spec",
     "run_research_study",
     "run_uncertainty_sensitivity",
