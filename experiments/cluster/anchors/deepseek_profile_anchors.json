@@ -75,5 +75,88 @@
     "layer1_loads": [20, 107, 104, 64, 19, 197, 187, 157, 172, 86, 16, 27],
     "expected_layer0_replicated_hot_experts": [1, 4, 5, 10]
   },
-  "notes": "Self-contained frozen public anchors for offline CI reproduction. Zero raw multi-MB Chrome trace files are bundled; structural invariants are cross-checked against InfraRig DES models."
+  "extracted_h800_profile_traces": {
+    "source_repo": "https://github.com/deepseek-ai/profile-data",
+    "hardware_h800_sxm": {
+      "bf16_peak_tflops": 989.0,
+      "fp8_peak_tflops": 1978.0,
+      "hbm3_peak_gb_s": 3350.0,
+      "intra_nvlink_unidir_gb_s": 160.0,
+      "inter_ib_400g_gb_s": 50.0
+    },
+    "prefill_ep32": {
+      "file": "prefill.json",
+      "bytes": 17464381,
+      "sha256": "1078dd96ba9d28e23ca0a5e50107024850cc7a9722ac4b0a4ca35d960738dc79",
+      "nodes": 4,
+      "ep_degree": 32,
+      "tp_degree": 1,
+      "layers_total": 61,
+      "dense_layers": 3,
+      "moe_layers": 58,
+      "microbatches": 2,
+      "tokens_per_microbatch": 8192,
+      "seqs_per_microbatch": 2,
+      "seq_len": 4096,
+      "kernels": 4152,
+      "wall_ms": 2120.379,
+      "gpu_union_busy_ms": 2107.999,
+      "idle_gap_ms": 12.38,
+      "streams_ms": {
+        "compute_tid7": 1929.619,
+        "comm_tid16": 1799.499,
+        "nccl_tid13": 20.236,
+        "compute_comm_overlap_ms": 1641.355
+      },
+      "categories_ms": {
+        "mla_attn_core": 342.59,
+        "mla_proj_gemm": 412.729,
+        "moe_gemm_combined": 780.735,
+        "dense_ffn_gemm": 30.699,
+        "elementwise_quant_glue": 348.866,
+        "lm_head_or_router": 14.0,
+        "ep_dispatch": 532.86,
+        "ep_combine": 1006.189,
+        "ep_notify_layout": 260.45,
+        "nccl_misc": 20.236
+      }
+    },
+    "decode_ep128": {
+      "file": "decode.json",
+      "bytes": 4660769,
+      "sha256": "6dd02bfb01ac2e0881f77003f8d8b20420c48d769df863e709623654e9ebfb62",
+      "nodes": 16,
+      "ep_degree": 128,
+      "tp_degree": 1,
+      "layers_recorded": 60,
+      "dense_layers": 3,
+      "moe_layers": 58,
+      "microbatches": 2,
+      "seqs_per_microbatch": 64,
+      "kv_len": 4096,
+      "kernels": 3716,
+      "wall_ms": 95.899,
+      "gpu_union_busy_ms": 89.873,
+      "idle_gap_ms": 6.026,
+      "streams_ms": {
+        "compute_tid7": 88.803,
+        "comm_tid16": 0.564,
+        "nccl_tid13": 0.506
+      },
+      "categories_ms": {
+        "mla_attn_core": 31.308,
+        "mla_proj_gemm": 13.754,
+        "routed_moe_gemm": 13.61,
+        "shared_moe_gemm": 3.156,
+        "dense_ffn_gemm": 0.585,
+        "elementwise_quant_glue": 7.447,
+        "lm_head_or_router": 2.45,
+        "ep_dispatch_hook": 11.921,
+        "ep_combine_hook": 5.138,
+        "ep_hooks_total": 17.059,
+        "nccl_misc": 0.506
+      }
+    }
+  },
+  "notes": "Self-contained frozen public anchors for offline CI reproduction, including exact extracted microsecond spans and SHA-256 provenance from deepseek-ai/profile-data (prefill.json & decode.json). Zero raw multi-MB Chrome trace files are bundled; structural invariants and 3-tier DES accuracy are cross-checked offline against InfraRig models."
 }

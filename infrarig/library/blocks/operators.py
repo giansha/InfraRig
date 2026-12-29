@@ -180,6 +180,8 @@ def gqa_attention_op(
     num_q_heads,
     num_kv_heads,
     head_dim,
+    v_head_dim=0,
+    shared_kv_latent=False,
     layers=1,
     kv_bits=16,
     act_bits=16,
@@ -201,9 +203,11 @@ def gqa_attention_op(
     calib_ref_compute_rate=0,
     calib_ref_memory_rate=0,
 ):
-    """Build a ``gqa_attention_op@1`` MHA/GQA/Sparse-Window/Indexer operator with split QK^T & PV precisions.
+    """Build a ``gqa_attention_op@1`` MHA/GQA/MLA/Sparse-Window/Indexer operator with split QK^T & PV precisions.
 
-    Supports ``kv_budget`` bounded attention, ``tile_union_factor`` block-sparse prefill union
+    Supports asymmetric value head width ``v_head_dim`` (default ``0`` = ``head_dim``) and
+    single-tensor compressed KV caches ``shared_kv_latent=True`` (e.g., matrix-absorbed MLA),
+    ``kv_budget`` bounded attention, ``tile_union_factor`` block-sparse prefill union
     amplification, ``kv_stride`` compressed indexers, ``include_pv=False`` score-only mode (QK^T
     + K-only traffic), optional ``topk_select_budget`` sparse-indexer Top-K selection overhead,
     optional ``sparse_gather_mbu_bps`` and ``sector_bytes`` for sparse KV cache reads, 7-tuple
@@ -230,6 +234,10 @@ def gqa_attention_op(
         streams=streams,
         stage=stage,
     )
+    if type(v_head_dim) is bool or v_head_dim != 0:
+        params["v_head_dim"] = v_head_dim
+    if shared_kv_latent is not False:
+        params["shared_kv_latent"] = shared_kv_latent
     if type(topk_select_budget) is bool or topk_select_budget != 0:
         params["topk_select_budget"] = topk_select_budget
     if type(sparse_gather_mbu_bps) is bool or sparse_gather_mbu_bps != 0:
@@ -376,27 +384,32 @@ def elementwise_op(
     *,
     bytes_per_token,
     layers=1,
+    fixed_ns=0,
     mbu_bps=10_000,
     streams=1,
     stage="elementwise",
     calib_points=(),
     calib_ref_memory_rate=0,
 ):
-    """Build an ``elementwise_op@1`` memory-bandwidth stage for norm/RoPE/activation traffic.
+    """Build an ``elementwise_op@1`` memory-bandwidth and launch-floor stage for norm/RoPE/glue/hook traffic.
 
-    Supports optional 1D ``calib_points``. Full model details live in
-    ``infrarig.components.operators.elementwise.elementwise_op``.
+    Supports optional per-layer fixed launch/hook floor ``fixed_ns >= 0`` (omitted when default
+    ``0`` to preserve frozen Model JSON hashes) and optional 1D ``calib_points``. Full model
+    details live in ``infrarig.components.operators.elementwise.elementwise_op``.
     """
+    params = dict(
+        bytes_per_token=bytes_per_token,
+        layers=layers,
+        mbu_bps=mbu_bps,
+        streams=streams,
+        stage=stage,
+    )
+    if type(fixed_ns) is bool or fixed_ns != 0:
+        params["fixed_ns"] = fixed_ns
     return Block(
         "elementwise_op@1",
         _attach_calib(
-            dict(
-                bytes_per_token=bytes_per_token,
-                layers=layers,
-                mbu_bps=mbu_bps,
-                streams=streams,
-                stage=stage,
-            ),
+            params,
             calib_points,
             calib_ref_memory_rate,
         ),

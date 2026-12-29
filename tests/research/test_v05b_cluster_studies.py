@@ -33,6 +33,20 @@ def test_v05b_tier_a1_deepseek_ep_crosscheck():
     assert res["tbo_dbo_overlap_dag"]["tbo_overlap_speedup_over_serial"] > 1.0
     assert res["protocol_and_skew_decode"]["rank_skew_ep144_ns"] > res["protocol_and_skew_decode"]["rank_skew_ep32_ns"]
     assert res["h800_throughput_regime"]["regime_aligned"] is True
+    tt = res["h800_trace_three_tier"]
+    assert tt["monotonic_stage_mape_improved"] is True
+    p_t1 = tt["prefill_ep32"]["tier1_naive_zero_fit"]
+    p_t2 = tt["prefill_ep32"]["tier2_structural_zero_fit"]
+    p_t3 = tt["prefill_ep32"]["tier3_single_gpu_calibrated_extrapolation"]
+    assert p_t1["stage_mape_pct"] > p_t2["stage_mape_pct"] > p_t3["stage_mape_pct"]
+    assert p_t3["wall_ape_pct"] < 3.0
+    assert p_t3["stage_mape_pct"] < 3.0
+    d_t1 = tt["decode_ep128"]["tier1_naive_zero_fit"]
+    d_t2 = tt["decode_ep128"]["tier2_structural_zero_fit"]
+    d_t3 = tt["decode_ep128"]["tier3_single_gpu_calibrated_extrapolation"]
+    assert d_t1["stage_mape_pct"] > d_t2["stage_mape_pct"] > d_t3["stage_mape_pct"]
+    assert d_t3["wall_ape_pct"] < 3.0
+    assert d_t3["stage_mape_pct"] < 5.0
     assert elapsed < 10.0
 
 

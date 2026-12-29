@@ -877,7 +877,15 @@ def inference_cards():
             param_specs={
                 "num_q_heads": "int>=1: query attention heads per device.",
                 "num_kv_heads": "int>=1 (<= num_q_heads): key/value heads per device.",
-                "head_dim": "int>=1: per-head dimension.",
+                "head_dim": "int>=1: per-head query/key dimension d_k.",
+                "v_head_dim": (
+                    "int>=0 (default 0): optional asymmetric value head dimension d_v for MLA; "
+                    "0 defaults to head_dim."
+                ),
+                "shared_kv_latent": (
+                    "bool (default False): when True, reads/writes a single shared compressed KV "
+                    "latent tensor of width head_dim per KV head (matrix-absorbed MLA decode)."
+                ),
                 "layers": "int>=1 (default 1): number of full-attention layers represented.",
                 "kv_bits": "int>=1 or 'p/q' rational (default 16): bits per KV element.",
                 "act_bits": "int>=1 or 'p/q' rational (default 16): bits per Q/O activation element.",
@@ -1092,6 +1100,10 @@ def inference_cards():
             param_specs={
                 "bytes_per_token": "int>=1 B: total memory read+write bytes per token per layer.",
                 "layers": "int>=1 (default 1): number of layers represented.",
+                "fixed_ns": (
+                    "int>=0 (default 0) ns: optional per-layer fixed micro-kernel launch or "
+                    "compute-stream async comm hook latency executed before HBM traffic."
+                ),
                 "mbu_bps": "int in 1..10000 (default 10000): achievable memory bandwidth utilization in bps.",
                 "streams": "int>=1 (default 1): concurrent FIFO device streams.",
                 "stage": "nonempty str (default 'elementwise'): span stage label.",

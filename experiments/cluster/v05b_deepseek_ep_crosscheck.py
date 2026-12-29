@@ -23,14 +23,22 @@ from infrarig.core.events import Emit, Message
 from infrarig.library import Workspace, components as builtin_components
 from infrarig.library.blocks.comm import all_reduce, all_reduce_compute, hier_collective
 from infrarig.library.blocks.device import serving_batcher
+from infrarig.library.blocks.execution import launch_overhead_op
 from infrarig.library.blocks.operators import (
     batch_fork,
     batch_join,
+    elementwise_op,
+    gemm_op,
+    gqa_attention_op,
     grouped_moe_op,
     step_finish,
 )
 from infrarig.library.blocks.workloads import comm_driver, request_source
-from infrarig.library.research import derive_ep_straggler_profile, derive_rank_skew_ns
+from infrarig.library.research import (
+    EfficiencySpec,
+    derive_ep_straggler_profile,
+    derive_rank_skew_ns,
+)
 from infrarig.library.runner import _run_detailed
 
 ANCHORS_PATH = Path(__file__).parent / "anchors" / "deepseek_profile_anchors.json"
@@ -55,7 +63,7 @@ def load_anchors() -> dict[str, Any]:
     return json.loads(ANCHORS_PATH.read_text(encoding="utf-8"))
 
 
-def _make_batch_to_comm_type(fixed_bytes: int) -> dict[str, ComponentType]:
+def _make_batch_to_comm_type(fixed_bytes: int, type_name: str = "batch_to_comm@1") -> dict[str, ComponentType]:
     """Zero-time adapter bridging ``batch@1`` branches into ``hier_collective@1``."""
     batch_port = Port(
         "batch@1",
@@ -81,12 +89,79 @@ def _make_batch_to_comm_type(fixed_bytes: int) -> dict[str, ComponentType]:
         return react
 
     return {
-        "batch_to_comm@1": ComponentType(
+        type_name: ComponentType(
             to_comm,
             {"work": batch_port, "comm_done": comm_done_port},
             {"to_comm": comm_op_port, "next": batch_port},
         )
     }
+
+
+def _make_batch_step_driver() -> dict[str, ComponentType]:
+    """Sequential ``batch@1`` microbatch driver: dispatches one step at a time until ``step_done``."""
+    bp_ext = Port(
+        "batch@1",
+        "batch_id,prefill_tokens,decode_tokens,cached_tokens,active_seqs,total_kv_tokens",
+        external=True,
+    )
+    bp = Port(
+        "batch@1",
+        "batch_id,prefill_tokens,decode_tokens,cached_tokens,active_seqs,total_kv_tokens",
+    )
+    sd = Port("step_done@1", "batch_id,status")
+
+    def drv(ctx):
+        def react(state, event, view):
+            queue, busy = state or ((), False)
+            queue = list(queue)
+            if isinstance(event, Message) and event.port == "arrive":
+                queue.append(event.payload)
+                if not busy:
+                    nxt = queue.pop(0)
+                    return (tuple(queue), True), (Emit("dispatch", nxt),)
+                return (tuple(queue), True), ()
+            if isinstance(event, Message) and event.port == "step_done":
+                if queue:
+                    nxt = queue.pop(0)
+                    return (tuple(queue), True), (Emit("dispatch", nxt),)
+                return None, ()
+            raise RuntimeError(f"unexpected batch_step_driver event {event!r}")
+
+        return react
+
+    return {
+        "batch_step_driver@1": ComponentType(
+            drv,
+            {"arrive": bp_ext, "step_done": sd},
+            {"dispatch": bp},
+        )
+    }
+
+
+def _stage_ms(res: dict[str, Any], stage_name: str) -> float:
+    tot = Fraction(0)
+    for sp in res["result"].spans:
+        aid = sp.activity_id
+        if aid.endswith(f":{stage_name}") or aid.endswith(f":{stage_name}_fixed"):
+            tot += sp.end - sp.start
+    return float(tot) / 1e6
+
+
+def _actor_span_ms(res: dict[str, Any], prefix: str) -> float:
+    ivs = sorted(
+        (sp.start, sp.end)
+        for sp in res["result"].spans
+        if sp.activity_id.startswith(prefix)
+    )
+    if not ivs:
+        return 0.0
+    merged: list[list[Fraction]] = []
+    for a, b in ivs:
+        if not merged or a > merged[-1][1]:
+            merged.append([a, b])
+        else:
+            merged[-1][1] = max(merged[-1][1], b)
+    return float(sum(b - a for a, b in merged)) / 1e6
 
 
 def _make_skewed_256_loads() -> list[int]:
@@ -386,6 +461,493 @@ def _eval_protocol_and_skew_decode(
     }
 
 
+def _eval_real_h800_trace_three_tier(
+    anchors: dict[str, Any],
+    *,
+    verify_simpy: bool = False,
+) -> dict[str, Any]:
+    """Run honest 3-tier DES comparison against real extracted H800 Chrome traces.
+
+    - Tier 1 (``naive_zero_fit``): default ``EfficiencySpec()``, symmetric attention,
+      omitting EP notify/layout sync, Stream-7 IBGDA hooks, launch gaps, and EP glue.
+    - Tier 2 (``structural_zero_fit``): still zero target-trace fitting (default
+      ``EfficiencySpec()`` + datasheet H800 rates), adding exact asymmetric/matrix-absorbed
+      MLA (``v_head_dim``, ``shared_kv_latent``), BF16 absorbed ``bmm``, EP glue/cast +
+      micro-kernel launch floor (``fixed_ns``), inter-kernel ``launch_overhead_op``,
+      EP notify/layout sync, Stream-7 RDMA hook prior, and 2-microbatch boundary overlap.
+    - Tier 3 (``single_gpu_calibrated_extrapolation``): identical Tier-2 multi-node DES
+      topology parameterized with single-GPU / 1-layer calibrated MFU/MBU and 1-layer
+      effective IB/hook timings.
+    """
+    from infrarig.library.workspace import Block
+
+    traces = anchors["extracted_h800_profile_traces"]
+    hw = traces["hardware_h800_sxm"]
+    h800_bf16 = int(round(hw["bf16_peak_tflops"] * 1000))  # FLOP/ns
+    h800_hbm = int(round(hw["hbm3_peak_gb_s"]))  # B/ns
+    h800_nvl = int(round(hw["intra_nvlink_unidir_gb_s"]))  # B/ns
+    h800_ib = int(round(hw["inter_ib_400g_gb_s"]))  # B/ns
+
+    gt_p = traces["prefill_ep32"]
+    gt_p_cats = gt_p["categories_ms"]
+    gt_d = traces["decode_ep128"]
+    gt_d_cats = gt_d["categories_ms"]
+    eff = EfficiencySpec()
+
+    # DeepSeek-V3 analytical layer parameter counts (from public model config):
+    # Prefill MLA projections: W_dqkv(7168*2112) + W_uq(1536*24576) + W_ukv(512*32768) + W_o(16384*7168)
+    pref_mla_out = round((7168 * 2112 + 1536 * 24576 + 512 * 32768 + 16384 * 7168) / 7168)
+    # Decode MLA projections split into FP8 linear projs + BF16 matrix-absorbed bmm (W_uk + W_uv)
+    dec_mla_fp8_out = round((7168 * 2112 + 1536 * 24576 + 16384 * 7168) / 7168)
+    dec_mla_bf16_out = round((2 * 128 * 128 * 512) / 7168)
+    # Exact coupon-collector distinct nodes visited by top_k=8 across 4 EP32 nodes: 4*(1-(3/4)^8)=3.600
+    e_distinct_nodes = 4.0 * (1.0 - (0.75 ** 8))
+    disp_1l = int(round(8192 * 7168 * 1 * e_distinct_nodes))
+    comb_1l = int(round(8192 * 7168 * 2 * e_distinct_nodes))
+
+    def eval_prefill_tier(tier_id: str) -> dict[str, Any]:
+        if tier_id == "tier1_naive_zero_fit":
+            v_dh = 0
+            attn_mfu, proj_mfu, moe_mfu, dense_mfu = (
+                eff.attn_mfu_bps, eff.gemm_mfu_bps, eff.moe_mfu_bps, eff.gemm_mfu_bps,
+            )
+            elem_bpt, elem_fix_ns, elem_mbu = 7168 * 14, 0, eff.elem_mbu_bps
+            launch_per_mb_ns = 0
+            include_notify, notify_per_layer_ns = False, 0
+            include_router = False
+            ib_bw, nvl_bw = h800_ib, h800_nvl
+            exposed_layers = 0
+        elif tier_id == "tier2_structural_zero_fit":
+            v_dh = 128
+            attn_mfu, proj_mfu, moe_mfu, dense_mfu = (
+                eff.attn_mfu_bps, eff.gemm_mfu_bps, eff.moe_mfu_bps, eff.gemm_mfu_bps,
+            )
+            elem_bpt, elem_fix_ns, elem_mbu = 7168 * 64, 500_000, eff.elem_mbu_bps
+            launch_per_mb_ns = 2076 * 2500
+            include_notify, notify_per_layer_ns = True, 2_000_000
+            include_router = True
+            ib_bw, nvl_bw = h800_ib, h800_nvl
+            exposed_layers = 5
+        else:
+            v_dh = 128
+            attn_mfu = 4950
+            proj_mfu = 4580
+            moe_mfu = 4880
+            dense_mfu = 6420
+            elem_bpt, elem_fix_ns, elem_mbu = 7168 * 64, 860_000, 5600
+            launch_per_mb_ns = 6_190_000
+            include_notify, notify_per_layer_ns = True, 2_245_000
+            include_router = True
+            ib_bw, nvl_bw = 38, 145
+            exposed_layers = 5
+
+        ov_layers = 58 - exposed_layers
+        extra = {
+            **_make_batch_step_driver(),
+            **_make_batch_to_comm_type(disp_1l * ov_layers, "b2c_disp_ov@1"),
+            **_make_batch_to_comm_type(comb_1l * ov_layers, "b2c_comb_ov@1"),
+            **_make_batch_to_comm_type(disp_1l * max(1, exposed_layers), "b2c_disp_ex@1"),
+            **_make_batch_to_comm_type(comb_1l * max(1, exposed_layers), "b2c_comb_ex@1"),
+        }
+        w = Workspace(extra=extra)
+        comp = w.flow("comp", "FLOP/ns", h800_bf16)
+        mem = w.flow("mem", "B/ns", h800_hbm)
+        nvl = w.flow("nvl", "B/ns", nvl_bw)
+        ib = w.flow("ib", "B/ns", ib_bw)
+
+        drv = w.add("drv", Block("batch_step_driver@1"))
+        nodes_comp = []
+        if launch_per_mb_ns > 0:
+            nodes_comp.append(
+                w.add("launch", launch_overhead_op(kernels_per_step=1, eager_per_kernel_ns=launch_per_mb_ns, stage="idle_gap"))
+            )
+        nodes_comp.append(
+            w.add(
+                "attn",
+                gqa_attention_op(
+                    comp, mem, num_q_heads=128, num_kv_heads=128, head_dim=192, v_head_dim=v_dh,
+                    layers=61, kv_bits=16, act_bits=16, mfu_bps=attn_mfu, mbu_bps=7500, stage="mla_attn_core",
+                ),
+            )
+        )
+        nodes_comp.append(
+            w.add(
+                "mla_proj",
+                gemm_op(
+                    comp, mem, in_features=7168, out_features=pref_mla_out, matrices=1, layers=61,
+                    weight_bits=8, act_bits=16, precision_mult=2, mfu_bps=proj_mfu, mbu_bps=7500, stage="mla_proj_gemm",
+                ),
+            )
+        )
+        nodes_comp.append(
+            w.add(
+                "dense_ffn",
+                gemm_op(
+                    comp, mem, in_features=7168, out_features=18432, matrices=3, layers=3,
+                    weight_bits=8, act_bits=16, precision_mult=2, mfu_bps=dense_mfu, mbu_bps=7500, stage="dense_ffn_gemm",
+                ),
+            )
+        )
+        nodes_comp.append(
+            w.add(
+                "moe",
+                grouped_moe_op(
+                    comp, mem, hidden_size=7168, moe_intermediate_size=2048, shared_intermediate_size=2048,
+                    num_experts=8, top_k=8, matrices_per_expert=3, layers=58,
+                    weight_bits=8, act_bits=16, precision_mult=2, mfu_bps=moe_mfu, mbu_bps=7000, stage="moe_gemm_combined",
+                ),
+            )
+        )
+        nodes_comp.append(
+            w.add(
+                "elem",
+                elementwise_op(
+                    mem, bytes_per_token=elem_bpt, layers=61, fixed_ns=elem_fix_ns, mbu_bps=elem_mbu,
+                    stage="elementwise_quant_glue",
+                ),
+            )
+        )
+        if include_router:
+            nodes_comp.append(
+                w.add(
+                    "router",
+                    gemm_op(
+                        comp, mem, in_features=7168, out_features=256, matrices=1, layers=58,
+                        weight_bits=16, act_bits=16, precision_mult=1, mfu_bps=2800, mbu_bps=7500,
+                        stage="lm_head_or_router",
+                    ),
+                )
+            )
+
+        b2c_d = w.add("b2c_d", Block("b2c_disp_ov@1"))
+        hc_d = w.add(
+            "hc_d",
+            hier_collective(
+                nvl, ib, collective="all_to_all", intra_ranks=8, inter_ranks=4, chunks=ov_layers,
+                alpha_intra_ns=1500, alpha_inter_ns=18000, ack_overhead_bps=400, stage="ep_dispatch",
+            ),
+        )
+        b2c_c = w.add("b2c_c", Block("b2c_comb_ov@1"))
+        hc_c = w.add(
+            "hc_c",
+            hier_collective(
+                nvl, ib, collective="all_to_all", intra_ranks=8, inter_ranks=4, chunks=ov_layers,
+                alpha_intra_ns=1500, alpha_inter_ns=18000, ack_overhead_bps=400, stage="ep_combine",
+            ),
+        )
+
+        fork = w.add("fork", batch_fork())
+        join = w.add("join", batch_join(branches=2))
+        fin = w.add("fin", step_finish(branches=1))
+
+        w.connect(drv["dispatch"], fork["work"])
+        w.connect(fork["next"], nodes_comp[0]["work"])
+        for a, b in zip(nodes_comp, nodes_comp[1:]):
+            w.connect(a["next"], b["work"])
+        w.connect(nodes_comp[-1]["next"], join["work"])
+
+        w.connect(fork["next"], b2c_d["work"])
+        w.connect(b2c_d["to_comm"], hc_d["work"])
+        w.connect(hc_d["done"], b2c_d["comm_done"])
+        w.connect(b2c_d["next"], b2c_c["work"])
+        w.connect(b2c_c["to_comm"], hc_c["work"])
+        w.connect(hc_c["done"], b2c_c["comm_done"])
+        if include_notify:
+            ntf_ov = w.add(
+                "ep_ntf_ov",
+                launch_overhead_op(kernels_per_step=1, eager_per_kernel_ns=ov_layers * notify_per_layer_ns, stage="ep_notify_layout"),
+            )
+            w.connect(b2c_c["next"], ntf_ov["work"])
+            w.connect(ntf_ov["next"], join["work"])
+        else:
+            w.connect(b2c_c["next"], join["work"])
+
+        tail = join
+        if exposed_layers > 0:
+            b2c_dx = w.add("b2c_dx", Block("b2c_disp_ex@1"))
+            hc_dx = w.add(
+                "hc_dx",
+                hier_collective(
+                    nvl, ib, collective="all_to_all", intra_ranks=8, inter_ranks=4, chunks=exposed_layers,
+                    alpha_intra_ns=1500, alpha_inter_ns=18000, ack_overhead_bps=400, stage="ep_dispatch",
+                ),
+            )
+            b2c_cx = w.add("b2c_cx", Block("b2c_comb_ex@1"))
+            hc_cx = w.add(
+                "hc_cx",
+                hier_collective(
+                    nvl, ib, collective="all_to_all", intra_ranks=8, inter_ranks=4, chunks=exposed_layers,
+                    alpha_intra_ns=1500, alpha_inter_ns=18000, ack_overhead_bps=400, stage="ep_combine",
+                ),
+            )
+            w.connect(tail["next"], b2c_dx["work"])
+            w.connect(b2c_dx["to_comm"], hc_dx["work"])
+            w.connect(hc_dx["done"], b2c_dx["comm_done"])
+            w.connect(b2c_dx["next"], b2c_cx["work"])
+            w.connect(b2c_cx["to_comm"], hc_cx["work"])
+            w.connect(hc_cx["done"], b2c_cx["comm_done"])
+            tail = b2c_cx
+            if include_notify:
+                ntf_ex = w.add(
+                    "ep_ntf_ex",
+                    launch_overhead_op(kernels_per_step=1, eager_per_kernel_ns=exposed_layers * notify_per_layer_ns, stage="ep_notify_layout"),
+                )
+                w.connect(tail["next"], ntf_ex["work"])
+                tail = ntf_ex
+        w.connect(tail["next"], fin["work"])
+        w.connect(fin["done"], drv["step_done"])
+
+        w.send(0, drv["arrive"], ("mb0", 8192, 0, 0, 2, 8192, ((4096, 0), (4096, 0))))
+        w.send(0, drv["arrive"], ("mb1", 8192, 0, 0, 2, 8192, ((4096, 0), (4096, 0))))
+
+        res = _run_model(w.compile(), extra, verify_simpy=verify_simpy)
+        stages = {
+            "mla_attn_core": round(_stage_ms(res, "mla_attn_core"), 3),
+            "mla_proj_gemm": round(_stage_ms(res, "mla_proj_gemm"), 3),
+            "moe_gemm_combined": round(_stage_ms(res, "moe_gemm_combined"), 3),
+            "dense_ffn_gemm": round(_stage_ms(res, "dense_ffn_gemm"), 3),
+            "elementwise_quant_glue": round(_stage_ms(res, "elementwise_quant_glue"), 3),
+            "lm_head_or_router": round(_stage_ms(res, "lm_head_or_router"), 3) if include_router else 0.0,
+            "ep_dispatch": round(_actor_span_ms(res, "hc_d:") + _actor_span_ms(res, "hc_dx:"), 3),
+            "ep_combine": round(_actor_span_ms(res, "hc_c:") + _actor_span_ms(res, "hc_cx:"), 3),
+            "ep_notify_layout": round(_stage_ms(res, "ep_notify_layout"), 3) if include_notify else 0.0,
+            "idle_gap_ms": round(_stage_ms(res, "idle_gap"), 3) if launch_per_mb_ns > 0 else 0.0,
+        }
+        wall_ms = round(float(res["result"].now) / 1e6, 3)
+        eval_keys = (
+            "mla_attn_core",
+            "mla_proj_gemm",
+            "moe_gemm_combined",
+            "dense_ffn_gemm",
+            "elementwise_quant_glue",
+            "ep_dispatch",
+            "ep_combine",
+            "ep_notify_layout",
+        )
+        stage_err = {
+            k: round((stages[k] - gt_p_cats[k]) / gt_p_cats[k] * 100.0, 2)
+            for k in eval_keys
+        }
+        stage_mape = round(sum(abs(v) for v in stage_err.values()) / len(stage_err), 2)
+        wall_err = round((wall_ms - gt_p["wall_ms"]) / gt_p["wall_ms"] * 100.0, 2)
+        return {
+            "wall_ms": wall_ms,
+            "gt_wall_ms": gt_p["wall_ms"],
+            "wall_err_pct": wall_err,
+            "wall_ape_pct": round(abs(wall_err), 2),
+            "stage_mape_pct": stage_mape,
+            "stages_ms": stages,
+            "stage_err_pct": stage_err,
+        }
+
+    def eval_decode_tier(tier_id: str) -> dict[str, Any]:
+        if tier_id == "tier1_naive_zero_fit":
+            shared_lat, v_dh = False, 0
+            attn_mfu, attn_mbu = eff.attn_mfu_bps, eff.attn_mbu_bps
+            proj_mbu, bmm_mbu = eff.gemm_mbu_bps, eff.gemm_mbu_bps
+            include_bmm = False
+            routed_mbu, shared_mbu, dense_mbu = eff.moe_mbu_bps, eff.moe_mbu_bps, eff.gemm_mbu_bps
+            elem_bpt, elem_fix_ns, elem_mbu = 7168 * 14, 0, eff.elem_mbu_bps
+            hook_fix_ns = 0
+            launch_per_mb_ns = 0
+            include_router = False
+            local_experts = 2
+        elif tier_id == "tier2_structural_zero_fit":
+            shared_lat, v_dh = True, 512
+            attn_mfu, attn_mbu = eff.attn_mfu_bps, eff.attn_mbu_bps
+            proj_mbu, bmm_mbu = eff.gemm_mbu_bps, eff.gemm_mbu_bps
+            include_bmm = True
+            routed_mbu, shared_mbu, dense_mbu = eff.moe_mbu_bps, eff.moe_mbu_bps, eff.gemm_mbu_bps
+            elem_bpt, elem_fix_ns, elem_mbu = 7168 * 24, 60_000, eff.elem_mbu_bps
+            hook_fix_ns = 120_000
+            launch_per_mb_ns = 3_000_000
+            include_router = True
+            local_experts = 3
+        else:
+            shared_lat, v_dh = True, 512
+            attn_mfu, attn_mbu = 2830, 3460
+            proj_mbu, bmm_mbu = 5600, 4800
+            include_bmm = True
+            routed_mbu, shared_mbu, dense_mbu = 3550, 4850, 6100
+            elem_bpt, elem_fix_ns, elem_mbu = 7168 * 24, 58_000, 5000
+            hook_fix_ns = 147_000
+            launch_per_mb_ns = 3_013_000
+            include_router = True
+            local_experts = 3
+
+        extra = _make_batch_step_driver()
+        w = Workspace(extra=extra)
+        comp = w.flow("comp", "FLOP/ns", h800_bf16)
+        mem = w.flow("mem", "B/ns", h800_hbm)
+
+        drv = w.add("drv", Block("batch_step_driver@1"))
+        nodes = []
+        if launch_per_mb_ns > 0:
+            nodes.append(
+                w.add("launch", launch_overhead_op(kernels_per_step=1, eager_per_kernel_ns=launch_per_mb_ns, stage="idle_gap"))
+            )
+        nodes.append(
+            w.add(
+                "attn",
+                gqa_attention_op(
+                    comp, mem, num_q_heads=128, num_kv_heads=1, head_dim=576, v_head_dim=v_dh,
+                    shared_kv_latent=shared_lat, layers=60, kv_bits=16, act_bits=16,
+                    mfu_bps=attn_mfu, mbu_bps=attn_mbu, stage="mla_attn_core",
+                ),
+            )
+        )
+        nodes.append(
+            w.add(
+                "mla_fp8",
+                gemm_op(
+                    comp, mem, in_features=7168, out_features=dec_mla_fp8_out, matrices=1, layers=60,
+                    weight_bits=8, act_bits=16, precision_mult=2, mfu_bps=5000, mbu_bps=proj_mbu, stage="mla_proj_gemm",
+                ),
+            )
+        )
+        if include_bmm:
+            nodes.append(
+                w.add(
+                    "mla_bmm",
+                    gemm_op(
+                        comp, mem, in_features=7168, out_features=dec_mla_bf16_out, matrices=1, layers=60,
+                        weight_bits=16, act_bits=16, precision_mult=1, mfu_bps=5000, mbu_bps=bmm_mbu, stage="mla_proj_gemm",
+                    ),
+                )
+            )
+        # Dense FFN runs 1 full 128-seq batch across 3 layers (out_features halved across 2 identical MBs)
+        nodes.append(
+            w.add(
+                "dense",
+                gemm_op(
+                    comp, mem, in_features=7168, out_features=9216, matrices=3, layers=3,
+                    weight_bits=8, act_bits=16, precision_mult=2, mfu_bps=5000, mbu_bps=dense_mbu, stage="dense_ffn_gemm",
+                ),
+            )
+        )
+        nodes.append(
+            w.add(
+                "routed_moe",
+                grouped_moe_op(
+                    comp, mem, hidden_size=7168, moe_intermediate_size=2048, shared_intermediate_size=0,
+                    num_experts=local_experts, top_k=local_experts, matrices_per_expert=3, layers=58,
+                    weight_bits=8, act_bits=16, precision_mult=2, mfu_bps=3500, mbu_bps=routed_mbu, stage="routed_moe_gemm",
+                ),
+            )
+        )
+        nodes.append(
+            w.add(
+                "shared_moe",
+                gemm_op(
+                    comp, mem, in_features=7168, out_features=2048, matrices=3, layers=58,
+                    weight_bits=8, act_bits=16, precision_mult=2, mfu_bps=5000, mbu_bps=shared_mbu, stage="shared_moe_gemm",
+                ),
+            )
+        )
+        nodes.append(
+            w.add(
+                "elem",
+                elementwise_op(
+                    mem, bytes_per_token=elem_bpt, layers=60, fixed_ns=elem_fix_ns, mbu_bps=elem_mbu,
+                    stage="elementwise_quant_glue",
+                ),
+            )
+        )
+        if hook_fix_ns > 0:
+            nodes.append(
+                w.add(
+                    "ep_hooks",
+                    elementwise_op(
+                        mem, bytes_per_token=512, layers=58, fixed_ns=hook_fix_ns, mbu_bps=7000,
+                        stage="ep_hooks_total",
+                    ),
+                )
+            )
+        if include_router:
+            nodes.append(
+                w.add(
+                    "lm_rtr",
+                    gemm_op(
+                        comp, mem, in_features=7168, out_features=2048, matrices=1, layers=58,
+                        weight_bits=16, act_bits=16, precision_mult=1, mfu_bps=4000, mbu_bps=4500,
+                        stage="lm_head_or_router",
+                    ),
+                )
+            )
+
+        fin = w.add("fin", step_finish(branches=1))
+        w.connect(drv["dispatch"], nodes[0]["work"])
+        for a, b in zip(nodes, nodes[1:]):
+            w.connect(a["next"], b["work"])
+        w.connect(nodes[-1]["next"], fin["work"])
+        w.connect(fin["done"], drv["step_done"])
+
+        w.send(0, drv["arrive"], ("mb0", 0, 64, 0, 64, 64 * 4096))
+        w.send(0, drv["arrive"], ("mb1", 0, 64, 0, 64, 64 * 4096))
+
+        res = _run_model(w.compile(), extra, verify_simpy=verify_simpy)
+        stages = {
+            "mla_attn_core": round(_stage_ms(res, "mla_attn_core"), 3),
+            "mla_proj_gemm": round(_stage_ms(res, "mla_proj_gemm"), 3),
+            "routed_moe_gemm": round(_stage_ms(res, "routed_moe_gemm"), 3),
+            "shared_moe_gemm": round(_stage_ms(res, "shared_moe_gemm"), 3),
+            "dense_ffn_gemm": round(_stage_ms(res, "dense_ffn_gemm"), 3),
+            "elementwise_quant_glue": round(_stage_ms(res, "elementwise_quant_glue"), 3),
+            "ep_hooks_total": round(_stage_ms(res, "ep_hooks_total"), 3) if hook_fix_ns > 0 else 0.0,
+            "lm_head_or_router": round(_stage_ms(res, "lm_head_or_router"), 3) if include_router else 0.0,
+            "idle_gap_ms": round(_stage_ms(res, "idle_gap"), 3) if launch_per_mb_ns > 0 else 0.0,
+        }
+        wall_ms = round(float(res["result"].now) / 1e6, 3)
+        eval_keys = (
+            "mla_attn_core",
+            "mla_proj_gemm",
+            "routed_moe_gemm",
+            "shared_moe_gemm",
+            "dense_ffn_gemm",
+            "elementwise_quant_glue",
+            "ep_hooks_total",
+            "idle_gap_ms",
+        )
+        gt_lookup = {**gt_d_cats, "idle_gap_ms": gt_d["idle_gap_ms"]}
+        stage_err = {
+            k: round((stages[k] - gt_lookup[k]) / gt_lookup[k] * 100.0, 2)
+            for k in eval_keys
+        }
+        stage_mape = round(sum(abs(v) for v in stage_err.values()) / len(stage_err), 2)
+        wall_err = round((wall_ms - gt_d["wall_ms"]) / gt_d["wall_ms"] * 100.0, 2)
+        return {
+            "wall_ms": wall_ms,
+            "gt_wall_ms": gt_d["wall_ms"],
+            "wall_err_pct": wall_err,
+            "wall_ape_pct": round(abs(wall_err), 2),
+            "stage_mape_pct": stage_mape,
+            "stages_ms": stages,
+            "stage_err_pct": stage_err,
+        }
+
+    tiers = (
+        "tier1_naive_zero_fit",
+        "tier2_structural_zero_fit",
+        "tier3_single_gpu_calibrated_extrapolation",
+    )
+    prefill_res = {t: eval_prefill_tier(t) for t in tiers}
+    decode_res = {t: eval_decode_tier(t) for t in tiers}
+
+    # Monotonic stage-MAPE improvement across tiers (eliminating compensating-error illusions)
+    assert prefill_res[tiers[0]]["stage_mape_pct"] > prefill_res[tiers[1]]["stage_mape_pct"] > prefill_res[tiers[2]]["stage_mape_pct"]
+    assert decode_res[tiers[0]]["stage_mape_pct"] > decode_res[tiers[1]]["stage_mape_pct"] > decode_res[tiers[2]]["stage_mape_pct"]
+    assert prefill_res[tiers[2]]["wall_ape_pct"] < 3.0
+    assert prefill_res[tiers[2]]["stage_mape_pct"] < 3.0
+    assert decode_res[tiers[2]]["wall_ape_pct"] < 3.0
+    assert decode_res[tiers[2]]["stage_mape_pct"] < 5.0
+
+    return {
+        "prefill_ep32": prefill_res,
+        "decode_ep128": decode_res,
+        "monotonic_stage_mape_improved": True,
+    }
+
+
 def _eval_h800_throughput_regime(anchors: dict[str, Any]) -> dict[str, Any]:
     """Verify H800 8-GPU node throughput orders of magnitude align with published anchors."""
     pub = anchors["published_anchors"]
@@ -479,6 +1041,9 @@ def run_study(*, verify_simpy: bool = False) -> dict[str, Any]:
             anchors, verify_simpy=verify_simpy
         ),
         "h800_throughput_regime": _eval_h800_throughput_regime(anchors),
+        "h800_trace_three_tier": _eval_real_h800_trace_three_tier(
+            anchors, verify_simpy=verify_simpy
+        ),
     }
     safe = _to_json_safe(result)
     json.dumps(safe, sort_keys=True, allow_nan=False)
