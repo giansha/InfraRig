@@ -1,0 +1,79 @@
+{
+  "study_id": "v05b_tier_a1_deepseek_ep_crosscheck",
+  "evidence_tier": "published_benchmark_crosscheck",
+  "upstream_sources": [
+    {
+      "name": "deepseek-ai/open-infra-index",
+      "url": "https://github.com/deepseek-ai/open-infra-index",
+      "artifact": "day_6_one_more_thing_deepseekV3R1_inference_system_overview.md"
+    },
+    {
+      "name": "deepseek-ai/profile-data",
+      "url": "https://github.com/deepseek-ai/profile-data",
+      "artifact": "prefill.json (EP32/TP1 16K tok/GPU 2-microbatch overlap), decode.json (EP128/TP1 4K KV 128 reqs/GPU pure-RDMA 0-SM overlap)"
+    },
+    {
+      "name": "deepseek-ai/EPLB",
+      "url": "https://github.com/deepseek-ai/EPLB",
+      "artifact": "README.md (2-layer 12-expert hierarchical load-balancing example)"
+    },
+    {
+      "name": "deepseek-ai/DeepEP",
+      "url": "https://github.com/deepseek-ai/DeepEP",
+      "artifact": "Low-latency pure-RDMA decode dispatch/combine and normal-kernel prefill kernels"
+    }
+  ],
+  "hardware_node": {
+    "node_gpus": 8,
+    "intra_nvlink_bw_gb_s": 160,
+    "inter_ib_400g_bw_gb_s": 50,
+    "inter_ib_alpha_eager_ns": 5000,
+    "inter_ib_alpha_rendezvous_ns": 18000,
+    "rendezvous_threshold_bytes": 65536
+  },
+  "published_anchors": {
+    "prefill": {
+      "ep_degree": 32,
+      "dp_degree": 32,
+      "tp_degree": 1,
+      "num_nodes": 4,
+      "redundant_experts": 32,
+      "routed_experts": 256,
+      "tokens_per_gpu_profile": 16384,
+      "microbatches": 2,
+      "sm_overlap_mode": "normal_kernel_sm_contention",
+      "cache_hit_rate": 0.563,
+      "input_tps_per_node": 73700
+    },
+    "decode": {
+      "ep_degree_profile": 128,
+      "ep_degree_prod": 144,
+      "dp_degree_prod": 144,
+      "tp_degree": 1,
+      "num_nodes_profile": 16,
+      "num_nodes_prod": 18,
+      "redundant_experts": 32,
+      "routed_experts": 256,
+      "kv_len_profile": 4096,
+      "reqs_per_gpu_profile": 128,
+      "microbatches": 2,
+      "sm_overlap_mode": "pure_rdma_zero_sm_overlap",
+      "avg_kv_len_prod": 4989,
+      "output_tps_per_node": 14800,
+      "output_tps_per_req_range": [20.0, 22.0],
+      "deepep_ll_dispatch_combine_us_range": [160.0, 350.0]
+    }
+  },
+  "eplb_readme_example": {
+    "num_experts": 12,
+    "num_redundant_experts": 4,
+    "num_groups": 4,
+    "num_nodes": 2,
+    "num_ranks": 8,
+    "policy": "hierarchical",
+    "layer0_loads": [90, 132, 40, 61, 104, 165, 39, 4, 73, 56, 183, 86],
+    "layer1_loads": [20, 107, 104, 64, 19, 197, 187, 157, 172, 86, 16, 27],
+    "expected_layer0_replicated_hot_experts": [1, 4, 5, 10]
+  },
+  "notes": "Self-contained frozen public anchors for offline CI reproduction. Zero raw multi-MB Chrome trace files are bundled; structural invariants are cross-checked against InfraRig DES models."
+}

@@ -1,0 +1,38 @@
+{
+  "study_id": "v05b_tier_a3_pd_bench_sglang_study",
+  "evidence_tier": "published_benchmark_crosscheck",
+  "upstream_sources": [
+    {
+      "name": "mantuoluozk/pd-bench",
+      "url": "https://github.com/mantuoluozk/pd-bench",
+      "artifact": "README_zh.md & calculator.py (8-GPU SGLang 0.5.18 100K/1K 90% prefix cache benchmark)"
+    }
+  ],
+  "published_anchors": {
+    "engine_version": "SGLang 0.5.18",
+    "gpus_per_node": 8,
+    "input_len": 102400,
+    "output_len": 1024,
+    "cache_hit_rate": 0.9,
+    "ttft_mean_slo_ms": 4000.0,
+    "tpot_mean_slo_ms": 20.0,
+    "prefill_1p": {
+      "qps": 3.632,
+      "ttft_mean_ms": 2581.0
+    },
+    "decode_1d": {
+      "qps": 1.778,
+      "tpot_mean_ms": 17.64
+    },
+    "static_sizing_discount": 0.9,
+    "static_recommended": {
+      "ratio_label": "1P2D",
+      "total_gpus": 24,
+      "bottleneck": "D",
+      "headroom_pct": 2.0,
+      "output_tps_per_gpu_conservative": 136.5,
+      "output_tps_per_gpu_ceiling": 151.7
+    }
+  },
+  "notes": "Self-contained frozen public anchors for offline CI reproduction of static discount=0.90 sizing vs DES xPyD sweeps across arrival burstiness, RDMA brownout, and D-side shared prefix caching."
+}

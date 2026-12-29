@@ -34,7 +34,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 | **3 · 多尺度建模与预测验证** | 对给定决策，最简单的可用模型是什么，何时失效？ | [算子复杂度对照、系统敏感性与独立留出](#sufficiency)，分别评价收益、选型损失和成本 | **已完成（带显式遗留边界）** |
 | **4 · 设计空间探索与 Agent 自主建模** | 什么条件下值得开发某项优化？哪些局部需要细化？ | 原生约束搜索、方案排序与反转边界（`v0.3A`）；面向外部 Coding Agent 与工程师的确定性研究工具箱、迁移审计与区分探针规划（`v0.3B`） | **已完成（`v0.3A` + `v0.3B`）** |
 | **5 · 跨架构迁移与长上下文/卸载底座** | 历史机制、反例与实测签名能否跨模型、跨引擎、跨上下文尺度降低适配成本？ | 同引擎跨模型迁移（`4/4` PASS）、两轮跨引擎 Strata + 盲测 Agent 揭晓、`v0.4.1` 分级 Radix 驱逐底座、500K 审计及 `v0.4.2` 单机 4 项残差机制收口均已完成 | **已完成（`v0.4`–`v0.4.2`，带显式实机复测边界）** |
-| **6 · 集群外推、在线迁移与容灾验证** | 对多卡/多节点部署、在线扩缩容与故障容灾决策，单机已标定先验与分布式结构机制能支持哪些结论？ | 吸收 Llumnix 两阶段在线 KV 迁移、小包协议/发射偏斜与 EP 热点拖尾、混部压制→迁出二级闭环与 `xPyD` PD 路由，检验反转边界与最小补测方案（[ARCHITECTURE_V05B.md](ARCHITECTURE_V05B.md)） | **底座已实现；Tier-A 公开交叉对账与 Tier-B 盲测 Agent 进行中** |
+| **6 · 集群外推、在线迁移与容灾验证** | 对多卡/多节点部署、在线扩缩容与故障容灾决策，单机已标定先验与分布式结构机制能支持哪些结论？ | 吸收 Llumnix 两阶段在线 KV 迁移、小包协议/发射偏斜与 EP 热点拖尾、混部压制→迁出二级闭环与 `xPyD` PD 路由，已完成 Tier-A 公开基准交叉核对与 Tier-B 零提示盲测外部 Agent 评估（[ARCHITECTURE_V05B.md](ARCHITECTURE_V05B.md) · [报告](../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)） | **底座与 Tier-A/B 验证已完成（多机实机留待后续硬件补测）** |
 | **7 · 交互审阅台与在线自举优化** | 标准积木稳定后如何降低人机审阅成本，并让 Agent 利用仿真闭环安全优化承载自身推理的基础设施？ | L2/L3 交互审阅工作台（`v0.6`）；带独立验收与安全回退闸门的在线自举优化 | 中长期研究 |
 
 ## 三、版本能力规划
@@ -49,7 +49,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 | **v0.4 / v0.4.1 · 跨引擎卸载与分级 Radix 驱逐** | CPU/GPU 混合 MoE 专家缓存（`expert_cache_op@1`）、主机锁页内存审计、分级 Radix 前缀树（`radix_prefix_cache@1` 含页级尾裁剪与混合 SSM 分叉懒检查点）、异步/阈值分层回写与稀疏索引选页建模 | 阶段 5 · **已完成**（两轮 Strata + 盲测 Agent、500K 审计与 A/B/C 驱逐盲测已揭晓） |
 | **v0.4.2 · 单机与长上下文残差闭合** | 补齐外部调研识别的 4 项单机半吸收机制：多请求混合 Batch 注意力精确二次聚合（7 元组 `prefill_slices` / `balanced`）、准入 `watermark_pages` 与 `swap/recompute` 双抢占模式、`expert_cache_op` 跨步预热与需求/预取隔离、Sector 事务对齐放大/在途带宽封顶与 `GraphCaptureMemorySpec` 解析显存预算 | 阶段 5 收官 · **已完成** |
 | **v0.5a · 单机混部与故障注入** | `ResourcePolicy`（`shared` / `fatpipe` / `nonlinear`）、`qos_controller@1` 延迟遥测闭环压制与 `fault_profile@1` 定时降级/断流/恢复 | 阶段 3–4 · **单机底座已完成**（活体 SGLang 验证通过） |
-| **v0.5b · 多机集群外推、在线迁移与容灾** | [ARCHITECTURE_V05B.md](ARCHITECTURE_V05B.md)：Llumnix 两阶段 KV 在线迁移（`live_kv_migrator@1` + `migration_driver@1`）、小包协议跳变/发射偏斜/反向 ACK 与 EP 热点木桶效应、二级压制→迁出治理（`qos_escalation_controller@1`）及 `xPyD` PD 路由家族（`pd_router@1` / `pd_prefill_endpoint@1` / `pd_decode_endpoint@1`） | 阶段 6 · **底座已实现；Tier-A 公开对账与 Tier-B 盲测 Agent 进行中**（严格区分单卡标定外推与多机实测） |
+| **v0.5b · 多机集群外推、在线迁移与容灾** | [ARCHITECTURE_V05B.md](ARCHITECTURE_V05B.md)：Llumnix 两阶段 KV 在线迁移（`live_kv_migrator@1` + `migration_driver@1`）、小包协议跳变/发射偏斜/反向 ACK 与 EP 热点木桶效应、二级压制→迁出治理（`qos_escalation_controller@1`）及 `xPyD` PD 路由家族（`pd_router@1` / `pd_prefill_endpoint@1` / `pd_decode_endpoint@1`） | 阶段 6 · **底座与 Tier-A/B 离线及盲测验证已完成**（[报告](../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)；严格区分单卡外推与多机实测） |
 | **v0.6+ · 交互工作台与自举优化** | L2 真仿对齐审阅台与 L3 拓扑参数联动调优；阶段 7 在线推理基础设施自举调优与安全回退 | 阶段 7 · 中长期演进 |
 
 <a id="next-milestones"></a>

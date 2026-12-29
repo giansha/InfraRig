@@ -1,0 +1,32 @@
+{
+  "study_id": "v05b_tier_a2_llumnix_migration_study",
+  "evidence_tier": "published_benchmark_crosscheck",
+  "upstream_sources": [
+    {
+      "name": "Llumnix (OSDI '24)",
+      "url": "https://github.com/AlibabaPAI/llumnix",
+      "artifact": "Sun et al., 'Llumnix: Dynamic Scheduling for Large Language Model Serving', OSDI 2024"
+    }
+  ],
+  "published_invariants": {
+    "precopy_stage2_downtime_scaling": "O(1)_sequence_length_independent",
+    "stop_and_copy_downtime_scaling": "O(L)_linear_in_sequence_length",
+    "decode_p99_improvement_factor_up_to": 2.0,
+    "prefill_p99_improvement_factor_up_to": 15.0,
+    "mechanism": "append-only historical KV pages remain read-only during concurrent Stage 1 pre-copy; Stage 2 freezes only small trailing delta pages and any in-place overwritten recurrent/SSM state"
+  },
+  "sweep_config": {
+    "context_lengths_tokens": [4096, 16384, 65536, 131072],
+    "page_size": 16,
+    "kv_bytes_per_token": 6080,
+    "link_bw_bytes_per_ns": 50,
+    "alpha_ns": 5000,
+    "stage2_alpha_ns": 10000,
+    "src_step_ns": 25000000,
+    "stop_copy_threshold_pages": 2,
+    "remaining_tokens": 32,
+    "aux_state_bytes_variants": [0, 31457280],
+    "precopy_rounds_variants": [3, 0]
+  },
+  "notes": "Self-contained frozen public anchors for offline CI reproduction of O(1) vs O(L) migration downtime, hybrid SSM state delta cost, and Tier-1 vs Tier-2 burst/colocation governance."
+}

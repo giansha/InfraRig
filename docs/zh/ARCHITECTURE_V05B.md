@@ -6,7 +6,7 @@
 
 # InfraRig v0.5b 多机集群外推、两阶段在线 KV 迁移与容灾治理架构
 
-**状态：设计草案（待审阅批准）。** 本规格建立在 [v0.1 核心契约](ARCHITECTURE_V01.md)、[v0.3A 原生约束 DSE](ARCHITECTURE_V03A.md)、[v0.3B 确定性研究工具箱](ARCHITECTURE_V03B.md)、`v0.4.1/v0.4.2` 单机长上下文与混合组批底座以及 `v0.5a` 单机混部与故障注入之上，补齐阶段 6 多节点分布式推理（**A: `xPyD` Prefill-Decode 分离集群与在线迁移**、**B: 多机 TP/EP 聚合集群与容灾治理**）的结构建模与无实机条件下的公开基准双轨对账规范。
+**状态：已实现并通过 Tier-A 公开实机基准交叉核对与 Tier-B 零提示盲测外部 Agent 验证（[验证报告](../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)；多机实测留待后续物理集群硬件就绪后补测）。** 本规格建立在 [v0.1 核心契约](ARCHITECTURE_V01.md)、[v0.3A 原生约束 DSE](ARCHITECTURE_V03A.md)、[v0.3B 确定性研究工具箱](ARCHITECTURE_V03B.md)、`v0.4.1/v0.4.2` 单机长上下文与混合组批底座以及 `v0.5a` 单机混部与故障注入之上，补齐阶段 6 多节点分布式推理（**A: `xPyD` Prefill-Decode 分离集群与在线迁移**、**B: 多机 TP/EP 聚合集群与容灾治理**）的结构建模与无实机条件下的公开基准双轨对账规范。
 
 [研究原则](INFERENCE_SIMULATION_PRINCIPLES.md) · [v0.1 核心契约](ARCHITECTURE_V01.md) · [v0.3A DSE 契约](ARCHITECTURE_V03A.md) · [v0.3B 研究工具箱](ARCHITECTURE_V03B.md) · [外部仿真器调研](../research/zh/SIMULATOR_SURVEY.md) · [路线图](ROADMAP.md)
 
