@@ -5,6 +5,8 @@ Subcommands:
     migrate-audit  Audit cross-model/cross-hardware migration coverage, memory, and risks.
     probe-plan     Evaluate competing hypotheses and rank discriminating probes by VoI.
     render-report  Render a schema-1 research report as Markdown and/or pure SVG.
+    headroom       Replay a Schema v1 Model JSON and compute overlap-aware critical-path headroom.
+    whatif-report  Render a Schema v1 WhatIfLedger JSON as Markdown and/or pure SVG.
 """
 
 from __future__ import annotations
@@ -27,6 +29,12 @@ from infrarig.analysis.research import (
     model_diff,
     plan_discriminating_probes,
 )
+from infrarig.analysis.whatif import (
+    analyze_critical_path_headroom,
+    export_whatif_markdown,
+    export_whatif_svg,
+)
+from infrarig.assembly import Model
 from infrarig.library.arch import ParallelSpec
 from infrarig.library.research import (
     ModelProfile,
@@ -34,8 +42,11 @@ from infrarig.library.research import (
     device_from_dict,
     quant_policy_from_spec,
 )
+from infrarig.library.runner import replay_with_artifacts
+from infrarig.library.whatif import extract_actor_stages
 
 _EXPORT_MODES = ("pareto", "boundary1d", "phase2d", "tradeoff")
+_WHATIF_SVG_MODES = ("headroom", "waterfall", "trajectory")
 _OUTPUT_FORMATS = ("json", "md")
 
 
@@ -551,6 +562,64 @@ def _cmd_render_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _format_headroom_markdown(hr: Mapping[str, Any], model_label: str) -> str:
+    lines = [
+        f"# Critical-Path Headroom: `{model_label}`",
+        "",
+        f"- **Wall:** `{hr.get('sim_end_ns', 0.0):.2f} ns` | **Active Union:** `{hr.get('active_union_ns', 0.0):.2f} ns` | **Idle Gap:** `{hr.get('idle_gap_ns', 0.0):.2f} ns`",
+        f"- **Dominant Group:** `{hr.get('dominant_group')}` | **Slack to Flip:** `{hr.get('slack_to_flip_ns', 0.0):.2f} ns`",
+        "",
+        "| Stage | Group | Busy (ns) | Eff Headroom (ns) | Hidden Ratio | Role |",
+        "|---|---|---:|---:|---:|---|",
+    ]
+    for lev in hr.get("ranked_levers") or ():
+        st = (hr.get("stages") or {}).get(lev["stage"]) or {}
+        lines.append(
+            f"| `{lev['stage']}` | `{lev['group']}` | {lev['busy_ns']:.1f} | "
+            f"{lev['effective_headroom_ns']:.1f} | {st.get('hidden_ratio', 0.0):.2%} | `{lev['role']}` |"
+        )
+    lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def _cmd_headroom(args: argparse.Namespace) -> int:
+    doc = _load_json_object(args.model, "model")
+    groups = _load_json_object(args.groups, "groups") if args.groups is not None else None
+    model = Model(doc)
+    art = replay_with_artifacts(model)
+    hr = analyze_critical_path_headroom(
+        art["result"].spans,
+        sim_end_ns=art["result"].now,
+        groups=groups,
+        actor_stages=extract_actor_stages(model.document),
+    )
+    if args.format == "md":
+        sys.stdout.write(_format_headroom_markdown(hr, args.model.name))
+    else:
+        sys.stdout.write(_dump_json(hr) + "\n")
+    return 0
+
+
+def _cmd_whatif_report(args: argparse.Namespace) -> int:
+    ledger = _load_json_object(args.ledger, "whatif ledger")
+    wrote_any = False
+    if args.md is not None:
+        _write_text_file(args.md, export_whatif_markdown(ledger))
+        wrote_any = True
+    if args.svg is not None:
+        svg_text = export_whatif_svg(
+            ledger,
+            mode=args.mode,
+            objective=args.objective,
+            trial_id=args.trial,
+        )
+        _write_text_file(args.svg, svg_text)
+        wrote_any = True
+    if not wrote_any:
+        sys.stdout.write(export_whatif_markdown(ledger))
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m infrarig.research",
@@ -622,6 +691,27 @@ def _build_parser() -> argparse.ArgumentParser:
     p_render.add_argument("--x", default=None, help="X-axis objective name (for pareto/boundary modes).")
     p_render.add_argument("--y", default=None, help="Y-axis objective name (for pareto/boundary modes).")
     p_render.set_defaults(handler=_cmd_render_report)
+
+    p_hr = sub.add_parser(
+        "headroom",
+        help="Replay a Schema v1 Model JSON and report overlap-aware critical-path headroom.",
+    )
+    p_hr.add_argument("model", type=Path, help="Path to Schema v1 Model JSON.")
+    p_hr.add_argument("--groups", type=Path, default=None, help="Optional JSON mapping group -> [stages].")
+    p_hr.add_argument("--format", choices=_OUTPUT_FORMATS, default="json", help="Output format.")
+    p_hr.set_defaults(handler=_cmd_headroom)
+
+    p_wi = sub.add_parser(
+        "whatif-report",
+        help="Render a Schema v1 WhatIfLedger JSON as Markdown and/or pure SVG.",
+    )
+    p_wi.add_argument("ledger", type=Path, help="Path to Schema v1 WhatIfLedger JSON.")
+    p_wi.add_argument("--md", type=Path, default=None, help="Output path for Markdown report.")
+    p_wi.add_argument("--svg", type=Path, default=None, help="Output path for SVG chart.")
+    p_wi.add_argument("--mode", choices=_WHATIF_SVG_MODES, default="headroom", help="SVG export mode.")
+    p_wi.add_argument("--objective", default=None, help="Objective name for trajectory mode.")
+    p_wi.add_argument("--trial", default=None, help="Target trial_id for headroom/waterfall mode.")
+    p_wi.set_defaults(handler=_cmd_whatif_report)
 
     return parser
 

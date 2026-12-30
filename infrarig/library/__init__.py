@@ -79,8 +79,14 @@ from .research import (
     run_uncertainty_sensitivity,
 )
 from .runner import replay
+from .whatif import WhatIfSandbox, extract_actor_stages
 from .workspace import Block, Workspace, subsystem
 from .analytical import execution_device, routed_device
+from infrarig.analysis.whatif import (
+    CalibrationAnchorSpec,
+    CalibrationEnvelope,
+    WhatIfLedger,
+)
 
 
 def templates():
@@ -112,6 +118,8 @@ __all__ = [
     "BenchRunResult",
     "BenchTask",
     "Block",
+    "CalibrationAnchorSpec",
+    "CalibrationEnvelope",
     "CalibrationRecord",
     "CalibrationStore",
     "ComputeUnitSpec",
@@ -149,6 +157,8 @@ __all__ = [
     "TokenBatch",
     "VariantSpec",
     "W4A16_G128",
+    "WhatIfLedger",
+    "WhatIfSandbox",
     "Workspace",
     "audit_model_migration",
     "build_bench_plan",
@@ -165,6 +175,7 @@ __all__ = [
     "estimate_graph_capture_bytes",
     "estimate_memory_budget",
     "estimate_static_pd_sizing",
+    "extract_actor_stages",
     "extract_bottleneck",
     "gpu",
     "gpu_node",
