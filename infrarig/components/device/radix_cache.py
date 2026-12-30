@@ -143,7 +143,7 @@ class _PendingRadixOp:
 
 @dataclass(frozen=True, slots=True)
 class _ActiveRadixTransfer:
-    kind: str  # "restore_setup" | "restore" | "wt" | "wb_setup" | "wb"
+    kind: str  # "restore_setup" | "restore" | "wt_setup" | "wt" | "wb_setup" | "wb"
     op_id: str
     key: str
     units: int  # total matched units for restore; node units for wt/wb
@@ -184,6 +184,7 @@ class _RadixState:
     pin_by_key: dict[str, tuple[str, ...]] = field(default_factory=dict)
     pending_acquires: dict[tuple[str, int], _PendingRadixOp] = field(default_factory=dict)
     active_transfers: dict[str, _ActiveRadixTransfer] = field(default_factory=dict)
+    pending_wt_replies: tuple[tuple[frozenset[str], tuple], ...] = ()
     blocked: tuple[tuple, ...] = ()
     attempts: int = 0
     next_version: int = 1
@@ -343,10 +344,20 @@ def radix_prefix_cache(ctx: Binding):
           ``pin(k)`` atomically acquires ``Borrow(READ)`` leases on every node in ``P(k)``;
           ``unpin(k)`` releases the entire chain. ``write_through`` copies nodes to L2 on
           ``evict_link`` under ``Borrow(READ)`` either immediately (``write_through_min_hits == 0``)
-          or once per-node L1 hits reach ``>= write_through_min_hits``; ``write_through_async=True``
-          explicitly tracks non-blocking background backup. ``write_back`` defers L1->L2 copy until
-          leaf-first eviction targets a dirty leaf, adding ``evict_overhead_ns`` and
-          ``aux_state_bytes_per_entry``.
+          or once per-node L1 hits reach ``>= write_through_min_hits``. Each write-through node
+          emits a ``"wt_setup"`` ``Fixed(write_through_overhead_ns)`` span (when
+          ``write_through_overhead_ns > 0``) followed by a ``"wt"`` ``Flow(b_p + aux_state_bytes_per_entry,
+          ((evict_link, 1),))`` span (or ``Fixed(0)`` when transfer bytes are zero). When
+          ``write_through_async=True`` (default, preserving historical non-blocking runtime
+          behavior), triggering ``put``/``get`` emits its ``cache_slice@1`` result immediately
+          while write-through transfers contend asynchronously on ``evict_link``; when
+          ``write_through_async=False``, the triggering ``put`` (for ``write_through_min_hits == 0``)
+          or threshold-crossing ``get`` holds its single ``cache_slice@1`` reply in
+          ``pending_wt_replies`` until every chain node requiring L2 backing (both newly initiated
+          transfers, including across L2-eviction retries, and nodes already in ``wt_in_flight``)
+          completes (skipping nodes already backed in L2 with ``l2.units >= l1.units``).
+          ``write_back`` defers L1->L2 copy until leaf-first eviction targets a dirty leaf, adding
+          ``evict_overhead_ns`` and ``aux_state_bytes_per_entry``.
 
     Reference(s):
         - Hierarchical prefix-tree KV caching with reference-counted / lease-protected leaf-first
@@ -354,10 +365,15 @@ def radix_prefix_cache(ctx: Binding):
         - Coupled recurrent-state slot LRU and lazy fork-point checkpointing for hybrid
           attention + recurrent-state prefix caching.
         - Page-level partial tail eviction and tail-only L2 restore for long-context prefix reuse.
+        - Synchronous vs. asynchronous write-through backup with per-node setup latency and shared
+          physical-bus ``Flow`` contention (max-min fair sharing when ``evict_link`` shares a
+          resource with foreground transfer operators).
 
     Applicability:
         Multi-turn branching workloads, shared repository/system prefixes, two-tier L1/L2 KV
-        offload over shared DMA links, and hybrid attention + recurrent-state prefix caching.
+        offload over shared DMA links (including synchronous or asynchronous write-through backup
+        contending with foreground H2D/spill transfers on a shared physical PCIe bus), and hybrid
+        attention + recurrent-state prefix caching.
 
     Simplifications & Omissions:
         - Path hierarchy uses explicit ``'/'`` delimiters rather than byte- or token-level online
@@ -366,6 +382,10 @@ def radix_prefix_cache(ctx: Binding):
           separate host overhead stages if modeling host metadata stalls).
         - ``aux_state_bytes_per_entry`` is added once per restore, write-back, or write-through
           transfer ``Flow`` rather than per individual KV page.
+        - ``write_through_overhead_ns`` is applied independently per node as a ``Fixed`` span
+          before its ``Flow`` rather than serialized across a single host DMA submission queue.
+        - Blocking ``write_through_async=False`` holds only the triggering ``put``/``get`` reply
+          and does not serialize the actor's input port against independent concurrent operations.
         - Partial tail eviction trims strictly from the logical tail of a leaf node and preserves
           its single-object slot representation upon tail-only L2 merge.
     """
@@ -373,6 +393,7 @@ def radix_prefix_cache(ctx: Binding):
     optional = {
         "write_through_min_hits",
         "write_through_async",
+        "write_through_overhead_ns",
         "aux_state_bytes_per_entry",
         "aux_state_capacity",
         "evict_granularity",
@@ -385,7 +406,8 @@ def radix_prefix_cache(ctx: Binding):
         or not _nonneg_int(p["restore_overhead_ns"])
         or not _nonneg_int(p["evict_overhead_ns"])
         or not _nonneg_int(p.get("write_through_min_hits", 0))
-        or not isinstance(p.get("write_through_async", False), bool)
+        or not isinstance(p.get("write_through_async", True), bool)
+        or not _nonneg_int(p.get("write_through_overhead_ns", 0))
         or not _nonneg_int(p.get("aux_state_bytes_per_entry", 0))
         or not _nonneg_int(p.get("aux_state_capacity", 0))
         or p.get("evict_granularity", "node") not in ("node", "page")
@@ -397,12 +419,12 @@ def radix_prefix_cache(ctx: Binding):
     restore_overhead = p["restore_overhead_ns"]
     evict_overhead = p["evict_overhead_ns"]
     write_through_min_hits = p.get("write_through_min_hits", 0)
-    write_through_async = p.get("write_through_async", False)
+    write_through_async = p.get("write_through_async", True)
+    write_through_overhead = p.get("write_through_overhead_ns", 0)
     aux_state_bytes = p.get("aux_state_bytes_per_entry", 0)
     aux_state_capacity = p.get("aux_state_capacity", 0)
     evict_granularity = p.get("evict_granularity", "node")
     lazy_branch_checkpoint = p.get("lazy_branch_checkpoint", False)
-    _ = write_through_async
     l1_pool = ctx.resources["l1_pool"]
     l2_pool = ctx.resources["l2_pool"]
     restore_link = ctx.resources["restore_link"]
@@ -807,7 +829,7 @@ def radix_prefix_cache(ctx: Binding):
                     trim_units = deficit
                     keep_units = entry.units - trim_units
                     meta = state.node_meta.get(victim)
-                    prev_tu, prev_tb = trimmed_tails.get(victim, (0, 0))
+                    _prev_tu, prev_tb = trimmed_tails.get(victim, (0, 0))
                     full_bytes = meta.size_bytes if meta is not None else 0
                     cur_bytes = max(0, full_bytes - prev_tb)
                     keep_bytes = cur_bytes * keep_units // entry.units
@@ -853,12 +875,16 @@ def radix_prefix_cache(ctx: Binding):
 
     def _schedule_write_through_nodes(
         state: _RadixState, op_id: str, keys: tuple[str, ...], view
-    ):
+    ) -> tuple[_RadixState, list, frozenset[str]]:
         effects: list = []
+        awaited: set[str] = set()
         if write_policy != "write_through":
-            return state, effects
+            return state, effects, frozenset()
         for k in keys:
-            if k in state.wt_in_flight or k in state.writing_back or k in state.trimmed_tails:
+            if k in state.wt_in_flight:
+                awaited.add(k)
+                continue
+            if k in state.writing_back or k in state.trimmed_tails:
                 continue
             entry1 = state.l1._find(k)
             if entry1 is None:
@@ -895,9 +921,32 @@ def radix_prefix_cache(ctx: Binding):
                 wt_in_flight=state.wt_in_flight | {k},
                 pending_acquires=wt_pending,
             )
+            awaited.add(k)
             claims = (Borrow(entry1.ref, "READ"), Allocate(l2_pool, entry1.units))
             effects.append(Acquire(wt_attempt, claims, mode="ATOMIC", on_busy="REJECT"))
-        return state, effects
+        return state, effects, frozenset(awaited)
+
+    def _resolve_pending_wt_replies(
+        state: _RadixState, finished_key: str
+    ) -> tuple[_RadixState, list]:
+        if not state.pending_wt_replies:
+            return state, []
+        still_pending: list[tuple[frozenset[str], tuple]] = []
+        effects: list = []
+        changed = False
+        for wait_keys, reply in state.pending_wt_replies:
+            if finished_key in wait_keys:
+                changed = True
+                rem = wait_keys - {finished_key}
+                if not rem:
+                    effects.append(Emit("result", reply))
+                else:
+                    still_pending.append((rem, reply))
+            else:
+                still_pending.append((wait_keys, reply))
+        if not changed:
+            return state, effects
+        return replace(state, pending_wt_replies=tuple(still_pending)), effects
 
     def _lpm_depths(state: _RadixState, chain: tuple[str, ...], view):
         """Return (l1_depth, l2_depth, usable_l1_depth, blocked_on_put, blocked_on_restore)."""
@@ -937,9 +986,7 @@ def radix_prefix_cache(ctx: Binding):
 
         return l1_depth, l2_depth, usable_l1_depth, False, False
 
-    def _usable_checkpoint_depth(
-        state: _RadixState, chain: tuple[str, ...], max_depth: int
-    ) -> int:
+    def _usable_checkpoint_depth(state: _RadixState, chain: tuple[str, ...], max_depth: int) -> int:
         aux_set = set(state.aux_lru) if aux_state_capacity > 0 else None
         for d in range(max_depth, 0, -1):
             node = chain[d - 1]
@@ -962,20 +1009,25 @@ def radix_prefix_cache(ctx: Binding):
             l1_depth, l2_depth, usable_l1, _, _ = _lpm_depths(state, chain, view)
             if lazy_branch_checkpoint:
                 match_depth = max(l1_depth, l2_depth)
-                if 0 < match_depth < len(chain) and chain[match_depth - 1] not in state.checkpointed_nodes:
+                if (
+                    0 < match_depth < len(chain)
+                    and chain[match_depth - 1] not in state.checkpointed_nodes
+                ):
                     fallback_d = _usable_checkpoint_depth(state, chain, match_depth - 1)
                     l1_depth = min(l1_depth, fallback_d)
                     l2_depth = min(l2_depth, fallback_d)
                     usable_l1 = min(usable_l1, fallback_d)
             if l2_depth > l1_depth:
                 matched_key = chain[l2_depth - 1]
-                total_u = sum(
-                    state.l1.lookup(k, view).units for k in chain[:l1_depth]
-                ) + sum(state.l2.lookup(k, view).units for k in chain[l1_depth:l2_depth])
+                total_u = sum(state.l1.lookup(k, view).units for k in chain[:l1_depth]) + sum(
+                    state.l2.lookup(k, view).units for k in chain[l1_depth:l2_depth]
+                )
                 leaf = state.l2.lookup(matched_key, view)
                 assert leaf is not None
                 return state, [
-                    Emit("result", (op_id, matched_key, "l2_hit", total_u, 0, leaf.ref, leaf.version))
+                    Emit(
+                        "result", (op_id, matched_key, "l2_hit", total_u, 0, leaf.ref, leaf.version)
+                    )
                 ]
             if usable_l1 > 0:
                 matched_key = chain[usable_l1 - 1]
@@ -983,7 +1035,9 @@ def radix_prefix_cache(ctx: Binding):
                 leaf = state.l1.lookup(matched_key, view)
                 assert leaf is not None
                 return replace(state, l1_hits=state.l1_hits + 1), [
-                    Emit("result", (op_id, matched_key, "l1_hit", total_u, 0, leaf.ref, leaf.version))
+                    Emit(
+                        "result", (op_id, matched_key, "l1_hit", total_u, 0, leaf.ref, leaf.version)
+                    )
                 ]
             return replace(state, misses=state.misses + 1), [
                 Emit("result", (op_id, key, "miss", units, 0, None, 0))
@@ -1011,7 +1065,9 @@ def radix_prefix_cache(ctx: Binding):
                     chain=chain,
                 ),
             }
-            state = replace(state, l1_lru=_touch_many(state.l1_lru, chain), pending_acquires=pending)
+            state = replace(
+                state, l1_lru=_touch_many(state.l1_lru, chain), pending_acquires=pending
+            )
             if aux_state_capacity > 0 and key in state.aux_lru:
                 state = replace(state, aux_lru=_touch(state.aux_lru, key))
             claims = tuple(Borrow(e.ref, "READ") for e in entries)
@@ -1061,9 +1117,7 @@ def radix_prefix_cache(ctx: Binding):
         if action == "get":
             chain = _prefix_chain(key)
             state = replace(state, requested_pages_total=state.requested_pages_total + units)
-            l1_depth, l2_depth, usable_l1, wait_put, wait_restore = _lpm_depths(
-                state, chain, view
-            )
+            l1_depth, l2_depth, usable_l1, wait_put, wait_restore = _lpm_depths(state, chain, view)
             if wait_put or wait_restore:
                 return replace(state, blocked=(*state.blocked, payload)), []
 
@@ -1218,17 +1272,22 @@ def radix_prefix_cache(ctx: Binding):
                 )
                 if aux_state_capacity > 0 and matched_key in state.aux_lru:
                     state = replace(state, aux_lru=_touch(state.aux_lru, matched_key))
-                effects: list = [
-                    Emit(
-                        "result",
-                        (op_id, matched_key, "l1_hit", matched_units, 0, leaf.ref, leaf.version),
-                    )
-                ]
+                hit_reply = (op_id, matched_key, "l1_hit", matched_units, 0, leaf.ref, leaf.version)
+                effects: list = []
+                awaited: frozenset[str] = frozenset()
+                wt_eff: list = []
                 if write_policy == "write_through" and wt_candidates:
-                    state, wt_eff = _schedule_write_through_nodes(
+                    state, wt_eff, awaited = _schedule_write_through_nodes(
                         state, op_id, tuple(wt_candidates), view
                     )
-                    effects.extend(wt_eff)
+                if not write_through_async and awaited:
+                    state = replace(
+                        state,
+                        pending_wt_replies=(*state.pending_wt_replies, (awaited, hit_reply)),
+                    )
+                else:
+                    effects.append(Emit("result", hit_reply))
+                effects.extend(wt_eff)
                 return state, effects
 
             return replace(state, misses=state.misses + 1), [
@@ -1238,17 +1297,12 @@ def radix_prefix_cache(ctx: Binding):
         if action == "put":
             chain = _prefix_chain(key)
             if any(
-                k in state.restoring
-                or k in state.writing_back
-                or k in state.putting
-                for k in chain
+                k in state.restoring or k in state.writing_back or k in state.putting for k in chain
             ):
                 return replace(state, blocked=(*state.blocked, payload)), []
 
             chain, node_specs = _plan_node_specs(state, key, units, size_bytes)
-            missing_specs = [
-                (k, u, b) for k, u, b in node_specs if state.l1._find(k) is None
-            ]
+            missing_specs = [(k, u, b) for k, u, b in node_specs if state.l1._find(k) is None]
             replace_eff: list = []
             reclaimed = 0
 
@@ -1342,10 +1396,13 @@ def radix_prefix_cache(ctx: Binding):
                     raise RuntimeError(f"{actor}: cannot free L1 space for {key!r}")
                 return replace(state, blocked=(*state.blocked, payload)), [*replace_eff, *evict_eff]
 
-            total_after = sum(
-                (state.l1.lookup(k, view).units if state.l1.lookup(k, view) is not None else 0)
-                for k in chain
-            ) + alloc_units
+            total_after = (
+                sum(
+                    (state.l1.lookup(k, view).units if state.l1.lookup(k, view) is not None else 0)
+                    for k in chain
+                )
+                + alloc_units
+            )
             state, attempt = _next_attempt(state, "put")
             pending = {
                 **state.pending_acquires,
@@ -1525,6 +1582,28 @@ def radix_prefix_cache(ctx: Binding):
                 ),
                 Start(name, work, (l1_lease, l2_lease), correlation_ids=(op_id,)),
             )
+        if write_through_overhead > 0:
+            name = f"{actor}:{op_id}:wt_setup"
+            return (
+                name,
+                _ActiveRadixTransfer(
+                    "wt_setup",
+                    op_id,
+                    key,
+                    units,
+                    xfer_bytes,
+                    (l1_ref,),
+                    (l1_lease,),
+                    (l2_ref,),
+                    (l2_lease,),
+                ),
+                Start(
+                    name,
+                    Fixed(write_through_overhead),
+                    (l1_lease, l2_lease),
+                    correlation_ids=(op_id,),
+                ),
+            )
         name = f"{actor}:{op_id}:write_through"
         work = Flow(xfer_bytes, ((evict_link, 1),)) if xfer_bytes > 0 else Fixed(0)
         return (
@@ -1591,9 +1670,7 @@ def radix_prefix_cache(ctx: Binding):
                 )
                 if req.evict_reply is not None:
                     e_op_id, e_key, freed = req.evict_reply
-                    effects.append(
-                        Emit("result", (e_op_id, e_key, "evicted", freed, 0, None, 0))
-                    )
+                    effects.append(Emit("result", (e_op_id, e_key, "evicted", freed, 0, None, 0)))
                 cur, more = _retry_blocked(cur, view)
                 effects.extend(more)
                 return cur, tuple(effects)
@@ -1613,9 +1690,7 @@ def radix_prefix_cache(ctx: Binding):
                 new_keys: list[str] = []
                 leaf_ref = None
                 leaf_ver = 0
-                for (k, u, b), ref, write_lease in zip(
-                    req.node_specs, new_allocs, new_leases
-                ):
+                for (k, u, b), ref, write_lease in zip(req.node_specs, new_allocs, new_leases):
                     meta[k] = _NodeMeta(u, b, ver)
                     l1 = l1.install(k, ref, ver, u)
                     trimmed_tails = _drop_dict(trimmed_tails, k)
@@ -1651,12 +1726,28 @@ def radix_prefix_cache(ctx: Binding):
                     effects.extend(trim_eff)
                 cur = _record_put_checkpoints(cur, req.chain)
                 cur = _with_radix_peaks(cur)
-                effects.append(
-                    Emit(
-                        "result",
-                        (req.op_id, req.key, "populated", req.total_units, 0, leaf_ref, leaf_ver),
-                    )
+                put_reply = (
+                    req.op_id,
+                    req.key,
+                    "populated",
+                    req.total_units,
+                    0,
+                    leaf_ref,
+                    leaf_ver,
                 )
+                wt_eff: list = []
+                awaited: frozenset[str] = frozenset()
+                if write_policy == "write_through" and write_through_min_hits == 0:
+                    cur, wt_eff, awaited = _schedule_write_through_nodes(
+                        cur, req.op_id, req.chain, view
+                    )
+                if not write_through_async and awaited:
+                    cur = replace(
+                        cur,
+                        pending_wt_replies=(*cur.pending_wt_replies, (awaited, put_reply)),
+                    )
+                else:
+                    effects.append(Emit("result", put_reply))
                 # Coalesce blocked gets whose exact key matches the newly populated endpoint.
                 other_blocked = []
                 for payload in cur.blocked:
@@ -1685,9 +1776,7 @@ def radix_prefix_cache(ctx: Binding):
                     else:
                         other_blocked.append(payload)
                 cur = replace(cur, blocked=tuple(other_blocked))
-                if write_policy == "write_through" and write_through_min_hits == 0:
-                    cur, wt_eff = _schedule_write_through_nodes(cur, req.op_id, req.chain, view)
-                    effects.extend(wt_eff)
+                effects.extend(wt_eff)
                 return cur, tuple(effects)
 
             if req.kind == "restore_l1":
@@ -1964,9 +2053,7 @@ def radix_prefix_cache(ctx: Binding):
                     *xfer.l1_leases,
                 )
                 cur = replace(cur, active_transfers={**cur.active_transfers, name: nxt})
-                return cur, (
-                    Start(name, work, all_leases, correlation_ids=(xfer.op_id,)),
-                )
+                return cur, (Start(name, work, all_leases, correlation_ids=(xfer.op_id,)),)
 
             if xfer.kind == "wb_setup":
                 name = f"{actor}:{xfer.op_id}:writeback"
@@ -1976,9 +2063,17 @@ def radix_prefix_cache(ctx: Binding):
                 nxt = replace(xfer, kind="wb")
                 all_leases = (*xfer.l1_leases, *xfer.l2_leases)
                 cur = replace(cur, active_transfers={**cur.active_transfers, name: nxt})
-                return cur, (
-                    Start(name, work, all_leases, correlation_ids=(xfer.op_id,)),
+                return cur, (Start(name, work, all_leases, correlation_ids=(xfer.op_id,)),)
+
+            if xfer.kind == "wt_setup":
+                name = f"{actor}:{xfer.op_id}:write_through"
+                work = (
+                    Flow(xfer.xfer_bytes, ((evict_link, 1),)) if xfer.xfer_bytes > 0 else Fixed(0)
                 )
+                nxt = replace(xfer, kind="wt")
+                all_leases = (*xfer.l1_leases, *xfer.l2_leases)
+                cur = replace(cur, active_transfers={**cur.active_transfers, name: nxt})
+                return cur, (Start(name, work, all_leases, correlation_ids=(xfer.op_id,)),)
 
             if xfer.kind == "restore":
                 if any(p[4] is not None for p in xfer.restore_node_plans):
@@ -2128,6 +2223,8 @@ def radix_prefix_cache(ctx: Binding):
                     Release(xfer.l2_leases[0]),
                     Release(xfer.l1_leases[0]),
                 ]
+                cur, reply_eff = _resolve_pending_wt_replies(cur, xfer.key)
+                effects.extend(reply_eff)
                 cur, more = _retry_blocked(cur, view, released_reads={l1_ref: 1})
                 effects.extend(more)
                 return cur, tuple(effects)
@@ -2205,6 +2302,7 @@ def radix_prefix_cache_report(state: _RadixState | None, params: dict) -> dict:
     if (
         state.pending_acquires
         or state.active_transfers
+        or state.pending_wt_replies
         or state.blocked
         or state.writing_back
         or state.restoring

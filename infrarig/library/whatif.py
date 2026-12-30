@@ -46,6 +46,7 @@ from infrarig.analysis.whatif import (
     WhatIfSvgMode,
     analyze_critical_path_headroom,
     audit_extrapolation_drift,
+    audit_model_invariants,
     compare_trial_delta,
     export_whatif_markdown,
     export_whatif_svg,
@@ -184,7 +185,9 @@ class WhatIfSandbox:
             simpy_ok = True
         return heap_res, simpy_ok
 
-    def _compute_headroom(self, artifacts: dict[str, Any], model_doc: Mapping[str, Any]) -> dict[str, Any]:
+    def _compute_headroom(
+        self, artifacts: dict[str, Any], model_doc: Mapping[str, Any]
+    ) -> dict[str, Any]:
         return analyze_critical_path_headroom(
             artifacts["result"].spans,
             sim_end_ns=artifacts["result"].now,
@@ -209,6 +212,7 @@ class WhatIfSandbox:
         artifacts, simpy_ok = self._execute_model(model, extra, verify_simpy=use_simpy)
         metrics = dict(self.extract_metrics(artifacts, cfg))
         headroom = self._compute_headroom(artifacts, model.document)
+        baseline_warnings = audit_model_invariants(model.document)
         rec = self.ledger.record_baseline(
             trial_id=trial_id,
             metrics=metrics,
@@ -216,6 +220,7 @@ class WhatIfSandbox:
             model_sha256=model.sha256,
             label=label or trial_id,
             hypothesis=hypothesis,
+            consistency_warnings=baseline_warnings,
             simpy_verified=simpy_ok,
         )
         self._configs[trial_id] = cfg

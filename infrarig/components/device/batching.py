@@ -118,6 +118,7 @@ class _Req:
     computed: int = 0
     generated: int = 0
     decode_steps: int = 0
+    spec_accepted_tokens: int = 0
     cached_prefix_tokens: int = 0
     pinned_prefix_keys: tuple[str, ...] = ()
     pinned_key_tokens: tuple[tuple[str, int], ...] = ()
@@ -198,6 +199,7 @@ class _State:
     cache_op_seq: int = 0
     swap_op_seq: int = 0
     steps: int = 0
+    consecutive_prefill_steps: int = 0
     attempts: int = 0
     preemptions: int = 0
     swapped_out_reqs: int = 0
@@ -298,6 +300,22 @@ def _sample_spec_accept(
     return take
 
 
+def _align_prefill_take(take: int, rem: int, page_size: int, chunk_align_pages: bool) -> int:
+    if chunk_align_pages and take < rem and take >= page_size:
+        return (take // page_size) * page_size
+    return take
+
+
+def _next_consecutive_prefill(prev: int, entries: tuple[_Entry, ...]) -> int:
+    has_prefill = any(e.kind == "prefill" for e in entries)
+    has_decode = any(e.kind == "decode" for e in entries)
+    if has_prefill and not has_decode:
+        return prev + 1
+    if has_decode:
+        return 0
+    return prev
+
+
 def _plan_entries(
     waiting: tuple[_Req, ...],
     running: tuple[_Req, ...],
@@ -309,19 +327,40 @@ def _plan_entries(
     allow_new: bool,
     spec_draft_tokens: int,
     allow_mixed_batch: bool = True,
+    page_size: int = 1,
+    max_prefill_tokens: int = 0,
+    max_consecutive_prefill_steps: int = 0,
+    consecutive_prefill_steps: int = 0,
+    chunk_align_pages: bool = False,
 ) -> tuple[tuple[_Entry, ...], tuple[str, ...]]:
-    budget = max_tokens
+    step_budget = max_prefill_tokens if max_prefill_tokens > 0 else max_tokens
+    prefill_chunk_cap = max_tokens
+    budget = step_budget
+    decode_used = 0
     entries: list[_Entry] = []
     admit_ids: list[str] = []
     verify_width = spec_draft_tokens + 1
 
+    has_ready_decode = any(r.computed >= r.target_prompt for r in running)
+    effective_policy = (
+        "decode_first"
+        if (
+            max_consecutive_prefill_steps >= 1
+            and consecutive_prefill_steps >= max_consecutive_prefill_steps
+            and has_ready_decode
+        )
+        else policy
+    )
+
     def _add_decode(req: _Req) -> None:
-        nonlocal budget
-        if budget < 1:
+        nonlocal budget, decode_used
+        decode_room = max_tokens - decode_used
+        if budget < 1 or decode_room < 1:
             return
-        take = min(verify_width, budget)
+        take = min(verify_width, budget, decode_room)
         entries.append(_Entry(req.req_id, "decode", take, 0, req.computed + take))
         budget -= take
+        decode_used += take
 
     def _add_running_prefill(req: _Req) -> None:
         nonlocal budget
@@ -329,7 +368,8 @@ def _plan_entries(
             return
         rem = req.target_prompt - req.computed
         if chunked_prefill:
-            take = min(rem, budget)
+            take = min(rem, prefill_chunk_cap, budget)
+            take = _align_prefill_take(take, rem, page_size, chunk_align_pages)
         elif rem <= budget or not entries:
             take = rem
         else:
@@ -339,7 +379,7 @@ def _plan_entries(
 
     def schedule_decodes():
         for req in running:
-            if budget < 1:
+            if budget < 1 or decode_used >= max_tokens:
                 break
             if req.computed >= req.target_prompt:
                 _add_decode(req)
@@ -368,7 +408,7 @@ def _plan_entries(
                 phase = kind
 
     def schedule_waiting(only_kind: str | None = None):
-        nonlocal budget
+        nonlocal budget, decode_used
         if not allow_new:
             return
         active = len(running)
@@ -384,14 +424,19 @@ def _plan_entries(
             if not allow_mixed_batch and entries and req_kind != entries[0].kind:
                 continue
             if req_kind == "decode":
-                take = min(verify_width, budget)
+                decode_room = max_tokens - decode_used
+                if decode_room < 1:
+                    continue
+                take = min(verify_width, budget, decode_room)
                 entries.append(_Entry(req.req_id, "decode", take, 0, req.computed + take))
                 admit_ids.append(req.req_id)
                 active += 1
                 budget -= take
+                decode_used += take
                 continue
             if chunked_prefill:
-                take = min(rem, budget)
+                take = min(rem, prefill_chunk_cap, budget)
+                take = _align_prefill_take(take, rem, page_size, chunk_align_pages)
             elif rem <= budget or not entries:
                 take = rem
             else:
@@ -400,15 +445,15 @@ def _plan_entries(
             admit_ids.append(req.req_id)
             active += 1
             budget = max(0, budget - take)
-            if not chunked_prefill and take >= max_tokens:
+            if not chunked_prefill and take >= step_budget:
                 break
 
     if allow_mixed_batch:
-        if policy == "decode_first":
+        if effective_policy == "decode_first":
             schedule_decodes()
             schedule_running_prefills()
             schedule_waiting()
-        elif policy == "prefill_first":
+        elif effective_policy == "prefill_first":
             schedule_running_prefills()
             schedule_waiting("prefill")
             schedule_decodes()
@@ -416,14 +461,14 @@ def _plan_entries(
         else:  # "fcfs"
             schedule_running_fcfs()
             schedule_waiting()
-    elif policy == "decode_first":
+    elif effective_policy == "decode_first":
         schedule_decodes()
         if entries:
             schedule_waiting("decode")
         else:
             schedule_running_prefills()
             schedule_waiting()
-    elif policy == "prefill_first":
+    elif effective_policy == "prefill_first":
         schedule_running_prefills()
         schedule_waiting("prefill")
         if not entries:
@@ -494,27 +539,90 @@ def spec_serving_batcher(ctx: Binding):
     return _build_batcher(ctx, emit_completed=True, use_cache=True, use_draft=True)
 
 
-def _parse_spec_params(p: dict) -> tuple[int, tuple[int, ...], int]:
-    draft = p.get("spec_draft_tokens", 0)
-    raw_weights = p.get("spec_accept_weights", [])
-    seed = p.get("seed", 0)
-    if not _nonneg_int(draft) or not _nonneg_int(seed) or not isinstance(raw_weights, list):
-        raise ValueError("invalid speculative decoding parameters")
-    if draft == 0:
-        if raw_weights:
-            raise ValueError("spec_accept_weights must be empty when spec_draft_tokens == 0")
-        return 0, (1,), seed
-    if not raw_weights:
-        return draft, (1,) * (draft + 1), seed
+def _validate_spec_weights(raw_weights, draft: int, name: str) -> tuple[int, ...]:
     if (
-        len(raw_weights) != draft + 1
+        not isinstance(raw_weights, list)
+        or len(raw_weights) != draft + 1
         or not all(_nonneg_int(w) for w in raw_weights)
         or sum(raw_weights) <= 0
     ):
         raise ValueError(
-            "spec_accept_weights must have length spec_draft_tokens + 1 with positive total weight"
+            f"{name} must have length spec_draft_tokens + 1 with positive total weight"
         )
-    return draft, tuple(raw_weights), seed
+    return tuple(raw_weights)
+
+
+def _parse_spec_weight_map(
+    raw_map,
+    draft: int,
+    name: str,
+    *,
+    allow_empty_key: bool,
+) -> tuple[tuple[str, tuple[int, ...]], ...]:
+    if not isinstance(raw_map, dict):
+        raise ValueError(f"{name} must be a dict mapping str keys to weight lists")
+    if draft == 0:
+        if raw_map:
+            raise ValueError(f"{name} must be empty when spec_draft_tokens == 0")
+        return ()
+    parsed: list[tuple[str, tuple[int, ...]]] = []
+    for k, v in raw_map.items():
+        if not isinstance(k, str) or (not allow_empty_key and not _id_str(k)):
+            raise ValueError(f"invalid key {k!r} in {name}")
+        parsed.append((k, _validate_spec_weights(v, draft, f"{name}[{k!r}]")))
+    parsed.sort(key=lambda item: (-len(item[0]), item[0]))
+    return tuple(parsed)
+
+
+def _resolve_spec_weights(
+    req_id: str,
+    prefix_key: str,
+    default_weights: tuple[int, ...],
+    by_req: dict[str, tuple[int, ...]],
+    by_prefix: tuple[tuple[str, tuple[int, ...]], ...],
+) -> tuple[int, ...]:
+    direct = by_req.get(req_id)
+    if direct is not None:
+        return direct
+    for key, weights in by_prefix:
+        if key == "":
+            if prefix_key == "":
+                return weights
+        elif prefix_key == key or prefix_key.startswith(key + "/"):
+            return weights
+    return default_weights
+
+
+def _parse_spec_params(
+    p: dict,
+) -> tuple[
+    int,
+    tuple[int, ...],
+    int,
+    dict[str, tuple[int, ...]],
+    tuple[tuple[str, tuple[int, ...]], ...],
+]:
+    draft = p.get("spec_draft_tokens", 0)
+    raw_weights = p.get("spec_accept_weights", [])
+    raw_by_req = p.get("spec_accept_by_req", {})
+    raw_by_prefix = p.get("spec_accept_by_prefix", {})
+    seed = p.get("seed", 0)
+    if not _nonneg_int(draft) or not _nonneg_int(seed) or not isinstance(raw_weights, list):
+        raise ValueError("invalid speculative decoding parameters")
+    by_req = dict(
+        _parse_spec_weight_map(raw_by_req, draft, "spec_accept_by_req", allow_empty_key=False)
+    )
+    by_prefix = _parse_spec_weight_map(
+        raw_by_prefix, draft, "spec_accept_by_prefix", allow_empty_key=True
+    )
+    if draft == 0:
+        if raw_weights:
+            raise ValueError("spec_accept_weights must be empty when spec_draft_tokens == 0")
+        return 0, (1,), seed, by_req, by_prefix
+    if not raw_weights:
+        return draft, (1,) * (draft + 1), seed, by_req, by_prefix
+    weights = _validate_spec_weights(raw_weights, draft, "spec_accept_weights")
+    return draft, weights, seed, by_req, by_prefix
 
 
 def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_draft: bool):
@@ -523,17 +631,31 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
     Mathematical Model:
         1. **Step Token & Concurrency Budgeting** (``_plan_entries``):
            Respects per-step ceiling ``B_tok = max_num_batched_tokens`` and concurrency limit
-           ``B_seq = max_num_seqs``. Decode requests claim ``min(k + 1, budget)`` verification tokens
-           (``k = spec_draft_tokens``). Running/waiting prefill requests take ``min(rem, budget)``
-           under ``chunked_prefill=True``, or full ``rem`` when ``rem <= budget`` or ``entries`` is
-           empty under ``chunked_prefill=False``. Ordering follows ``policy``:
+           ``B_seq = max_num_seqs``. Optional ``max_prefill_tokens`` (``0`` disables, else requires
+           ``max_prefill_tokens >= max_num_batched_tokens``) separates the total step admission
+           budget ``B_step = max_prefill_tokens`` from the per-request prefill chunk cap and decode
+           token ceiling ``B_tok``; under ``allow_mixed_batch=True``, decode + prefill share
+           ``B_step`` while decode remains bounded by ``B_tok``. Decode requests claim
+           ``min(k + 1, budget, B_tok - decode_used)`` verification tokens (``k = spec_draft_tokens``).
+           Running/waiting prefill requests take ``min(rem, B_tok, budget)`` under
+           ``chunked_prefill=True``, or full ``rem`` when ``rem <= budget`` or ``entries`` is
+           empty under ``chunked_prefill=False`` (stopping once ``take >= B_step``). When
+           ``chunk_align_pages=True``, any split prefill chunk (``take < rem``) with
+           ``take >= page_size`` rounds down to ``(take // page_size) * page_size`` (never shrinking
+           below ``1``). Ordering follows ``policy``:
            - ``'decode_first'``: running decodes -> running prefills -> waiting prefills (vLLM V1).
            - ``'prefill_first'``: running prefills -> waiting prefills -> running decodes.
            - ``'fcfs'``: running sequences in arrival order (prefill or decode) -> waiting prefills.
-           When ``allow_mixed_batch=False`` (vLLM/SGLang non-hybrid mode), every emitted batch is
-           phase-pure (either all ``prefill`` or all ``decode``): ``'prefill_first'`` skips decodes
-           when any prefill entry is planned; ``'decode_first'`` skips prefills when any decode entry
-           is planned; ``'fcfs'`` locks the step phase to the first schedulable sequence in running
+           Optional ``max_consecutive_prefill_steps`` (``0`` disables) tracks consecutive pure-prefill
+           dispatches (``prefill > 0 and decode == 0``; reset to ``0`` whenever ``decode > 0``);
+           once the streak reaches ``max_consecutive_prefill_steps`` and at least one running
+           sequence is ready to decode, step ordering temporarily overrides to ``'decode_first'``
+           (pure decode when ``allow_mixed_batch=False``, decode-prioritized mixed step when
+           ``allow_mixed_batch=True``).
+           When ``allow_mixed_batch=False`` (non-hybrid mode), every emitted batch is phase-pure
+           (either all ``prefill`` or all ``decode``): ``'prefill_first'`` skips decodes when any
+           prefill entry is planned; ``'decode_first'`` skips prefills when any decode entry is
+           planned; ``'fcfs'`` locks the step phase to the first schedulable sequence in running
            (or waiting) order and admits only matching-phase sequences.
         2. **Paged KV Allocation, Watermark Admission & Eviction/Preemption**:
            Private tokens per request ``max(0, end_kv - cached_prefix_tokens)`` map to page delta
@@ -557,24 +679,34 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
            so at least 1 uncached tail token executes prefill to yield a concrete first-token
            timestamp. When ``emit_prefill_slices=True``, emits 7-tuple ``batch@1`` carrying exact
            per-request ``((p_i, c_i), ...)`` prefill slices (empty ``()`` on pure decode).
-        4. **Speculative Decoding** (``spec_draft_tokens >= 1``):
+        4. **Speculative Decoding & Heterogeneous Acceptance** (``spec_draft_tokens >= 1``):
            Two-stage mode (``use_draft=True``) emits ``min(spec_draft_steps, max_draft)`` sequential
            ``draft_dispatch`` steps partitioning ``k`` draft tokens before ``dispatch`` verify.
-           Target step acceptance draws deterministic ``tau in {1..take}`` from normalized weights
-           ``spec_accept_weights``; ITL records ``(t_now - last_token_ns)`` on token 1 of the block
-           and ``0`` for the remaining ``tau - 1`` co-emitted tokens, so ``tpot_ns = (t_end - t_first) / N_gen``.
+           Per-request acceptance weights resolve with precedence:
+           (i) exact ``spec_accept_by_req[req_id]``,
+           (ii) longest matching key ``p`` in ``spec_accept_by_prefix`` under ``'/'`` segment
+                boundary rules (``prefix_key == p`` or ``prefix_key.startswith(p + '/')``;
+                ``p == ''`` matches only empty ``prefix_key == ''``),
+           (iii) global ``spec_accept_weights``.
+           Target step acceptance draws deterministic ``tau in {1..take}`` from the resolved
+           normalized weights using seeded RNG ``"{seed}:{req_id}:{decode_step}"``; ITL records
+           ``(t_now - last_token_ns)`` on token 1 of the block and ``0`` for the remaining
+           ``tau - 1`` co-emitted tokens, so ``tpot_ns = (t_end - t_first) / N_gen``. Per-request
+           totals are exposed under top-level ``batcher_report["spec_by_request"]``.
 
     Reference(s):
         - Yu et al., Orca (OSDI 2022); Kwon et al., PagedAttention / vLLM V1 (SOSP 2023) watermark
           admission & swap/recompute preemption.
         - Agrawal et al., Sarathi-Serve (OSDI 2024) unified chunked prefill & decode-prioritized stall-free batching.
         - Vidur ``vllm_replica_scheduler.py`` / ``sarathi_replica_scheduler.py``; Leviathan et al.
-          (ICML 2023), EAGLE, and DFLASH block speculative decoding; SGLang RadixCache / FCFS.
+          (ICML 2023), EAGLE, and DFLASH block speculative decoding; SGLang ``PrefillAdder``
+          (``exact_chunk_fill=False`` page-aligned chunk cuts), RadixCache / FCFS.
 
     Applicability:
-        Single-device or replicated serving schedulers supporting mixed prefill+decode steps, prefix
+        Single-device or replicated serving schedulers supporting mixed prefill+decode steps,
+        separated prefill admission budgets, decode stall guards, page-aligned chunk cuts, prefix
         caching, admission watermarks, KV pressure recomputation or L2 swap preemption, exact
-        per-request prefill slices, and speculative draft+verify loops.
+        per-request prefill slices, and heterogeneous speculative draft+verify loops.
 
     Simplifications & Omissions:
         - Swap preemption moves only integer page-aligned private KV chunks through ``cache_op@1``
@@ -584,6 +716,11 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
         - Prefix cache matches flat whole ``prefix_key`` prefixes aligned to integer pages (or
           ``'/'``-delimited paths when paired with ``radix_prefix_cache@1``) rather than splitting
           arbitrary token sequences at internal trie divergence points.
+        - Heterogeneous speculative acceptance weights are static per ``req_id`` or ``prefix_key``
+          (does not model dynamic online drift across decode positions within a single request).
+        - If an upstream ``state_pool_gate@1`` sets ``allow_prefix_cache=False``, it strips
+          ``prefix_key`` to ``''`` before reaching the batcher; callers needing per-request
+          overrides without prefix keys must use ``spec_accept_by_req``.
         - Models single batched ``dispatch`` per step without multi-step asynchronous output overlap.
     """
     required = {
@@ -597,11 +734,16 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
     optional = {
         "spec_draft_tokens",
         "spec_accept_weights",
+        "spec_accept_by_req",
+        "spec_accept_by_prefix",
         "seed",
         "allow_mixed_batch",
         "watermark_pages",
         "emit_prefill_slices",
         "preemption_mode",
+        "max_consecutive_prefill_steps",
+        "max_prefill_tokens",
+        "chunk_align_pages",
     }
     if use_cache:
         optional = optional | {"cache_prefix_write"}
@@ -616,6 +758,9 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
     allow_mixed_batch = p.get("allow_mixed_batch", True)
     watermark_pages = p.get("watermark_pages", 0)
     emit_prefill_slices = p.get("emit_prefill_slices", False)
+    max_consecutive_prefill_steps = p.get("max_consecutive_prefill_steps", 0)
+    max_prefill_tokens = p.get("max_prefill_tokens", 0)
+    chunk_align_pages = p.get("chunk_align_pages", False)
     assume_prefilled = p.get("assume_prefilled", False) if emit_completed else False
     raw_preemption = p["preemption"]
     raw_preemption_mode = p.get("preemption_mode")
@@ -635,6 +780,10 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
         or type(allow_mixed_batch) is not bool
         or not _nonneg_int(watermark_pages)
         or type(emit_prefill_slices) is not bool
+        or not _nonneg_int(max_consecutive_prefill_steps)
+        or not _nonneg_int(max_prefill_tokens)
+        or (0 < max_prefill_tokens < p["max_num_batched_tokens"])
+        or type(chunk_align_pages) is not bool
         or type(assume_prefilled) is not bool
         or p["policy"] not in ("decode_first", "prefill_first", "fcfs")
         or preemption not in ("recompute", "swap")
@@ -643,7 +792,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
     if preemption == "swap" and not use_cache:
         raise ValueError("preemption='swap' requires a cached batcher")
 
-    spec_draft_tokens, spec_weights, spec_seed = _parse_spec_params(p)
+    spec_draft_tokens, spec_weights, spec_seed, spec_by_req, spec_by_prefix = _parse_spec_params(p)
     spec_draft_steps = p.get("spec_draft_steps", 1) if use_draft else 0
     if use_draft and not _pos_int(spec_draft_steps):
         raise ValueError("spec_draft_steps must be a positive integer")
@@ -729,7 +878,9 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
         cur, get_id = _next_cache_op(cur, "get")
         pages = _pages_for(exp_toks, page_size)
         size_b = pages * page_size * sr.req.kv_bytes_per_token
-        sr = replace(sr, await_get_op=get_id, await_pin_op=None, await_key=key, await_expected=exp_toks)
+        sr = replace(
+            sr, await_get_op=get_id, await_pin_op=None, await_key=key, await_expected=exp_toks
+        )
         return replace(cur, swap_restore=sr), (
             Emit("cache_req", (get_id, "get", key, pages, size_b)),
         )
@@ -782,7 +933,9 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
         ):
             for idx, wreq in enumerate(state.waiting):
                 if wreq.pending_swap_keys:
-                    swap_pages_needed = sum(_pages_for(t, page_size) for _, t in wreq.pending_swap_keys)
+                    swap_pages_needed = sum(
+                        _pages_for(t, page_size) for _, t in wreq.pending_swap_keys
+                    )
                     can_restore = (not state.running) or (
                         effective_free >= swap_pages_needed + max(1, watermark_pages)
                     )
@@ -802,6 +955,11 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
             allow_new=allow_new,
             spec_draft_tokens=spec_draft_tokens,
             allow_mixed_batch=allow_mixed_batch,
+            page_size=page_size,
+            max_prefill_tokens=max_prefill_tokens,
+            max_consecutive_prefill_steps=max_consecutive_prefill_steps,
+            consecutive_prefill_steps=state.consecutive_prefill_steps,
+            chunk_align_pages=chunk_align_pages,
         )
         if not entries:
             return state, ()
@@ -840,7 +998,9 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                             pending_evict=_PendingEvict(op_id, True, ()),
                             cache_evict_requests=state.cache_evict_requests + 1,
                         )
-                        return state, (Emit("cache_req", (op_id, "evict", "_evict", evict_need, 0)),)
+                        return state, (
+                            Emit("cache_req", (op_id, "evict", "_evict", evict_need, 0)),
+                        )
                     return state, ()
 
         alloc_reqs: list[tuple[str, int]] = []
@@ -863,6 +1023,9 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                 running=running,
                 in_flight=flight,
                 steps=step_num,
+                consecutive_prefill_steps=_next_consecutive_prefill(
+                    state.consecutive_prefill_steps, entries
+                ),
             )
             new_state = _record_peaks(new_state, running, entries, view)
             return new_state, (emit_eff,)
@@ -1248,6 +1411,9 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                 in_flight=flight,
                 pending_acquire=None,
                 steps=cur.steps + 1,
+                consecutive_prefill_steps=_next_consecutive_prefill(
+                    cur.consecutive_prefill_steps, pending.entries
+                ),
             )
             new_state = _record_peaks(new_state, running, pending.entries, view)
             return new_state, (emit_eff,)
@@ -1348,15 +1514,24 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                         step_idx = req.decode_steps + 1
                         remaining_gen = req.max_new_tokens - req.generated
                         if spec_draft_tokens > 0:
+                            req_weights = _resolve_spec_weights(
+                                req.req_id,
+                                req.prefix_key,
+                                spec_weights,
+                                spec_by_req,
+                                spec_by_prefix,
+                            )
                             raw_acc = _sample_spec_accept(
-                                spec_seed, req.req_id, step_idx, entry.take, spec_weights
+                                spec_seed, req.req_id, step_idx, entry.take, req_weights
                             )
                             accepted = min(raw_acc, remaining_gen)
                             spec_verify += entry.take
                             spec_accepted += accepted
                             spec_steps += 1
+                            req_spec_accepted = req.spec_accepted_tokens + accepted
                         else:
                             accepted = 1
+                            req_spec_accepted = req.spec_accepted_tokens
                         if req.first_token_ns is None:
                             first_ns = view.now
                             extra_itls = (Fraction(0),) * (accepted - 1)
@@ -1370,6 +1545,7 @@ def _build_batcher(ctx: Binding, *, emit_completed: bool, use_cache: bool, use_d
                             computed=req.computed + accepted,
                             generated=req.generated + accepted,
                             decode_steps=step_idx,
+                            spec_accepted_tokens=req_spec_accepted,
                             first_token_ns=first_ns,
                             last_token_ns=view.now,
                             itl_ns=(*req.itl_ns, *extra_itls),
@@ -1473,6 +1649,7 @@ def batcher_report(state: _State | None, params: dict) -> dict:
     """Verify all requests drained and summarize TTFT, ITL, TPOT, preemptions, spec & cache stats."""
     use_cache = "cache_prefix_write" in params
     use_draft = "spec_draft_steps" in params
+    spec_draft_tokens = params.get("spec_draft_tokens", 0)
     if state is None:
         base = {
             "steps": 0,
@@ -1481,6 +1658,7 @@ def batcher_report(state: _State | None, params: dict) -> dict:
             "spec_verify_tokens": 0,
             "spec_accepted_tokens": 0,
             "avg_accept_length": Fraction(1),
+            "spec_by_request": {},
             "peak_running_seqs": 0,
             "peak_kv_pages_used": 0,
             "peak_kv_pool_pages_used": 0,
@@ -1542,6 +1720,17 @@ def batcher_report(state: _State | None, params: dict) -> dict:
         if state.spec_decode_steps > 0
         else Fraction(1)
     )
+    spec_by_request = (
+        {
+            req_id: {
+                "steps": req.decode_steps,
+                "accepted_tokens": req.spec_accepted_tokens,
+            }
+            for req_id, req in sorted(state.completed.items())
+        }
+        if spec_draft_tokens > 0
+        else {}
+    )
     out = {
         "steps": state.steps,
         "preemptions": state.preemptions,
@@ -1549,6 +1738,7 @@ def batcher_report(state: _State | None, params: dict) -> dict:
         "spec_verify_tokens": state.spec_verify_tokens,
         "spec_accepted_tokens": state.spec_accepted_tokens,
         "avg_accept_length": avg_accept,
+        "spec_by_request": spec_by_request,
         "peak_running_seqs": state.peak_running_seqs,
         "peak_kv_pages_used": state.peak_kv_pages_used,
         "peak_kv_pool_pages_used": state.peak_kv_pool_pages_used,

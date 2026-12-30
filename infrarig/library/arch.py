@@ -194,7 +194,9 @@ class ModelArch:
             raise ValueError("linear attention layers require positive linear head geometry")
         if eff_moe > 0:
             if self.num_experts < 1 or self.top_k < 1 or self.top_k > self.num_experts:
-                raise ValueError("moe_layers > 0 requires num_experts >= 1 and 1 <= top_k <= num_experts")
+                raise ValueError(
+                    "moe_layers > 0 requires num_experts >= 1 and 1 <= top_k <= num_experts"
+                )
             if self.moe_intermediate_size < 1:
                 raise ValueError("MoE models require positive moe_intermediate_size")
         elif self.num_experts > 0 and not decoupled:
@@ -638,7 +640,9 @@ def derive_operator_specs(
             lp_w = quant.weight_for("moe_latent_proj")
             lp_a = quant.activation_for("moe_latent_proj")
             lp_key = quant.compute_key_for("moe_latent_proj")
-            latent_out = _shard(2 * arch.moe_latent_size, tp, "moe_latent_size", allow_replicate=True)
+            latent_out = _shard(
+                2 * arch.moe_latent_size, tp, "moe_latent_size", allow_replicate=True
+            )
             lat_params = dict(
                 in_features=h,
                 out_features=latent_out,
@@ -966,9 +970,7 @@ def derive_layer_params(
     if dense_ffn_layers > 0:
         inter_local = _shard(arch.intermediate_size, tp, "intermediate_size")
         ffn_w = quant.weight_for("dense_ffn")
-        dense_w = (
-            dense_ffn_layers * arch.mlp_matrices * h * inter_local * ffn_w.bytes_per_element
-        )
+        dense_w = dense_ffn_layers * arch.mlp_matrices * h * inter_local * ffn_w.bytes_per_element
         total_weight_bytes += dense_w
         active_weight_t1 += dense_w
 
@@ -1008,7 +1010,9 @@ def derive_layer_params(
         hidden_size=h,
         peak_ffn_width=peak_ffn_width,
         act_bytes_per_elem=(
-            act_bpe.numerator if act_bpe.denominator == 1 else f"{act_bpe.numerator}/{act_bpe.denominator}"
+            act_bpe.numerator
+            if act_bpe.denominator == 1
+            else f"{act_bpe.numerator}/{act_bpe.denominator}"
         ),
         kv_bytes_per_token=max(1, _ceil_int(kv_bytes_per_token)) if full_layers > 0 else 0,
         indexer_kv_bytes_per_token=(
@@ -1025,6 +1029,18 @@ def derive_layer_params(
 def _nonneg_int(value: Any, name: str) -> int:
     if type(value) is not int or value < 0:
         raise ValueError(f"{name} must be a nonnegative integer, got {value!r}")
+    return value
+
+
+def _pos_int(value: Any, name: str) -> int:
+    if type(value) is not int or value < 1:
+        raise ValueError(f"{name} must be a positive integer, got {value!r}")
+    return value
+
+
+def _nonneg_bps_range(value: Any, name: str) -> int:
+    if type(value) is not int or not (0 <= value <= 10_000):
+        raise ValueError(f"{name} must be an integer in 0..10000, got {value!r}")
     return value
 
 
@@ -1302,30 +1318,468 @@ def estimate_draft_memory_bytes(spec: DraftMemorySpec, device: DeviceSpec) -> di
 
 
 @dataclass(frozen=True)
+class RecurrentStateMemorySpec:
+    """First-principles sizing and concurrency cap spec for hybrid recurrent state pools.
+
+    Mathematical Model:
+        Models a fixed-slot recurrent state pool shared across concurrent requests (e.g.
+        linear-attention or SSM hidden states) and optional speculative-decoding intermediate
+        rollback buffers:
+
+            slot_limited_concurrency       = floor(total_slots / slots_per_request)
+            effective_max_running_requests = min(max_running_requests, slot_limited_concurrency)
+                                             if max_running_requests is not None
+                                             else slot_limited_concurrency
+            capped_by_recurrent_state      = (
+                max_running_requests is not None
+                and slot_limited_concurrency < max_running_requests
+            )
+            base_pool_bytes = ceil(
+                total_slots * linear_state_bytes_per_seq * extra_pool_multiplier
+            )
+            resolved_spec_slots = (
+                spec_state_slots
+                if spec_state_slots is not None
+                else (effective_max_running_requests + 1 if effective_max_running_requests > 0 else 0)
+            )
+            intermediate_pool_bytes = (
+                ceil(
+                    resolved_spec_slots
+                    * spec_draft_tokens
+                    * linear_state_bytes_per_seq
+                    * intermediate_state_factor
+                )
+                if (spec_draft_tokens > 0 and store_intermediate_states and resolved_spec_slots > 0)
+                else 0
+            )
+            total_recurrent_bytes = base_pool_bytes + intermediate_pool_bytes
+
+        where ``slots_per_request >= 1``, ``extra_pool_multiplier >= 1``, and
+        ``intermediate_state_factor >= 0`` are exact rationals.
+
+    Reference(s):
+        Hybrid attention + recurrent state-pool concurrency capping and speculative
+        intermediate rollback-buffer sizing (e.g., SGLang ``kv_cache_configurator.py`` and
+        ``memory_pool.py``).
+
+    Applicability:
+        Pre-run concurrency auditing and VRAM capacity planning for hybrid linear+full
+        attention models with or without speculative decoding and prefix checkpointing.
+
+    Simplifications & Omissions:
+        - Assumes every active request holds a uniform integer count ``slots_per_request``
+          rather than simulating dynamic checkpoint creation/eviction across prefix trees.
+        - Omits auxiliary index/mapping table bytes (typically negligible relative to state
+          tensors) unless folded into ``extra_pool_multiplier`` or ``RuntimeMemorySpec``.
+    """
+
+    total_slots: int
+    slots_per_request: int = 1
+    max_running_requests: int | None = None
+    spec_draft_tokens: int = 0
+    spec_state_slots: int | None = None
+    intermediate_state_factor: int | str | Fraction = 1
+    store_intermediate_states: bool = True
+    extra_pool_multiplier: int | str | Fraction = 1
+
+    def __post_init__(self) -> None:
+        _nonneg_int(self.total_slots, "total_slots")
+        _pos_int(self.slots_per_request, "slots_per_request")
+        if self.max_running_requests is not None:
+            _pos_int(self.max_running_requests, "max_running_requests")
+        _nonneg_int(self.spec_draft_tokens, "spec_draft_tokens")
+        if self.spec_state_slots is not None:
+            _nonneg_int(self.spec_state_slots, "spec_state_slots")
+        _nonneg_rational(self.intermediate_state_factor, "intermediate_state_factor")
+        if type(self.store_intermediate_states) is not bool:
+            raise ValueError(
+                f"store_intermediate_states must be a bool, got {self.store_intermediate_states!r}"
+            )
+        _pos_rational_ge_one(self.extra_pool_multiplier, "extra_pool_multiplier")
+
+
+def estimate_recurrent_state_bytes(
+    spec: RecurrentStateMemorySpec, summary: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Compute effective concurrency and exact recurrent-state memory bytes.
+
+    Mathematical Model:
+        Reads ``linear_state_bytes_per_seq`` (default ``0``) from ``summary`` and evaluates
+        ``RecurrentStateMemorySpec`` in exact ``fractions.Fraction`` arithmetic before
+        ceiling to integer bytes:
+
+            slot_limited_concurrency       = total_slots // slots_per_request
+            effective_max_running_requests = min(max_running_requests, slot_limited_concurrency)
+                                             (if max_running_requests is given, else slot_limited_concurrency)
+            base_pool_bytes                = ceil(total_slots * linear_state_bytes_per_seq * extra_pool_multiplier)
+            intermediate_pool_bytes        = ceil(resolved_spec_slots * spec_draft_tokens
+                                                  * linear_state_bytes_per_seq * intermediate_state_factor)
+                                             (when spec_draft_tokens > 0, store_intermediate_states is True,
+                                              and resolved_spec_slots > 0; else 0)
+            total_recurrent_bytes          = base_pool_bytes + intermediate_pool_bytes
+
+        Emits a warning string when ``capped_by_recurrent_state`` is ``True``.
+
+    Reference(s):
+        Hybrid recurrent state-pool concurrency capping and speculative rollback-buffer
+        sizing (see ``RecurrentStateMemorySpec``).
+
+    Applicability:
+        Standalone concurrency/VRAM analysis from ``derive_layer_params()['summary']`` and
+        integration via ``estimate_memory_budget(..., recurrent_state_spec=spec)``.
+
+    Simplifications & Omissions:
+        - Assumes ``linear_state_bytes_per_seq`` represents one full recurrent state slot
+          across all local linear-attention layers; omits per-layer heterogeneous state widths
+          if absent from ``summary``.
+        - Does not model replay-based commit compute overhead when
+          ``store_intermediate_states=False``.
+    """
+    lin_bps = _nonneg_int(
+        summary.get("linear_state_bytes_per_seq", 0), "summary.linear_state_bytes_per_seq"
+    )
+    extra_mult = _pos_rational_ge_one(spec.extra_pool_multiplier, "extra_pool_multiplier")
+    inter_factor = _nonneg_rational(spec.intermediate_state_factor, "intermediate_state_factor")
+
+    slot_limited_concurrency = spec.total_slots // spec.slots_per_request
+    if spec.max_running_requests is not None:
+        effective_max_running_requests = min(spec.max_running_requests, slot_limited_concurrency)
+        capped_by_recurrent_state = slot_limited_concurrency < spec.max_running_requests
+    else:
+        effective_max_running_requests = slot_limited_concurrency
+        capped_by_recurrent_state = False
+
+    base_pool_bytes = _ceil_int(Fraction(spec.total_slots * lin_bps) * extra_mult)
+    if spec.spec_state_slots is not None:
+        resolved_spec_slots = spec.spec_state_slots
+    else:
+        resolved_spec_slots = (
+            effective_max_running_requests + 1 if effective_max_running_requests > 0 else 0
+        )
+
+    if spec.spec_draft_tokens > 0 and spec.store_intermediate_states and resolved_spec_slots > 0:
+        intermediate_pool_bytes = _ceil_int(
+            Fraction(resolved_spec_slots * spec.spec_draft_tokens * lin_bps) * inter_factor
+        )
+    else:
+        intermediate_pool_bytes = 0
+
+    total_recurrent_bytes = base_pool_bytes + intermediate_pool_bytes
+    warnings: list[str] = []
+    if capped_by_recurrent_state:
+        warnings.append(
+            f"effective concurrency capped to {effective_max_running_requests} by recurrent "
+            f"state pool ({spec.total_slots} slots / {spec.slots_per_request} per request < "
+            f"requested max_running_requests={spec.max_running_requests})"
+        )
+
+    return {
+        "total_slots": spec.total_slots,
+        "slots_per_request": spec.slots_per_request,
+        "max_running_requests": spec.max_running_requests,
+        "slot_limited_concurrency": slot_limited_concurrency,
+        "effective_max_running_requests": effective_max_running_requests,
+        "capped_by_recurrent_state": capped_by_recurrent_state,
+        "spec_draft_tokens": spec.spec_draft_tokens,
+        "resolved_spec_slots": resolved_spec_slots,
+        "store_intermediate_states": spec.store_intermediate_states,
+        "base_pool_bytes": base_pool_bytes,
+        "intermediate_pool_bytes": intermediate_pool_bytes,
+        "total_recurrent_bytes": total_recurrent_bytes,
+        "warnings": warnings,
+    }
+
+
+@dataclass(frozen=True)
+class RuntimeMemorySpec:
+    """Explicit non-weight, non-KV device runtime overhead specification.
+
+    Mathematical Model:
+        Decomposes caller- or runtime-calibrated device reserves outside model weights and
+        cache pools relative to ``core_bytes``:
+
+            allocator_overhead_bytes = ceil(core_bytes * allocator_overhead_bps / 10_000)
+            runtime_overhead_bytes   = (
+                fixed_runtime_bytes
+                + allocator_overhead_bytes
+                + staging_and_workspace_bytes
+                + extra_embedding_or_head_bytes
+            )
+
+        where ``allocator_overhead_bps in [0, 10_000]`` and all byte reserves are nonnegative
+        integers.
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` full-stack memory capacity budgeting; structured
+        separation of physical model geometry from runtime/allocator reserves.
+
+    Applicability:
+        Pre-run VRAM capacity budgeting on any accelerator target when fixed driver/context
+        memory, caching-allocator fragmentation, staging/workspace buffers, or omitted
+        embedding/head tensors must be accounted for explicitly.
+
+    Simplifications & Omissions:
+        - Approximates caching-allocator fragmentation linearly via ``allocator_overhead_bps``
+          rather than simulating per-tensor block-splitting lifetimes.
+        - Carries zero built-in vendor or engine defaults; callers supply calibrated reserves.
+    """
+
+    fixed_runtime_bytes: int = 0
+    allocator_overhead_bps: int = 0
+    staging_and_workspace_bytes: int = 0
+    extra_embedding_or_head_bytes: int = 0
+
+    def __post_init__(self) -> None:
+        _nonneg_int(self.fixed_runtime_bytes, "fixed_runtime_bytes")
+        _nonneg_bps_range(self.allocator_overhead_bps, "allocator_overhead_bps")
+        _nonneg_int(self.staging_and_workspace_bytes, "staging_and_workspace_bytes")
+        _nonneg_int(self.extra_embedding_or_head_bytes, "extra_embedding_or_head_bytes")
+
+
+def estimate_runtime_memory_bytes(spec: RuntimeMemorySpec, core_bytes: int) -> dict[str, Any]:
+    """Compute structured runtime overhead bytes from a ``RuntimeMemorySpec`` and ``core_bytes``.
+
+    Mathematical Model:
+        Evaluates exact integer ceiling arithmetic with zero floating-point drift:
+
+            allocator_overhead_bytes = ceil(core_bytes * allocator_overhead_bps / 10_000)
+                                     = (core_bytes * allocator_overhead_bps + 9_999) // 10_000
+            runtime_overhead_bytes   = (
+                fixed_runtime_bytes
+                + allocator_overhead_bytes
+                + staging_and_workspace_bytes
+                + extra_embedding_or_head_bytes
+            )
+
+    Reference(s):
+        InfraRig ``MODEL_LIBRARY.md`` full-stack memory capacity budgeting (see
+        ``RuntimeMemorySpec``).
+
+    Applicability:
+        Standalone calculation of runtime/allocator overhead or composition into
+        ``estimate_memory_budget(..., runtime_memory=spec)`` where
+        ``core_bytes = model_weight + extra_weight + kv_pool + indexer_kv + recurrent_pool + draft``.
+
+    Simplifications & Omissions:
+        - Excludes static graph-capture pools (modeled separately via ``GraphCaptureMemorySpec``)
+          and per-step dynamic activation scratchpads (``activation_scratch_bytes``).
+    """
+    _nonneg_int(core_bytes, "core_bytes")
+    allocator_overhead_bytes = (core_bytes * spec.allocator_overhead_bps + 9_999) // 10_000
+    runtime_overhead_bytes = (
+        spec.fixed_runtime_bytes
+        + allocator_overhead_bytes
+        + spec.staging_and_workspace_bytes
+        + spec.extra_embedding_or_head_bytes
+    )
+    return {
+        "core_bytes": core_bytes,
+        "fixed_runtime_bytes": spec.fixed_runtime_bytes,
+        "allocator_overhead_bps": spec.allocator_overhead_bps,
+        "allocator_overhead_bytes": allocator_overhead_bytes,
+        "staging_and_workspace_bytes": spec.staging_and_workspace_bytes,
+        "extra_embedding_or_head_bytes": spec.extra_embedding_or_head_bytes,
+        "runtime_overhead_bytes": runtime_overhead_bytes,
+    }
+
+
+@dataclass(frozen=True)
+class MemorySpillRegime:
+    """Two-regime memory-pressure and host-paging evaluation result.
+
+    Mathematical Model:
+        Separates cold transient spill from warmed steady-state spill using exact rational
+        arithmetic:
+
+            f_cold   = 0                                        if W <= 0 or P <= C_soft
+                     = min(1, (P - C_soft) / W)                 otherwise
+            f_steady = f_cold * (steady_retention_bps / 10_000)
+
+        where ``P = peak_reserved_bytes``, ``W = working_set_bytes``, ``C_soft = soft_cap_bytes``,
+        and ``C_hard = hard_cap_bytes`` (with ``C_soft <= C_hard``).
+
+        Risk tier follows strict priority order:
+        1. ``"OOM"`` if ``not allow_host_paging and P > C_hard``;
+        2. ``"SUSTAINED_SPILL"`` if ``f_steady > 0``;
+        3. ``"TRANSIENT_SPILL"`` if ``f_cold > 0``;
+        4. ``"TIGHT_JITTER"`` if ``P > floor(C_soft * (10_000 - tight_margin_bps) / 10_000)``;
+        5. ``"SAFE"`` otherwise.
+
+    Reference(s):
+        Two-regime transient-vs-steady paging analysis for host-paged accelerator memory
+        (e.g., managed/shared virtual memory oversubscription vs. dedicated device memory).
+
+    Applicability:
+        Hardware-agnostic risk classification and dual-point (cold vs. steady) spill fraction
+        generation for ``batch_transfer_op@1`` or What-If feasibility audits.
+
+    Simplifications & Omissions:
+        - Models spill fractions as linear ratios of bytes above ``soft_cap_bytes`` divided by
+          ``working_set_bytes`` rather than simulating page-fault locality or LRU thrashing.
+        - Accepts caller-supplied ``steady_retention_bps`` (setting ``10_000`` recovers a
+          single-regime static spill model).
+    """
+
+    peak_reserved_bytes: int
+    working_set_bytes: int
+    soft_cap_bytes: int
+    hard_cap_bytes: int
+    allow_host_paging: bool
+    cold_spill_fraction: Fraction
+    steady_spill_fraction: Fraction
+    steady_retention_bps: int
+    risk_tier: str
+    warnings: tuple[str, ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize spill regime into a JSON-compatible dictionary with exact rational strings."""
+        return {
+            "peak_reserved_bytes": self.peak_reserved_bytes,
+            "working_set_bytes": self.working_set_bytes,
+            "soft_cap_bytes": self.soft_cap_bytes,
+            "hard_cap_bytes": self.hard_cap_bytes,
+            "allow_host_paging": self.allow_host_paging,
+            "cold_spill_fraction": (
+                f"{self.cold_spill_fraction.numerator}/{self.cold_spill_fraction.denominator}"
+            ),
+            "steady_spill_fraction": (
+                f"{self.steady_spill_fraction.numerator}/{self.steady_spill_fraction.denominator}"
+            ),
+            "steady_retention_bps": self.steady_retention_bps,
+            "risk_tier": self.risk_tier,
+            "warnings": list(self.warnings),
+        }
+
+
+def evaluate_memory_spill_regime(
+    peak_reserved_bytes: int,
+    working_set_bytes: int,
+    soft_cap_bytes: int,
+    hard_cap_bytes: int,
+    *,
+    allow_host_paging: bool = False,
+    steady_retention_bps: int = 0,
+    tight_margin_bps: int = 500,
+) -> MemorySpillRegime:
+    """Evaluate cold and steady-state host-paging spill fractions and risk tier.
+
+    Mathematical Model:
+        See ``MemorySpillRegime`` for exact ``Fraction`` equations and strict five-tier risk
+        classification (``"SAFE"``, ``"TIGHT_JITTER"``, ``"TRANSIENT_SPILL"``,
+        ``"SUSTAINED_SPILL"``, ``"OOM"``). Raises ``ValueError`` when
+        ``soft_cap_bytes > hard_cap_bytes``.
+
+    Reference(s):
+        See ``MemorySpillRegime``.
+
+    Applicability:
+        Evaluating cold-start paging cliffs separately from warmed steady-state execution
+        without embedding vendor-specific device sizes or OS paging policies.
+
+    Simplifications & Omissions:
+        - See ``MemorySpillRegime``.
+        - Emits a physical-oversubscription warning whenever ``allow_host_paging=True`` and
+          ``peak_reserved_bytes > hard_cap_bytes`` regardless of ``steady_retention_bps``.
+    """
+    _nonneg_int(peak_reserved_bytes, "peak_reserved_bytes")
+    _nonneg_int(working_set_bytes, "working_set_bytes")
+    _nonneg_int(soft_cap_bytes, "soft_cap_bytes")
+    _nonneg_int(hard_cap_bytes, "hard_cap_bytes")
+    if soft_cap_bytes > hard_cap_bytes:
+        raise ValueError(
+            f"soft_cap_bytes ({soft_cap_bytes}) must be <= hard_cap_bytes ({hard_cap_bytes})"
+        )
+    if type(allow_host_paging) is not bool:
+        raise ValueError(f"allow_host_paging must be a bool, got {allow_host_paging!r}")
+    _nonneg_bps_range(steady_retention_bps, "steady_retention_bps")
+    _nonneg_bps_range(tight_margin_bps, "tight_margin_bps")
+
+    if working_set_bytes <= 0 or peak_reserved_bytes <= soft_cap_bytes:
+        f_cold = Fraction(0)
+        f_steady = Fraction(0)
+    else:
+        f_cold = min(Fraction(1), Fraction(peak_reserved_bytes - soft_cap_bytes, working_set_bytes))
+        f_steady = f_cold * Fraction(steady_retention_bps, 10_000)
+
+    warnings: list[str] = []
+    if not allow_host_paging and peak_reserved_bytes > hard_cap_bytes:
+        risk_tier = "OOM"
+        warnings.append(
+            f"peak_reserved_bytes ({peak_reserved_bytes} B) exceeds hard_cap_bytes "
+            f"({hard_cap_bytes} B) with host paging disabled: hard OOM"
+        )
+    else:
+        if allow_host_paging and peak_reserved_bytes > hard_cap_bytes:
+            warnings.append(
+                "peak_reserved_bytes exceeds physical hard_cap_bytes under host paging; "
+                "high OOM/thrashing risk"
+            )
+        if f_steady > 0:
+            risk_tier = "SUSTAINED_SPILL"
+        elif f_cold > 0:
+            risk_tier = "TRANSIENT_SPILL"
+        elif peak_reserved_bytes > (soft_cap_bytes * (10_000 - tight_margin_bps)) // 10_000:
+            risk_tier = "TIGHT_JITTER"
+        else:
+            risk_tier = "SAFE"
+
+    return MemorySpillRegime(
+        peak_reserved_bytes=peak_reserved_bytes,
+        working_set_bytes=working_set_bytes,
+        soft_cap_bytes=soft_cap_bytes,
+        hard_cap_bytes=hard_cap_bytes,
+        allow_host_paging=allow_host_paging,
+        cold_spill_fraction=f_cold,
+        steady_spill_fraction=f_steady,
+        steady_retention_bps=steady_retention_bps,
+        risk_tier=risk_tier,
+        warnings=tuple(warnings),
+    )
+
+
+@dataclass(frozen=True)
 class MemoryBudget:
     """Full-stack per-device memory footprint and headroom analysis.
 
     Mathematical Model:
         Aggregates static weights, KV cache pool, recurrent state pool (with optional framework
-        checkpoint/rollback buffer multiplier ``m_rec >= 1``), graph/runtime reserves, dynamic
-        activation/workspace scratchpad, and optional colocated draft/auxiliary model memory:
+        checkpoint/rollback buffer multiplier ``m_rec >= 1`` or structured
+        ``RecurrentStateMemorySpec`` including speculative intermediate rollback buffers),
+        graph/runtime reserves, dynamic activation/workspace scratchpad, optional colocated
+        draft/auxiliary model memory, and optional structured runtime/allocator overhead:
 
             kv_pool_bytes           = kv_total_tokens * kv_bytes_per_token
             indexer_kv_bytes        = kv_total_tokens * indexer_kv_bytes_per_token
-            recurrent_pool_bytes    = ceil(recurrent_state_slots * linear_state_bytes_per_seq * m_rec)
+            recurrent_pool_bytes    = estimate_recurrent_state_bytes(recurrent_state_spec, summary)["total_recurrent_bytes"]
+                                      if recurrent_state_spec is not None
+                                      else ceil(recurrent_state_slots * linear_state_bytes_per_seq * m_rec)
             graph_capture_bytes     = estimate_graph_capture_bytes(graph_capture, summary)["total_bytes"] (else 0)
             graph_and_runtime_bytes = caller_graph_and_runtime_bytes + graph_capture_bytes
             draft_memory_bytes      = estimate_draft_memory_bytes(draft_memory, device)["total_bytes"] (else 0)
-            total_required_bytes    = (
+            core_bytes              = (
                 model_weight_bytes
                 + extra_weight_bytes
                 + kv_pool_bytes
                 + indexer_kv_bytes
                 + recurrent_pool_bytes
-                + graph_and_runtime_bytes
-                + activation_scratch_bytes
                 + draft_memory_bytes
             )
+            runtime_overhead_bytes  = estimate_runtime_memory_bytes(runtime_memory, core_bytes)["runtime_overhead_bytes"]
+                                      (else 0)
+            total_required_bytes    = (
+                core_bytes
+                + graph_and_runtime_bytes
+                + activation_scratch_bytes
+                + runtime_overhead_bytes
+            )
+
+        Note that ``intermediate_recurrent_bytes`` is already included inside
+        ``recurrent_pool_bytes`` and is NOT double-counted in ``total_required_bytes``.
+
+        ``includes_runtime_overhead`` is ``True`` iff any of ``runtime_memory is not None``,
+        ``graph_capture is not None``, caller ``graph_and_runtime_bytes > 0``, or
+        ``activation_scratch_bytes > 0``. When ``False``, a lower-bound note is placed in
+        ``advisories`` (leaving ``warnings`` unchanged for backward compatibility).
 
         Against usable device memory:
             C_usable = usable_capacity_bytes                                  if provided
@@ -1349,19 +1803,20 @@ class MemoryBudget:
     Reference(s):
         InfraRig ``MODEL_LIBRARY.md`` full-stack memory capacity budgeting; Kwon et al.
         PagedAttention (SOSP 2023); hybrid attention+recurrent serving pool sizing;
-        CPU/GPU hybrid MoE page-locked host pinning cliffs (Strata/v0.4 RTX 5090 D reveal).
+        CPU/GPU hybrid MoE page-locked host pinning cliffs.
 
     Applicability:
-        Pre-run capacity verification, KV/state pool sizing, and long-context OOM or host-paging
-        risk detection across GPUs, NPUs, TPUs, and custom ``DeviceSpec`` targets.
+        Pre-run capacity verification, KV/state pool sizing, concurrency-cap auditing, and
+        long-context OOM or host-paging risk detection across GPUs, NPUs, TPUs, and custom
+        ``DeviceSpec`` targets.
 
     Simplifications & Omissions:
         - Requires explicit caller-provided budgets for ``extra_weight_bytes``,
-          ``graph_and_runtime_bytes``, ``activation_scratch_bytes``, and draft
-          ``workspace_and_graph_bytes`` rather than hardcoding allocator fragmentation or
+          ``graph_and_runtime_bytes``, ``activation_scratch_bytes``, ``runtime_memory``, and
+          draft ``workspace_and_graph_bytes`` rather than hardcoding allocator fragmentation or
           OS/driver reservation heuristics.
-        - Represents framework-specific auxiliary state caches (e.g. radix checkpoint buffers) via
-          the scalar ``recurrent_state_multiplier``.
+        - Represents legacy framework-specific auxiliary state caches via the scalar
+          ``recurrent_state_multiplier`` when ``recurrent_state_spec`` is omitted.
     """
 
     device_capacity_bytes: int | None
@@ -1388,6 +1843,13 @@ class MemoryBudget:
     indexer_kv_bytes: int = 0
     graph_capture_bytes: int = 0
     graph_capture_breakdown: Mapping[str, Any] | None = None
+    intermediate_recurrent_bytes: int = 0
+    effective_max_running_requests: int | None = None
+    capped_by_recurrent_state: bool = False
+    runtime_overhead_bytes: int = 0
+    runtime_memory_breakdown: Mapping[str, Any] | None = None
+    includes_runtime_overhead: bool = False
+    advisories: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize budget breakdown into a JSON-compatible dictionary."""
@@ -1397,8 +1859,11 @@ class MemoryBudget:
             if "warnings" in draft_dict:
                 draft_dict["warnings"] = list(draft_dict["warnings"])
         gc_dict = (
-            dict(self.graph_capture_breakdown)
-            if self.graph_capture_breakdown is not None
+            dict(self.graph_capture_breakdown) if self.graph_capture_breakdown is not None else None
+        )
+        rt_mem_dict = (
+            dict(self.runtime_memory_breakdown)
+            if self.runtime_memory_breakdown is not None
             else None
         )
         return {
@@ -1409,10 +1874,16 @@ class MemoryBudget:
             "kv_pool_bytes": self.kv_pool_bytes,
             "indexer_kv_bytes": self.indexer_kv_bytes,
             "recurrent_pool_bytes": self.recurrent_pool_bytes,
+            "intermediate_recurrent_bytes": self.intermediate_recurrent_bytes,
+            "effective_max_running_requests": self.effective_max_running_requests,
+            "capped_by_recurrent_state": self.capped_by_recurrent_state,
             "graph_and_runtime_bytes": self.graph_and_runtime_bytes,
             "graph_capture_bytes": self.graph_capture_bytes,
             "graph_capture_breakdown": gc_dict,
             "activation_scratch_bytes": self.activation_scratch_bytes,
+            "runtime_overhead_bytes": self.runtime_overhead_bytes,
+            "runtime_memory_breakdown": rt_mem_dict,
+            "includes_runtime_overhead": self.includes_runtime_overhead,
             "draft_memory_bytes": self.draft_memory_bytes,
             "draft_breakdown": draft_dict,
             "total_required_bytes": self.total_required_bytes,
@@ -1426,6 +1897,7 @@ class MemoryBudget:
             "host_pin_overflow_bytes": self.host_pin_overflow_bytes,
             "host_pin_exceeds": self.host_pin_exceeds,
             "warnings": list(self.warnings),
+            "advisories": list(self.advisories),
         }
 
 
@@ -1437,10 +1909,12 @@ def estimate_memory_budget(
     recurrent_state_slots: int = 0,
     recurrent_state_multiplier: int | str | Fraction = 1,
     recurrent_state_factor: int | str | Fraction = 1,
+    recurrent_state_spec: RecurrentStateMemorySpec | None = None,
     extra_weight_bytes: int = 0,
     graph_and_runtime_bytes: int = 0,
     graph_capture: GraphCaptureMemorySpec | None = None,
     activation_scratch_bytes: int = 0,
+    runtime_memory: RuntimeMemorySpec | None = None,
     usable_memory_fraction_bps: int = 10_000,
     usable_capacity_bytes: int | None = None,
     high_watermark_bps: int = 9_500,
@@ -1452,25 +1926,32 @@ def estimate_memory_budget(
     """Compute a full-stack per-device ``MemoryBudget`` from ``derive_layer_params()['summary']``.
 
     Mathematical Model:
-        See ``MemoryBudget``, ``GraphCaptureMemorySpec``, and ``estimate_draft_memory_bytes`` for
-        exact pool summation, optional static graph-capture pool sizing (folded into
-        ``graph_and_runtime_bytes`` and reported separately as ``graph_capture_bytes``),
-        optional draft/auxiliary model accounting, exact ``usable_capacity_bytes`` override or
-        ``usable_memory_fraction_bps`` scaling, signed headroom, utilization basis points,
-        optional host-RAM page-locked pinning headroom check, and warning criteria.
+        See ``MemoryBudget``, ``RecurrentStateMemorySpec``, ``RuntimeMemorySpec``,
+        ``GraphCaptureMemorySpec``, and ``estimate_draft_memory_bytes`` for exact pool
+        summation, recurrent concurrency capping and speculative intermediate rollback state,
+        structured runtime/allocator overhead over ``core_bytes``, optional static graph-capture
+        pool sizing, optional draft/auxiliary model accounting, exact ``usable_capacity_bytes``
+        override or ``usable_memory_fraction_bps`` scaling, signed headroom, utilization basis
+        points, optional host-RAM page-locked pinning headroom check, and warning/advisory
+        criteria.
 
     Reference(s):
         InfraRig ``MODEL_LIBRARY.md`` full-stack memory capacity budgeting; Kwon et al.
         PagedAttention (SOSP 2023).
 
     Applicability:
-        Pre-run capacity verification across target-only, colocated speculative-decoding, and
-        CPU/GPU hybrid offloaded deployments on GPUs, NPUs, TPUs, and custom ``DeviceSpec`` targets.
+        Pre-run capacity verification across target-only, colocated speculative-decoding,
+        hybrid recurrent-state, and CPU/GPU hybrid offloaded deployments on GPUs, NPUs, TPUs,
+        and custom ``DeviceSpec`` targets.
 
     Simplifications & Omissions:
-        - See ``MemoryBudget``, ``GraphCaptureMemorySpec``, and ``DraftMemorySpec``; omits
-          implicit allocator fragmentation, driver reserves, and runtime workspace inference when
-          not supplied by the caller.
+        - See ``MemoryBudget``, ``RecurrentStateMemorySpec``, ``RuntimeMemorySpec``,
+          ``GraphCaptureMemorySpec``, and ``DraftMemorySpec``.
+        - ``recurrent_state_spec`` is mutually exclusive with non-default
+          ``recurrent_state_slots``, ``recurrent_state_multiplier``, and
+          ``recurrent_state_factor``.
+        - When no runtime/graph/activation reserves are supplied, emits a lower-bound note in
+          ``advisories`` (not ``warnings``) to preserve backward compatibility.
         - Host-RAM pinning budget compares static ``offload_weight_bytes`` against
           ``floor(host_memory_bytes * host_pin_fraction_bps / 10_000)`` without dynamically modeling
           OS standby cache eviction or concurrent host process allocation.
@@ -1488,8 +1969,11 @@ def estimate_memory_budget(
     rec_mult = _pos_rational_ge_one(recurrent_state_multiplier, "recurrent_state_multiplier")
     rec_factor = _pos_rational_ge_one(recurrent_state_factor, "recurrent_state_factor")
     if rec_mult != 1 and rec_factor != 1:
+        raise ValueError("specify only one of recurrent_state_multiplier or recurrent_state_factor")
+    if recurrent_state_spec is not None and (rec_slots > 0 or rec_mult != 1 or rec_factor != 1):
         raise ValueError(
-            "specify only one of recurrent_state_multiplier or recurrent_state_factor"
+            "recurrent_state_spec is mutually exclusive with recurrent_state_slots, "
+            "recurrent_state_multiplier, and recurrent_state_factor"
         )
     eff_rec_mult = rec_mult if rec_mult != 1 else rec_factor
     extra_w = _nonneg_int(extra_weight_bytes, "extra_weight_bytes")
@@ -1509,9 +1993,7 @@ def estimate_memory_budget(
     )
     warn_bps = _bps_range(high_watermark_bps, "high_watermark_bps")
     host_mem = (
-        None
-        if host_memory_bytes is None
-        else _nonneg_int(host_memory_bytes, "host_memory_bytes")
+        None if host_memory_bytes is None else _nonneg_int(host_memory_bytes, "host_memory_bytes")
     )
     host_pin_bps = _bps_range(host_pin_fraction_bps, "host_pin_fraction_bps")
     offload_w = _nonneg_int(offload_weight_bytes, "offload_weight_bytes")
@@ -1526,10 +2008,41 @@ def estimate_memory_budget(
 
     kv_pool_b = kv_toks * kv_bpt
     idx_kv_b = kv_toks * idx_kv_bpt
-    rec_pool_b = _ceil_int(Fraction(rec_slots * lin_bps) * eff_rec_mult)
-    total_req = (
-        model_w + extra_w + kv_pool_b + idx_kv_b + rec_pool_b + rt_bytes + act_bytes + draft_bytes
+    inter_rec_b = 0
+    eff_max_reqs: int | None = None
+    capped_by_rec = False
+    rec_warnings: list[str] = []
+    if recurrent_state_spec is not None:
+        rec_info = estimate_recurrent_state_bytes(recurrent_state_spec, summary)
+        rec_pool_b = rec_info["total_recurrent_bytes"]
+        inter_rec_b = rec_info["intermediate_pool_bytes"]
+        eff_max_reqs = rec_info["effective_max_running_requests"]
+        capped_by_rec = rec_info["capped_by_recurrent_state"]
+        rec_warnings = list(rec_info["warnings"])
+    else:
+        rec_pool_b = _ceil_int(Fraction(rec_slots * lin_bps) * eff_rec_mult)
+
+    core_bytes = model_w + extra_w + kv_pool_b + idx_kv_b + rec_pool_b + draft_bytes
+    rt_mem_info: dict[str, Any] | None = None
+    rt_mem_bytes = 0
+    if runtime_memory is not None:
+        rt_mem_info = estimate_runtime_memory_bytes(runtime_memory, core_bytes)
+        rt_mem_bytes = rt_mem_info["runtime_overhead_bytes"]
+
+    includes_rt_overhead = (
+        runtime_memory is not None
+        or graph_capture is not None
+        or base_rt_bytes > 0
+        or act_bytes > 0
     )
+    advisories_list: list[str] = []
+    if not includes_rt_overhead:
+        advisories_list.append(
+            "runtime overhead, allocator fragmentation, and graph/activation reserves are "
+            "omitted; total_required_bytes is a lower bound"
+        )
+
+    total_req = core_bytes + rt_bytes + act_bytes + rt_mem_bytes
 
     cap = device.memory_capacity_bytes()
     warnings_list: list[str] = []
@@ -1573,6 +2086,7 @@ def estimate_memory_budget(
                 f"unpinned/mmap staging (effective H2D bandwidth may drop to ~0.5 GB/s)"
             )
 
+    warnings_list.extend(rec_warnings)
     warnings_list.extend(draft_warnings)
 
     return MemoryBudget(
@@ -1600,4 +2114,11 @@ def estimate_memory_budget(
         indexer_kv_bytes=idx_kv_b,
         graph_capture_bytes=gc_bytes,
         graph_capture_breakdown=gc_info,
+        intermediate_recurrent_bytes=inter_rec_b,
+        effective_max_running_requests=eff_max_reqs,
+        capped_by_recurrent_state=capped_by_rec,
+        runtime_overhead_bytes=rt_mem_bytes,
+        runtime_memory_breakdown=rt_mem_info,
+        includes_runtime_overhead=includes_rt_overhead,
+        advisories=tuple(advisories_list),
     )

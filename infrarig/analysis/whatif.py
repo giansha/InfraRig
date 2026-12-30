@@ -45,13 +45,17 @@ Mathematical Model:
        Flags ``overlap_absorbed = True`` iff ``>= 2`` declared groups, ``delta_eff > 0``,
        ``wall_realization_ratio < 0.60``, and ``overlap_absorption_ns > 0``.
 
-    3. Calibration Extrapolation Drift Guardrail (``audit_extrapolation_drift``):
-       Delegates structural diffing to ``model_diff(base_model, trial_model)`` and evaluates
-       each changed component parameter, component type/add/remove, resource capacity, and
-       workload change against optional ``CalibrationEnvelope`` anchors (explicit matching
-       anchors override built-in defaults) and four consistency checks
-       (``stale_calib_points_after_mutation``, ``precision_bits_mismatch``,
-       ``duplicated_shared_resource``, ``dropped_cost_obligation``).
+    3. Calibration Extrapolation Drift Guardrail (``audit_extrapolation_drift``) & Static
+       Model Invariant Audits (``audit_model_invariants``):
+       ``audit_extrapolation_drift`` delegates structural diffing to
+       ``model_diff(base_model, trial_model)`` and evaluates each changed component parameter,
+       component type/add/remove, resource capacity, and workload change against optional
+       ``CalibrationEnvelope`` anchors (explicit matching anchors override built-in defaults)
+       and consistency checks (``stale_calib_points_after_mutation``,
+       ``precision_bits_mismatch``, ``duplicated_shared_resource``,
+       ``dropped_cost_obligation``), plus unconditional ``audit_model_invariants(trial_model)``
+       checks (``state_pool_caps_concurrency``, ``spec_hybrid_state_slots_unverified``,
+       ``disjoint_pcie_links``) deduplicated into ``consistency_warnings``.
 
     4. Iterative Trial Ledger & k-Way Synergy Detection (``WhatIfLedger``):
        Tracks branching trial trees storing both marginal ``levers`` (vs parent) and
@@ -89,7 +93,7 @@ import itertools
 import json
 import math
 import re
-from collections import defaultdict
+from collections import defaultdict, deque
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -643,8 +647,12 @@ def compare_trial_delta(
             "improved": imp_pct > 1e-9,
         }
 
-    ref_ce = reference_trial.get("constraint_eval") or _eval_constraints_detailed(ref_metrics, constraints)
-    cand_ce = candidate_trial.get("constraint_eval") or _eval_constraints_detailed(cand_metrics, constraints)
+    ref_ce = reference_trial.get("constraint_eval") or _eval_constraints_detailed(
+        ref_metrics, constraints
+    )
+    cand_ce = candidate_trial.get("constraint_eval") or _eval_constraints_detailed(
+        cand_metrics, constraints
+    )
     ref_status = str(ref_ce.get("status", "feasible"))
     cand_status = str(cand_ce.get("status", "feasible"))
     slack_deltas: dict[str, float | None] = {}
@@ -746,9 +754,7 @@ def compare_trial_delta(
         ) - _finite_float(cand_stages[stage_before].get("effective_headroom_share", 0.0))
 
     bottleneck_shifted = bool(
-        (stage_before != stage_after)
-        or (group_before != group_after)
-        or (share_drop >= 0.10)
+        (stage_before != stage_after) or (group_before != group_after) or (share_drop >= 0.10)
     )
 
     return {
@@ -762,7 +768,9 @@ def compare_trial_delta(
         "wall_saving_ns": round(delta_wall, 4),
         "expected_ideal_saving_ns": round(expected_saving, 4),
         "overlap_absorption_ns": round(overlap_absorption, 4),
-        "wall_realization_ratio": round(realization_ratio, 6) if realization_ratio is not None else None,
+        "wall_realization_ratio": round(realization_ratio, 6)
+        if realization_ratio is not None
+        else None,
         "overlap_absorbed": overlap_absorbed,
         "newly_exposed_groups": sorted(newly_exposed_groups),
         "stage_deltas": stage_deltas,
@@ -830,7 +838,9 @@ class CalibrationAnchorSpec:
     def value_in_bounds(self, value: Any) -> bool:
         if isinstance(value, float) and not math.isfinite(value):
             return False
-        if self.allowed_values and any(self._exact_match(value, cand) for cand in self.allowed_values):
+        if self.allowed_values and any(
+            self._exact_match(value, cand) for cand in self.allowed_values
+        ):
             return True
         if self.calibrated_value is not None and self._exact_match(value, self.calibrated_value):
             return True
@@ -895,6 +905,264 @@ def _find_matching_anchor(
     return wild[0] if wild else None
 
 
+def _dedup_warnings(warnings: Iterable[Mapping[str, Any]]) -> list[dict[str, str]]:
+    seen: set[tuple[str, str, str]] = set()
+    out: list[dict[str, str]] = []
+    for raw in warnings:
+        item = {
+            "code": str(raw.get("code", "")),
+            "severity": str(raw.get("severity", "info")),
+            "message": str(raw.get("message", "")),
+        }
+        key = (item["code"], item["severity"], item["message"])
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
+
+
+def _exact_nonneg_int(val: Any) -> int | None:
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        return val if val >= 0 else None
+    if isinstance(val, Fraction):
+        return int(val) if val.denominator == 1 and val >= 0 else None
+    if isinstance(val, str):
+        try:
+            frac = Fraction(val.strip())
+        except (ValueError, ZeroDivisionError):
+            return None
+        return int(frac) if frac.denominator == 1 and frac >= 0 else None
+    return None
+
+
+def _is_positive_number(val: Any) -> bool:
+    if isinstance(val, bool) or val is None:
+        return False
+    if isinstance(val, (int, Fraction)):
+        return val > 0
+    if isinstance(val, float):
+        return math.isfinite(val) and val > 0.0
+    if isinstance(val, str):
+        try:
+            return Fraction(val.strip()) > 0
+        except (ValueError, ZeroDivisionError):
+            return False
+    return False
+
+
+def _split_link_endpoint(endpoint: Any) -> tuple[str, str]:
+    text = str(endpoint)
+    if "." in text:
+        actor, port = text.split(".", 1)
+        return actor, port
+    return text, ""
+
+
+def audit_model_invariants(model_doc: Mapping[str, Any]) -> list[dict[str, str]]:
+    """Audit a Schema v1 Model document for silent concurrency and bus-isolation invariants.
+
+    Mathematical Model:
+        Evaluates two static structural invariants over ``model_doc["components"]``,
+        ``model_doc["resources"]``, and directed ``model_doc["links"]``:
+
+        1. Directed Recurrent State-Pool Gate Pairing:
+           Starting from each ``state_pool_gate@1`` component ``g`` on port ``admitted``,
+           traverses directed link edges across non-gate, non-batcher intermediate nodes
+           to find every downstream ``*batcher@1`` component ``b`` reached at port ``arrive``
+           (avoiding Cartesian false positives in multi-instance and PD-disaggregated
+           topologies, and stopping traversal at batchers or nested gates).
+           For each reachable pair ``(g, b)`` with ``slots_per_req >= 1``:
+           - Let ``eff_cap = pool_cap // slots_per_req`` when ``pool_cap`` and
+             ``max_num_seqs`` are known exact non-negative integers. If
+             ``eff_cap < max_num_seqs``, emits ``state_pool_caps_concurrency``
+             (``severity="high"``).
+           - If ``spec_draft_tokens > 0``, ``slots_per_req == 1``, and
+             ``allow_prefix_cache is True``, emits ``spec_hybrid_state_slots_unverified``
+             (``severity="medium"``).
+
+        2. Write-Through Shared-Bus Contention Check:
+           Collects the set ``L_xfer`` of ``link`` bindings from active non-zero
+           ``batch_transfer_op@1`` components satisfying
+           ``fixed_bytes > 0 or bytes_per_token > 0 or bytes_per_seq > 0``.
+           If ``L_xfer`` is non-empty, for each ``radix_prefix_cache@1`` component with
+           ``write_policy == "write_through"`` whose ``evict_link`` (falling back to
+           ``restore_link`` when omitted) is not in ``L_xfer``, emits
+           ``disjoint_pcie_links`` (``severity="low"``).
+
+    Reference(s):
+        ``docs/superpowers/specs/2026-12-30-longctx-concurrency-invariants-design.md``
+        (Sections 4.1 & 4.5); SGLang ``kv_cache_configurator.py`` (``mamba_cap``).
+
+    Applicability:
+        Pure Layer 1 static check over any Schema v1 InfraRig Model JSON mapping.
+        Invoked unconditionally by ``audit_extrapolation_drift()`` and
+        ``WhatIfSandbox.run_baseline()`` so unchanged baseline traps remain visible.
+
+    Simplifications & Omissions:
+        - Reachability inspects static Schema v1 ``links`` rather than runtime routing
+          predicates inside custom ``Workspace(extra=...)`` components.
+        - Does not inspect hardware-specific ratios or assume a required
+          ``slots_per_req`` value beyond warning when speculative prefix-cached gating
+          remains at ``slots_per_req == 1``.
+    """
+    if not isinstance(model_doc, Mapping):
+        raise ValueError("model_doc must be a mapping")
+    comps = model_doc.get("components")
+    if not isinstance(comps, Mapping) or not comps:
+        return []
+    resources = (
+        model_doc.get("resources") if isinstance(model_doc.get("resources"), Mapping) else {}
+    )
+    links = model_doc.get("links") or ()
+
+    # Build directed adjacency list: src_actor -> list[(src_port, dst_actor, dst_port)]
+    outgoing: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
+    if isinstance(links, Sequence) and not isinstance(links, (str, bytes)):
+        for link in links:
+            if not isinstance(link, (list, tuple)) or len(link) not in (2, 3):
+                continue
+            src, src_port = _split_link_endpoint(link[0])
+            dst, dst_port = _split_link_endpoint(link[1])
+            if src and dst:
+                outgoing[src].append((src_port, dst, dst_port))
+
+    warnings: list[dict[str, str]] = []
+
+    # 1. State-pool gate -> reachable batcher pairing (no Cartesian false positives)
+    gate_ids = sorted(
+        str(cid)
+        for cid, spec in comps.items()
+        if isinstance(spec, Mapping) and spec.get("type") == "state_pool_gate@1"
+    )
+    for gid in gate_ids:
+        g_spec = comps[gid]
+        g_params = g_spec.get("params") if isinstance(g_spec.get("params"), Mapping) else {}
+        g_bind = g_spec.get("bind") if isinstance(g_spec.get("bind"), Mapping) else {}
+
+        slots_per_req = _exact_nonneg_int(g_params.get("slots_per_req", 1))
+        if slots_per_req is None or slots_per_req < 1:
+            continue
+        allow_prefix_cache = g_params.get("allow_prefix_cache", True)
+
+        pool_name = g_bind.get("state_pool")
+        pool_spec = resources.get(pool_name) if isinstance(pool_name, str) else None
+        pool_cap = (
+            _exact_nonneg_int(pool_spec.get("capacity")) if isinstance(pool_spec, Mapping) else None
+        )
+
+        # BFS strictly from gid.admitted; do not traverse through batchers or other gates.
+        reachable_batchers: set[str] = set()
+        visited_relays: set[str] = set()
+        queue: deque[tuple[str, str]] = deque()
+        for src_port, dst, dst_port in outgoing.get(gid, ()):
+            if src_port == "admitted":
+                queue.append((dst, dst_port))
+
+        while queue:
+            node, in_port = queue.popleft()
+            n_spec = comps.get(node)
+            if not isinstance(n_spec, Mapping):
+                continue
+            n_type = str(n_spec.get("type") or "")
+            if n_type.endswith("batcher@1"):
+                if in_port == "arrive":
+                    reachable_batchers.add(node)
+                continue
+            if n_type == "state_pool_gate@1":
+                continue
+            if node in visited_relays:
+                continue
+            visited_relays.add(node)
+            for _sp, nxt, nxt_port in outgoing.get(node, ()):
+                queue.append((nxt, nxt_port))
+
+        for bid in sorted(reachable_batchers):
+            b_spec = comps[bid]
+            b_params = b_spec.get("params") if isinstance(b_spec.get("params"), Mapping) else {}
+            max_num_seqs = _exact_nonneg_int(b_params.get("max_num_seqs"))
+            if pool_cap is not None and max_num_seqs is not None and max_num_seqs >= 1:
+                eff_cap = pool_cap // slots_per_req
+                if eff_cap < max_num_seqs:
+                    warnings.append(
+                        {
+                            "code": "state_pool_caps_concurrency",
+                            "severity": "high",
+                            "message": (
+                                f"{gid} on state pool {pool_name!r} (capacity={pool_cap}, "
+                                f"slots_per_req={slots_per_req}) caps {bid} effective concurrency "
+                                f"to eff_cap={eff_cap} < max_num_seqs={max_num_seqs}"
+                            ),
+                        }
+                    )
+
+            spec_draft_tokens = _exact_nonneg_int(b_params.get("spec_draft_tokens", 0))
+            if (
+                spec_draft_tokens is not None
+                and spec_draft_tokens > 0
+                and slots_per_req == 1
+                and allow_prefix_cache is True
+            ):
+                warnings.append(
+                    {
+                        "code": "spec_hybrid_state_slots_unverified",
+                        "severity": "medium",
+                        "message": (
+                            f"{gid} (slots_per_req=1, allow_prefix_cache=True) feeds speculative "
+                            f"batcher {bid} (spec_draft_tokens={spec_draft_tokens}); verify whether "
+                            "speculative rollback or prefix checkpoints require slots_per_req > 1"
+                        ),
+                    }
+                )
+
+    # 2. Disjoint PCIe links for write-through radix_prefix_cache@1 vs active batch_transfer_op@1
+    active_xfer_links: set[str] = set()
+    for _cid, spec in comps.items():
+        if not isinstance(spec, Mapping) or spec.get("type") != "batch_transfer_op@1":
+            continue
+        params = spec.get("params") if isinstance(spec.get("params"), Mapping) else {}
+        if not (
+            _is_positive_number(params.get("fixed_bytes", 0))
+            or _is_positive_number(params.get("bytes_per_token", 0))
+            or _is_positive_number(params.get("bytes_per_seq", 0))
+        ):
+            continue
+        bind = spec.get("bind") if isinstance(spec.get("bind"), Mapping) else {}
+        link_res = bind.get("link")
+        if isinstance(link_res, str) and link_res:
+            active_xfer_links.add(link_res)
+
+    if active_xfer_links:
+        cache_ids = sorted(
+            str(cid)
+            for cid, spec in comps.items()
+            if isinstance(spec, Mapping) and spec.get("type") == "radix_prefix_cache@1"
+        )
+        for cid in cache_ids:
+            c_spec = comps[cid]
+            c_params = c_spec.get("params") if isinstance(c_spec.get("params"), Mapping) else {}
+            if c_params.get("write_policy", "write_back") != "write_through":
+                continue
+            c_bind = c_spec.get("bind") if isinstance(c_spec.get("bind"), Mapping) else {}
+            evict_link = c_bind.get("evict_link") or c_bind.get("restore_link")
+            if isinstance(evict_link, str) and evict_link and evict_link not in active_xfer_links:
+                warnings.append(
+                    {
+                        "code": "disjoint_pcie_links",
+                        "severity": "low",
+                        "message": (
+                            f"{cid} uses write_policy='write_through' on evict_link={evict_link!r}, "
+                            f"which is disjoint from active batch_transfer_op@1 link(s) "
+                            f"{sorted(active_xfer_links)}; background write-through D2H will not "
+                            "contend with foreground transfers unless bound to a shared bus resource"
+                        ),
+                    }
+                )
+
+    return _dedup_warnings(warnings)
+
+
 def audit_extrapolation_drift(
     base_model: Mapping[str, Any],
     trial_model: Mapping[str, Any],
@@ -934,7 +1202,9 @@ def audit_extrapolation_drift(
     consistency_warnings: list[dict[str, str]] = []
     probes: list[str] = []
 
-    def add_drift(target: str, param: str, old_v: Any, new_v: Any, regime: DriftRegime, reason: str) -> None:
+    def add_drift(
+        target: str, param: str, old_v: Any, new_v: Any, regime: DriftRegime, reason: str
+    ) -> None:
         drift_items.append(
             {
                 "target": target,
@@ -957,7 +1227,9 @@ def audit_extrapolation_drift(
         else:
             regime = "structural_extrapolation"
             reason = f"added component of type {ctype!r}"
-            probes.append(f"verify standalone microbenchmark/behavior of added component {cid} ({ctype})")
+            probes.append(
+                f"verify standalone microbenchmark/behavior of added component {cid} ({ctype})"
+            )
         add_drift(cid, "__added__", None, ctype, regime, reason)
 
     removed_costs: set[str] = set()
@@ -1010,7 +1282,11 @@ def audit_extrapolation_drift(
                 regime = "in_calibrated_domain"
                 reason = anchor.note or "component type swap whitelisted by calibration envelope"
             elif anchor is not None:
-                esc = "structural_extrapolation" if anchor.sensitivity_class == "in_domain" else anchor.sensitivity_class
+                esc = (
+                    "structural_extrapolation"
+                    if anchor.sensitivity_class == "in_domain"
+                    else anchor.sensitivity_class
+                )
                 regime = _ANCHOR_TO_REGIME[esc]
                 reason = anchor.note or f"component type {new_t!r} outside calibrated anchor bounds"
             else:
@@ -1025,7 +1301,9 @@ def audit_extrapolation_drift(
             for pk in sorted(set(b_params) | set(t_params)):
                 old_v = b_params.get(pk)
                 new_v = t_params.get(pk)
-                if json.dumps(_sanitize_json(old_v), sort_keys=True) == json.dumps(_sanitize_json(new_v), sort_keys=True):
+                if json.dumps(_sanitize_json(old_v), sort_keys=True) == json.dumps(
+                    _sanitize_json(new_v), sort_keys=True
+                ):
                     continue
                 changed_param_keys.add(pk)
                 anchor = _find_matching_anchor(calibration_envelope, cid, pk, ctype)
@@ -1034,11 +1312,19 @@ def audit_extrapolation_drift(
                         regime = "in_calibrated_domain"
                         reason = anchor.note or f"within calibration anchor for {cid}.{pk}"
                     else:
-                        esc = "structural_extrapolation" if anchor.sensitivity_class == "in_domain" else anchor.sensitivity_class
+                        esc = (
+                            "structural_extrapolation"
+                            if anchor.sensitivity_class == "in_domain"
+                            else anchor.sensitivity_class
+                        )
                         regime = _ANCHOR_TO_REGIME[esc]
-                        reason = anchor.note or f"{cid}.{pk}={new_v!r} outside calibrated anchor bounds"
+                        reason = (
+                            anchor.note or f"{cid}.{pk}={new_v!r} outside calibrated anchor bounds"
+                        )
                         if regime == "kernel_regime_break":
-                            probes.append(f"single-GPU microbenchmark {cid} ({ctype}) at {pk}={new_v!r}")
+                            probes.append(
+                                f"single-GPU microbenchmark {cid} ({ctype}) at {pk}={new_v!r}"
+                            )
                 elif pk in _KERNEL_BREAK_PARAMS:
                     regime = "kernel_regime_break"
                     reason = f"mutating {pk} invalidates baseline kernel MFU/MBU calibration"
@@ -1083,19 +1369,41 @@ def audit_extrapolation_drift(
                 regime = "in_calibrated_domain"
                 reason = anchor.note or f"resource {rid} within calibration envelope"
             elif anchor is not None:
-                esc = "structural_extrapolation" if anchor.sensitivity_class == "in_domain" else anchor.sensitivity_class
+                esc = (
+                    "structural_extrapolation"
+                    if anchor.sensitivity_class == "in_domain"
+                    else anchor.sensitivity_class
+                )
                 regime = _ANCHOR_TO_REGIME[esc]
                 reason = anchor.note or f"resource {rid}={new_c} outside calibration envelope"
-                probes.append(f"verify effective utilization/overhead scaling on upgraded resource {rid} ({old_c}->{new_c})")
+                probes.append(
+                    f"verify effective utilization/overhead scaling on upgraded resource {rid} ({old_c}->{new_c})"
+                )
             else:
                 regime = "structural_extrapolation"
                 reason = f"hardware resource rate/capacity changed {old_c} -> {new_c}"
-                probes.append(f"verify effective utilization/overhead scaling on upgraded resource {rid} ({old_c}->{new_c})")
+                probes.append(
+                    f"verify effective utilization/overhead scaling on upgraded resource {rid} ({old_c}->{new_c})"
+                )
             add_drift(rid, "capacity", old_c, new_c, regime, reason)
     for rid in sorted(res_diff.get("added") or []):
-        add_drift(rid, "__resource_added__", None, (trial_res.get(rid) or {}).get("capacity"), "structural_extrapolation", "added physical resource")
+        add_drift(
+            rid,
+            "__resource_added__",
+            None,
+            (trial_res.get(rid) or {}).get("capacity"),
+            "structural_extrapolation",
+            "added physical resource",
+        )
     for rid in sorted(res_diff.get("removed") or []):
-        add_drift(rid, "__resource_removed__", (base_res.get(rid) or {}).get("capacity"), None, "structural_extrapolation", "removed physical resource")
+        add_drift(
+            rid,
+            "__resource_removed__",
+            (base_res.get(rid) or {}).get("capacity"),
+            None,
+            "structural_extrapolation",
+            "removed physical resource",
+        )
 
     # 4. Workload scale / inputs changes (logged in drift_items, NOT as broken consistency errors)
     wm_out_of_bounds = False
@@ -1119,7 +1427,9 @@ def audit_extrapolation_drift(
                         "structural_extrapolation",
                         f"workload {k}={val} outside calibrated range [{lo}, {hi}]",
                     )
-                    probes.append(f"verify operator MBU/KV scaling at extrapolated workload {k}={val}")
+                    probes.append(
+                        f"verify operator MBU/KV scaling at extrapolated workload {k}={val}"
+                    )
     if diff.get("inputs_changed") and not wm_out_of_bounds:
         inputs_anchor = _find_matching_anchor(calibration_envelope, "inputs", "inputs")
         if not (inputs_anchor is not None and inputs_anchor.sensitivity_class == "in_domain"):
@@ -1142,6 +1452,11 @@ def audit_extrapolation_drift(
                     "message": str(flag.get("message", "")),
                 }
             )
+
+    # 6. Unconditionally audit static model invariants on trial_model (deduplicated)
+    consistency_warnings = _dedup_warnings(
+        [*consistency_warnings, *audit_model_invariants(trial_model)]
+    )
 
     overall: DriftRegime = "in_calibrated_domain"
     for item in drift_items:
@@ -1287,6 +1602,7 @@ class WhatIfLedger:
         model_sha256: str = "",
         label: str | None = None,
         hypothesis: str = "Calibrated baseline",
+        consistency_warnings: Sequence[Mapping[str, str]] = (),
         simpy_verified: bool = False,
     ) -> TrialRecord:
         if self.baseline_id is not None:
@@ -1311,7 +1627,7 @@ class WhatIfLedger:
                 "overall_regime": "in_calibrated_domain",
                 "recommend_uncertainty_sweep": False,
                 "drift_items": [],
-                "consistency_warnings": [],
+                "consistency_warnings": _dedup_warnings(consistency_warnings),
                 "suggested_verification_probes": [],
             },
             uncertainty_band=None,
@@ -1397,7 +1713,9 @@ class WhatIfLedger:
         """Compute Pareto frontier across all recorded trials via ``dse.pareto_frontier``."""
         eval_records = []
         for tid, rec in self.trials.items():
-            obj_vals = {o.name: rec.metrics[o.name] for o in self.objectives if o.name in rec.metrics}
+            obj_vals = {
+                o.name: rec.metrics[o.name] for o in self.objectives if o.name in rec.metrics
+            }
             c_results = rec.constraint_eval.get("results") or {
                 c.name: (rec.constraint_eval.get("checks") or {}).get(c.name, {}).get("passed")
                 for c in self.constraints
@@ -1436,12 +1754,18 @@ class WhatIfLedger:
         out: list[dict[str, Any]] = []
         for rec in chain:
             cum_imp = (
-                (rec.delta_vs_baseline or {}).get("objectives", {}).get(primary, {}).get("improvement_pct", 0.0)
+                (rec.delta_vs_baseline or {})
+                .get("objectives", {})
+                .get(primary, {})
+                .get("improvement_pct", 0.0)
                 if rec.delta_vs_baseline
                 else 0.0
             )
             step_imp = (
-                (rec.delta_vs_parent or {}).get("objectives", {}).get(primary, {}).get("improvement_pct", 0.0)
+                (rec.delta_vs_parent or {})
+                .get("objectives", {})
+                .get(primary, {})
+                .get("improvement_pct", 0.0)
                 if rec.delta_vs_parent
                 else 0.0
             )
@@ -1457,7 +1781,9 @@ class WhatIfLedger:
                     "cumulative_improvement_pct": cum_imp,
                     "top_bottleneck_stage": rec.headroom.get("top_bottleneck_stage"),
                     "top_bottleneck_group": rec.headroom.get("top_bottleneck_group"),
-                    "drift_regime": (rec.drift_audit or {}).get("overall_regime", "in_calibrated_domain"),
+                    "drift_regime": (rec.drift_audit or {}).get(
+                        "overall_regime", "in_calibrated_domain"
+                    ),
                 }
             )
         return out
@@ -1541,7 +1867,11 @@ class WhatIfLedger:
 
         # Build pool of candidate component trials (non-empty cumulative levers)
         comp_pool = [
-            (rec, frozenset(_lever_items_signature(rec.cumulative_levers)), frozenset(rec.cumulative_levers.keys()))
+            (
+                rec,
+                frozenset(_lever_items_signature(rec.cumulative_levers)),
+                frozenset(rec.cumulative_levers.keys()),
+            )
             for rec in all_nonbase
         ]
         synergies: list[dict[str, Any]] = []
@@ -1602,7 +1932,9 @@ class WhatIfLedger:
                         "k_parts": len(part_ids),
                     }
                 )
-        synergies.sort(key=lambda s: (-s["synergy_pp"], s["combo_trial_id"], s["component_trial_ids"]))
+        synergies.sort(
+            key=lambda s: (-s["synergy_pp"], s["combo_trial_id"], s["component_trial_ids"])
+        )
         return synergies
 
     def strategy_summary(self, *, objective: str | None = None) -> dict[str, Any]:
@@ -1870,12 +2202,24 @@ def export_whatif_svg(
             eff = float(lev["effective_headroom_ns"])
             w_busy = max(2.0, bar_w * busy / max_busy)
             w_eff = max(0.0, bar_w * min(eff, busy) / max_busy)
-            color = "#dc2626" if lev["role"] == "hidden_subordinate" else ("#d97706" if lev["role"] == "critical_cliff_capped" else "#2563eb")
+            color = (
+                "#dc2626"
+                if lev["role"] == "hidden_subordinate"
+                else ("#d97706" if lev["role"] == "critical_cliff_capped" else "#2563eb")
+            )
             rlabel = f"{_fmt_ns_compact(eff)}/{_fmt_ns_compact(busy)} ({lev['role']})"
-            parts.append(f'<text x="20" y="{y + 15}" font-family="monospace" font-size="12" fill="#1e293b">{esc(lev["stage"][:24])}</text>')
-            parts.append(f'<rect x="{bar_x}" y="{y}" width="{w_busy:.1f}" height="20" rx="3" fill="#cbd5e1"/>')
-            parts.append(f'<rect x="{bar_x}" y="{y}" width="{w_eff:.1f}" height="20" rx="3" fill="{color}"/>')
-            parts.append(f'<text x="{bar_x + bar_w + 12}" y="{y + 15}" font-family="monospace" font-size="11" fill="#334155">{esc(rlabel[:52])}</text>')
+            parts.append(
+                f'<text x="20" y="{y + 15}" font-family="monospace" font-size="12" fill="#1e293b">{esc(lev["stage"][:24])}</text>'
+            )
+            parts.append(
+                f'<rect x="{bar_x}" y="{y}" width="{w_busy:.1f}" height="20" rx="3" fill="#cbd5e1"/>'
+            )
+            parts.append(
+                f'<rect x="{bar_x}" y="{y}" width="{w_eff:.1f}" height="20" rx="3" fill="{color}"/>'
+            )
+            parts.append(
+                f'<text x="{bar_x + bar_w + 12}" y="{y + 15}" font-family="monospace" font-size="11" fill="#334155">{esc(rlabel[:52])}</text>'
+            )
         parts.append("</svg>")
         return "\n".join(parts)
 
@@ -1904,9 +2248,15 @@ def export_whatif_svg(
             w_bar = max(2.0, bar_w * wall / max_v)
             bn = str((trials[tid].get("headroom") or {}).get("top_bottleneck_stage", "-"))[:26]
             rlabel = f"{_fmt_ns_compact(wall)} | bn={bn}"
-            parts.append(f'<text x="20" y="{y + 16}" font-family="monospace" font-size="12" fill="#1e293b">{esc(tid[:24])}</text>')
-            parts.append(f'<rect x="{bar_x}" y="{y}" width="{w_bar:.1f}" height="22" rx="3" fill="#0ea5e9"/>')
-            parts.append(f'<text x="{bar_x + bar_w + 12}" y="{y + 16}" font-family="monospace" font-size="11" fill="#334155">{esc(rlabel[:52])}</text>')
+            parts.append(
+                f'<text x="20" y="{y + 16}" font-family="monospace" font-size="12" fill="#1e293b">{esc(tid[:24])}</text>'
+            )
+            parts.append(
+                f'<rect x="{bar_x}" y="{y}" width="{w_bar:.1f}" height="22" rx="3" fill="#0ea5e9"/>'
+            )
+            parts.append(
+                f'<text x="{bar_x + bar_w + 12}" y="{y + 16}" font-family="monospace" font-size="11" fill="#334155">{esc(rlabel[:52])}</text>'
+            )
         parts.append("</svg>")
         return "\n".join(parts)
 
@@ -1926,11 +2276,23 @@ def export_whatif_svg(
         v = mvals[idx]
         w_bar = max(2.0, bar_w * abs(v) / max_m)
         status = (trials[tid].get("constraint_eval") or {}).get("status", "feasible")
-        drift = str((trials[tid].get("drift_audit") or {}).get("overall_regime", "in_calibrated_domain"))
-        color = "#94a3b8" if status == "infeasible" else ("#f59e0b" if drift == "kernel_regime_break" else "#10b981")
+        drift = str(
+            (trials[tid].get("drift_audit") or {}).get("overall_regime", "in_calibrated_domain")
+        )
+        color = (
+            "#94a3b8"
+            if status == "infeasible"
+            else ("#f59e0b" if drift == "kernel_regime_break" else "#10b981")
+        )
         rlabel = f"{v:.4g} ({drift})"
-        parts.append(f'<text x="20" y="{y + 15}" font-family="monospace" font-size="12" fill="#1e293b">{esc(tid[:24])}</text>')
-        parts.append(f'<rect x="{bar_x}" y="{y}" width="{w_bar:.1f}" height="20" rx="3" fill="{color}"/>')
-        parts.append(f'<text x="{bar_x + bar_w + 12}" y="{y + 15}" font-family="monospace" font-size="11" fill="#334155">{esc(rlabel[:52])}</text>')
+        parts.append(
+            f'<text x="20" y="{y + 15}" font-family="monospace" font-size="12" fill="#1e293b">{esc(tid[:24])}</text>'
+        )
+        parts.append(
+            f'<rect x="{bar_x}" y="{y}" width="{w_bar:.1f}" height="20" rx="3" fill="{color}"/>'
+        )
+        parts.append(
+            f'<text x="{bar_x + bar_w + 12}" y="{y + 15}" font-family="monospace" font-size="11" fill="#334155">{esc(rlabel[:52])}</text>'
+        )
     parts.append("</svg>")
     return "\n".join(parts)

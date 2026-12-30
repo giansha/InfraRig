@@ -576,10 +576,33 @@ def inference_cards():
             "list[int>=0] (default []): length spec_draft_tokens+1 weight table for accepting "
             "1..k+1 tokens per decode step (empty uses uniform weights when k>=1)."
         ),
+        "spec_accept_by_req": (
+            "dict[str, list[int>=0]] (default {}): exact req_id -> weight table override "
+            "(length spec_draft_tokens+1, sum>0); valid only when spec_draft_tokens>=1."
+        ),
+        "spec_accept_by_prefix": (
+            "dict[str, list[int>=0]] (default {}): prefix-key regime override using longest "
+            "'/'-segment-boundary match ('' matches only empty prefix_key); valid only when "
+            "spec_draft_tokens>=1."
+        ),
         "seed": "int>=0 (default 0): deterministic RNG seed for speculative acceptance length.",
         "allow_mixed_batch": (
             "bool (default True): allow mixing prefill and decode tokens in the same step; "
             "False enforces phase-pure prefill or decode batches (vLLM/SGLang non-hybrid mode)."
+        ),
+        "max_consecutive_prefill_steps": (
+            "int>=0 (default 0): decode stall guard (0 disables). Tracks consecutive pure-prefill "
+            "dispatches (prefill>0 and decode==0; reset when decode>0); once reached and a running "
+            "sequence is ready to decode, temporarily overrides ordering to 'decode_first'."
+        ),
+        "max_prefill_tokens": (
+            "int>=0 (default 0): separated total step admission budget (0 disables, else requires "
+            ">= max_num_batched_tokens). Per-request prefill chunk cap and decode token ceiling "
+            "remain bounded by max_num_batched_tokens."
+        ),
+        "chunk_align_pages": (
+            "bool (default False): when True, rounds split prefill chunks (take < rem) with "
+            "take >= page_size down to (take // page_size) * page_size (never shrinking below 1)."
         ),
         "watermark_pages": (
             "int>=0 (default 0): free kv_pool pages reserved against new waiting admissions "
@@ -1642,8 +1665,14 @@ def inference_cards():
                     "the prefix branch reaches >= write_through_min_hits L1 hits."
                 ),
                 "write_through_async": (
-                    "bool (default False): when True, runs write-through L1->L2 Flow concurrently "
-                    "under Borrow(READ) leases without blocking the triggering cache_op response."
+                    "bool (default True): when True (preserving historical non-blocking behavior), "
+                    "runs write-through L1->L2 Flow concurrently under Borrow(READ) leases without "
+                    "blocking the triggering cache_op response; when False, holds the triggering "
+                    "put/get cache_slice@1 reply until all chain nodes needing L2 backing finish."
+                ),
+                "write_through_overhead_ns": (
+                    "int>=0 (default 0): per-node fixed 'wt_setup' span emitted before each "
+                    "write-through L1->L2 Flow."
                 ),
                 "aux_state_bytes_per_entry": (
                     "int>=0 (default 0): auxiliary per-entry checkpoint state bytes added to L1<->L2 "
@@ -2098,7 +2127,9 @@ def inference_cards():
             ("pd_disaggregation", "prefill_worker_adapter"),
             "Filters routed_pd_req@1 for instance_id and dispatches max_new_tokens=1 to local P batcher.",
             ("instance_id",),
-            param_specs={"instance_id": "int>=0: Prefill worker instance index matched by pd_router@1."},
+            param_specs={
+                "instance_id": "int>=0: Prefill worker instance index matched by pd_router@1."
+            },
             layer="cluster",
         ),
         "pd_decode_endpoint@1": Card(
@@ -2107,7 +2138,9 @@ def inference_cards():
             ("pd_disaggregation", "decode_worker_adapter", "kv_transfer_handoff"),
             "Filters routed_pd_req@1 for instance_id, runs kv_transfer@1, then forwards to D batcher.",
             ("instance_id",),
-            param_specs={"instance_id": "int>=0: Decode worker instance index matched by pd_router@1."},
+            param_specs={
+                "instance_id": "int>=0: Decode worker instance index matched by pd_router@1."
+            },
             layer="cluster",
         ),
         # Cross-cutting workload sources & drivers
