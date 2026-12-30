@@ -61,14 +61,24 @@ InfraRig 在单卡实机留出与公开大规模集群一手 Profiling 上均提
 | **Decode (EP128)** | 结构完整零标定 | **零实测拟合**；启用共享潜在 MLA、BF16 吸收 `bmm`、RDMA 钩子与空泡 | `67.68` | `95.90` | `-29.42%` | `23.07%` |
 | **Decode (EP128)** | **单卡/单层标定外推** | 同一多机拓扑注入单卡小 Batch MBU 与单层 RDMA 钩子标定 | **`97.96`** | `95.90` | **`+2.15%`** | **`2.80%`** |
 
-### 2. 核心决策与单机留出验证亮点
+### 2. 标定沙盘上的 What-If 优化推演：避开陷阱、发现协同与策略反转
+
+模型对齐基线之后，InfraRig 的 **What-If 迭代沙盘（`WhatIfSandbox`）** 让工程师与 AI Agent 在不投入昂贵真机试错的前提下反复推演优化组合——自动给出**重叠感知关键路径净空**、**并行流重叠吸收归因**与**标定外推漂移护栏**，明确区分确定收益与需要单卡补测的激进外推：
+
+| 推演场景与证据边界 | 直觉做法为何踩坑 | 沙盘推演发现的有效策略 |
+|---|---|---|
+| **大模型 Prefill 并行重叠**<br>DeepSeek-V3 H800 EP32<br>（*单卡/单层标定外推*） | 按 Profile 耗时先升级最大单核对应的 2× IB，吞吐仅 **`+3.20%`**（`689.8 ms` 被并行计算吞掉）；单切 FP4 则撞上通信翻转崖停在 **`+17.85%`** | 沙盘提前预警重叠陷阱并锁定跨流配对：**`FP4 + IB 2×`** 释放 **`+17.33 pp`** 超加性协同，全栈推至 **`+63.68%`**（`12,796 tok/s/GPU`）；同时定位 **`1.5× IB (57 GB/s)`** 已拿走 `98.3%` 收益的性价比拐点，直接否决收益 `< 0.15 pp` 的 NVLink 升级 |
+| **长上下文 Decode 策略反转**<br>DeepSeek-V3 H800 EP128 `4K→32K`<br>（*单卡/单层标定外推*） | 4K 下猛提 `2.39×` HBM 仅换来 **`1.29×`** TPOT（受刚性底噪与 128-head BF16 MLA 算力上限限制）；将 4K 胜出的软件组合与 MTP 照搬到 32K 会**击穿 500 tok/s/GPU SLA**，MTP 更由正收益反转为倒退 **`-20% ~ -31%`** | 沙盘推演出**按上下文长度动态切换的路由策略**：4K 用 `CUDA Graph + RDMA 钩子削减 + FP4 权重 + MTP`（全栈降 TPOT **`-61.39%`**）；32K 及时关闭 MTP、以 **FlashMLA-FP8** 独占恢复 SLA 可行性并配合缩批，降 TPOT **`-66.32% ~ -73.29%`** |
+| **多目标冲突真机留出回测**<br>RTX 5090 D 实机服务<br>（*零重拟合真机留出实测*） | 盲目拉大上下文配额触发隐性 WDDM 显存溢页悬崖，吞噬投机解码收益；且高吞吐与低 TPOT 指向互斥配置 | 从单一自回归基线出发零重拟合推演，可区分配置两两排序 **`13/13 (100%)`** 命中真机，准确识破显存溢页悬崖（预测 `+18.96%` vs 实测 `+27.86%`），以 **`0.000%`** 选型损失同时命中真机吞吐赢家与 TPOT 赢家 |
+| **零提示外部 AI Agent 自主试错**<br>H800 Prefill + Decode 沙盘<br>（*无答案盲测闭环*） | 无人工先验提示与预设策略，仅读项目源码与起步器 | 外部 Coding Agent 借助沙盘净空、因果差分与外推护栏自主完成 **55 轮分支试错**，满分达成目标（**`100.0 / 100.0`**，0 违规），并主动生成按不确定度排序的**最小单卡微基准补测清单** |
+
+> 完整实验数据与离线复现见 [What-If 沙盘验证报告](experiments/whatif/V05C_WHATIF_SANDBOX_RESULTS.md)，直接上手可运行起步器 [examples/whatif_h800_sandbox_starter.py](examples/whatif_h800_sandbox_starter.py)（或一键复算 `uv run --offline --no-project --with pytest --with simpy==4.1.2 python -m pytest -q tests/research/test_v05c_whatif_studies.py`）。
+
+### 3. 更多单机留出与集群验证亮点
 
 - **约束 DSE 与跨模型迁移（RTX 5090 D 实机留出）**：12 候选 3D 约束 DSE 达到 `K=2` 选型损失 **`0.000%`**（搜索缩减 `83.33%`、端到端 MAPE `2.56%`）；同引擎跨模型迁移（`Qwen3.8-27B → DeepSeek-R1-32B`）显存 MAPE **`1.47%`**，仅补测 1 个探针后 TPOT MAPE 降至 **`3.47%`**。
 - **超长上下文与分层缓存（8K–502K 真实 Coding Agent 实机）**：16 组运行 `0` OOM，500K/8K 扩展斜率误差 **`2.57%`**，支持 Radix 树页级尾部驱逐、混合 SSM 延迟分叉检查点及 L2 Swap/Recompute 抢占。
-- **PD 分离、在线迁移与零提示外部 Agent（公开基准 + 盲测复现）**：精确复现 `pd-bench` 公开 24 卡 `1P2D` 锚点并定位 RDMA 降速反转拐点；Llumnix 两阶段 Pre-copy 在 `4K → 128K` 扩展下停顿恒为 $O(1)$ 且断网零池泄漏；零提示外部 Coding Agent 仅凭文档与目录自主完成 4 卡集群选型，选型损失 **`0.000%`**。
-- **标定基线 What-If 反事实沙盘与策略发现**：支持重叠感知关键路径净空、父子重叠吸收归因与外推漂移护栏；在归档 RTX 5090 D 留出反事实回测中零重拟合达成 **`13/13 (100%)`** 可区分对方向一致与 **`0.000%`** 多目标冲突赢家选型损失；零提示外部 Coding Agent 在标定 H800 沙盘中自主完成 55 轮试错并发现重叠崖、1.5× IB 拐点与 4K→32K 策略反转（实评 **`100.0 / 100.0`**，详见 [What-If 沙盘验证报告](experiments/whatif/V05C_WHATIF_SANDBOX_RESULTS.md)）。
-
-> 完整数据、证据边界与离线复现入口见 [多机集群与公开基准验证报告](experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)（可一键运行 `uv run --offline --no-project --with pytest --with simpy==4.1.2 python -m pytest -q tests/research/test_v05b_cluster_studies.py` 离线复算）。
+- **PD 分离、在线迁移与集群选型（公开基准 + 盲测复现）**：精确复现 `pd-bench` 公开 24 卡 `1P2D` 锚点并定位 RDMA 降速反转拐点；Llumnix 两阶段 Pre-copy 在 `4K → 128K` 扩展下停顿恒为 $O(1)$ 且断网零池泄漏；零提示外部 Coding Agent 仅凭文档与目录自主完成 4 卡集群选型，选型损失 **`0.000%`**（详见 [多机集群与公开基准验证报告](experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)）。
 
 <a id="why-infrarig"></a>
 ## 🎯 为什么选择 InfraRig？
