@@ -1,0 +1,267 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 692" width="1160" height="692" fill="none">
+  <defs>
+    <marker id="arr-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0284C7"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669"/>
+    </marker>
+    <linearGradient id="hdr-grad" x1="0" y1="0" x2="1160" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E3A5F"/>
+    </linearGradient>
+    <style>
+      .sans { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Outer Card -->
+  <rect x="2" y="2" width="1156" height="688" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <path d="M 16 2 H 1144 Q 1158 2 1158 16 V 62 H 2 V 16 Q 2 2 16 2 Z" fill="url(#hdr-grad)"/>
+  <text x="24" y="30" class="sans" font-size="18" font-weight="700" fill="#F8FAFC">InfraRig Standard-Block Simulation Models &amp; Agent What-If Exploration Loop</text>
+  <text x="24" y="50" class="sans" font-size="12" fill="#94A3B8">Exact-Rational Multi-Stream DES Topologies (DeepSeek-V3 H800 EP32 Prefill &amp; EP128 Decode) Coupled to Iterative Causal Sandbox</text>
+  <rect x="944" y="18" width="192" height="28" rx="14" fill="#0EA5E9" fill-opacity="0.2" stroke="#38BDF8" stroke-width="1"/>
+  <text x="1040" y="36" text-anchor="middle" class="mono" font-size="11.5" font-weight="600" fill="#E0F2FE">Heap == SimPy Bit-Exact</text>
+
+  <!-- ========================================================= -->
+  <!-- PANEL A: Multi-Node EP32 Prefill Dual-Stream Overlap DAG  -->
+  <!-- ========================================================= -->
+  <rect x="20" y="76" width="1120" height="232" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="36" y="99" class="sans" font-size="13.5" font-weight="700" fill="#0F172A">Model A · Multi-Node EP32 Prefill Dual-Stream Overlap Graph</text>
+  <text x="1124" y="99" text-anchor="end" class="mono" font-size="10.8" fill="#475569">4 Nodes · 61L · 16,384 tok/GPU · Wall 2095.8 ms (vs 2120.4 ms, -1.16%)</text>
+
+  <!-- Compute Stream Lane -->
+  <rect x="194" y="112" width="676" height="68" rx="8" fill="#E0F2FE" fill-opacity="0.55" stroke="#7DD3FC" stroke-width="1" stroke-dasharray="5 3"/>
+  <text x="204" y="126" class="sans" font-size="10.5" font-weight="700" fill="#0369A1">COMPUTE STREAM (Dominant · 1940.8 ms · Slack to Flip = 317.4 ms)</text>
+
+  <!-- Comm Stream Lane -->
+  <rect x="194" y="188" width="676" height="68" rx="8" fill="#FEF3C7" fill-opacity="0.6" stroke="#FCD34D" stroke-width="1" stroke-dasharray="5 3"/>
+  <text x="204" y="202" class="sans" font-size="10.5" font-weight="700" fill="#B45309">COMM STREAM (Subordinate · 91.2% Overlapped behind Compute · 53 Overlapped Layers)</text>
+
+  <!-- Entry: drv + fork -->
+  <rect x="34" y="156" width="70" height="44" rx="7" fill="#FFFFFF" stroke="#64748B" stroke-width="1.4"/>
+  <text x="69" y="175" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#1E293B">drv</text>
+  <text x="69" y="190" text-anchor="middle" class="sans" font-size="9.5" fill="#64748B">step_driver</text>
+
+  <rect x="118" y="156" width="64" height="44" rx="7" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5"/>
+  <text x="150" y="175" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#3730A3">fork</text>
+  <text x="150" y="190" text-anchor="middle" class="mono" font-size="8.8" fill="#4F46E5">batch_fork</text>
+
+  <!-- Compute blocks -->
+  <g>
+    <rect x="204" y="133" width="84" height="40" rx="6" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.3"/>
+    <text x="246" y="149" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#0F172A">launch</text>
+    <text x="246" y="164" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">launch_oh@1</text>
+
+    <rect x="302" y="133" width="96" height="40" rx="6" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.3"/>
+    <text x="350" y="149" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#0F172A">attn (MLA)</text>
+    <text x="350" y="164" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">gqa_attn@1</text>
+
+    <rect x="412" y="133" width="112" height="40" rx="6" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.3"/>
+    <text x="468" y="149" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#0F172A">mla_proj+ffn</text>
+    <text x="468" y="164" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">gemm_op@1 (×2)</text>
+
+    <rect x="538" y="131" width="128" height="44" rx="6" fill="#0EA5E9" fill-opacity="0.16" stroke="#0284C7" stroke-width="2"/>
+    <text x="602" y="148" text-anchor="middle" class="mono" font-size="10.2" font-weight="700" fill="#0C4A6E">moe (#1 Lever)</text>
+    <text x="602" y="163" text-anchor="middle" class="mono" font-size="8.5" fill="#0369A1">grouped_moe@1 · 780ms</text>
+
+    <rect x="680" y="133" width="90" height="40" rx="6" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.3"/>
+    <text x="725" y="149" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#0F172A">elem glue</text>
+    <text x="725" y="164" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">elem_op@1</text>
+
+    <rect x="784" y="133" width="76" height="40" rx="6" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.3"/>
+    <text x="822" y="149" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#0F172A">router</text>
+    <text x="822" y="164" text-anchor="middle" class="mono" font-size="8.5" fill="#475569">gemm_op@1</text>
+  </g>
+
+  <!-- Comm blocks -->
+  <g>
+    <rect x="234" y="209" width="176" height="40" rx="6" fill="#FFFFFF" stroke="#D97706" stroke-width="1.4"/>
+    <text x="322" y="225" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#78350F">ep_dispatch (ov)</text>
+    <text x="322" y="240" text-anchor="middle" class="mono" font-size="8.5" fill="#B45309">hier_collective@1 (NVL+IB)</text>
+
+    <rect x="442" y="208" width="214" height="42" rx="6" fill="#FEE2E2" stroke="#DC2626" stroke-width="1.8"/>
+    <text x="549" y="224" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#991B1B">ep_combine (Overlap Trap!)</text>
+    <text x="549" y="239" text-anchor="middle" class="mono" font-size="8.5" fill="#B91C1C">hier_collective@1 · 91.4% hidden</text>
+
+    <rect x="688" y="209" width="150" height="40" rx="6" fill="#FFFFFF" stroke="#D97706" stroke-width="1.4"/>
+    <text x="763" y="225" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#78350F">ep_notify (ov)</text>
+    <text x="763" y="240" text-anchor="middle" class="mono" font-size="8.5" fill="#B45309">launch_overhead_op@1</text>
+  </g>
+
+  <!-- Join + Exposed Tail + Finish -->
+  <rect x="884" y="156" width="58" height="44" rx="7" fill="#EEF2FF" stroke="#6366F1" stroke-width="1.5"/>
+  <text x="913" y="175" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#3730A3">join</text>
+  <text x="913" y="190" text-anchor="middle" class="mono" font-size="8.5" fill="#4F46E5">batch_join</text>
+
+  <rect x="956" y="148" width="104" height="60" rx="7" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.5"/>
+  <text x="1008" y="166" text-anchor="middle" class="sans" font-size="9.5" font-weight="700" fill="#92400E">Exposed Tail</text>
+  <text x="1008" y="180" text-anchor="middle" class="mono" font-size="8.8" fill="#B45309">disp+comb+ntf</text>
+  <text x="1008" y="195" text-anchor="middle" class="mono" font-size="8.5" fill="#78350F">(5/58 layers)</text>
+
+  <rect x="1074" y="156" width="52" height="44" rx="7" fill="#FFFFFF" stroke="#64748B" stroke-width="1.4"/>
+  <text x="1100" y="175" text-anchor="middle" class="mono" font-size="10.5" font-weight="700" fill="#1E293B">fin</text>
+  <text x="1100" y="190" text-anchor="middle" class="sans" font-size="8.8" fill="#64748B">finish</text>
+
+  <!-- Prefill Arrows -->
+  <line x1="104" y1="178" x2="117" y2="178" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-dark)"/>
+  <path d="M 182 168 H 192 V 153 H 203" stroke="#0284C7" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <path d="M 182 188 H 192 V 229 H 233" stroke="#D97706" stroke-width="1.6" marker-end="url(#arr-amber)"/>
+  <line x1="288" y1="153" x2="301" y2="153" stroke="#0284C7" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <line x1="398" y1="153" x2="411" y2="153" stroke="#0284C7" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <line x1="524" y1="153" x2="537" y2="153" stroke="#0284C7" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <line x1="666" y1="153" x2="679" y2="153" stroke="#0284C7" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <line x1="770" y1="153" x2="783" y2="153" stroke="#0284C7" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+  <line x1="410" y1="229" x2="441" y2="229" stroke="#D97706" stroke-width="1.5" marker-end="url(#arr-amber)"/>
+  <line x1="656" y1="229" x2="687" y2="229" stroke="#D97706" stroke-width="1.5" marker-end="url(#arr-amber)"/>
+  <path d="M 860 153 H 874 V 168 H 883" stroke="#0284C7" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <path d="M 838 229 H 874 V 188 H 883" stroke="#D97706" stroke-width="1.6" marker-end="url(#arr-amber)"/>
+  <line x1="942" y1="178" x2="955" y2="178" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-dark)"/>
+  <line x1="1060" y1="178" x2="1073" y2="178" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-dark)"/>
+
+  <!-- Bottom Insight Pill in Panel A -->
+  <rect x="34" y="266" width="1092" height="30" rx="6" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1"/>
+  <text x="580" y="285" text-anchor="middle" class="sans" font-size="10.8" font-weight="600" fill="#1E40AF">Causal Discovery: IB 2x alone +3.20% (689.8 ms absorbed) | FP4 alone +17.85% (comm cliff) | FP4+IB 2x +38.38% (+17.33 pp synergy) | Full +63.68% (1.5x IB = 98.3%)</text>
+
+  <!-- ========================================================= -->
+  <!-- PANEL B (Left): EP128 Decode Pipeline + 4K->32K Reversal  -->
+  <!-- ========================================================= -->
+  <rect x="20" y="322" width="714" height="192" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="36" y="345" class="sans" font-size="13.5" font-weight="700" fill="#0F172A">Model B · EP128 Decode Pipeline (4K -&gt; 32K Flip)</text>
+  <text x="720" y="345" text-anchor="end" class="mono" font-size="10.3" fill="#475569">60L · 128 reqs/GPU · 97.96 ms (+2.15%)</text>
+
+  <!-- Row 1 of Decode Pipeline -->
+  <rect x="36" y="360" width="74" height="42" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3"/>
+  <text x="73" y="377" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#1E293B">drv+launch</text>
+  <text x="73" y="392" text-anchor="middle" class="mono" font-size="8.2" fill="#64748B">CUDA Graph</text>
+
+  <rect x="124" y="358" width="154" height="46" rx="6" fill="#DBEAFE" stroke="#2563EB" stroke-width="1.8"/>
+  <text x="201" y="375" text-anchor="middle" class="mono" font-size="10" font-weight="700" fill="#1E3A8A">attn (Shared MLA)</text>
+  <text x="201" y="391" text-anchor="middle" class="mono" font-size="8.5" fill="#1D4ED8">33.8% @4K -&gt; 79.5% @32K</text>
+
+  <rect x="292" y="360" width="126" height="42" rx="6" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.3"/>
+  <text x="355" y="377" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#0F172A">mla_fp8 + bmm</text>
+  <text x="355" y="392" text-anchor="middle" class="mono" font-size="8.2" fill="#475569">gemm_op@1 (×3)</text>
+
+  <rect x="432" y="360" width="136" height="42" rx="6" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.3"/>
+  <text x="500" y="377" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#0F172A">routed+shared MoE</text>
+  <text x="500" y="392" text-anchor="middle" class="mono" font-size="8.2" fill="#475569">grouped_moe@1</text>
+
+  <rect x="582" y="360" width="138" height="42" rx="6" fill="#FEF3C7" stroke="#D97706" stroke-width="1.5"/>
+  <text x="651" y="377" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#92400E">elem + ep_hooks</text>
+  <text x="651" y="392" text-anchor="middle" class="mono" font-size="8.2" fill="#B45309">~30 ms rigid floor</text>
+
+  <!-- Row 2 of Decode Pipeline -->
+  <rect x="38" y="418" width="146" height="40" rx="6" fill="#FCE7F3" stroke="#DB2777" stroke-width="1.5"/>
+  <text x="111" y="434" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#9D174D">mtp_draft (optional)</text>
+  <text x="111" y="449" text-anchor="middle" class="mono" font-size="8.3" fill="#BE185D">4K win &lt;-&gt; 32K trap!</text>
+
+  <rect x="198" y="418" width="90" height="40" rx="6" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3"/>
+  <text x="243" y="434" text-anchor="middle" class="mono" font-size="9.5" font-weight="700" fill="#1E293B">lm_rtr+fin</text>
+  <text x="243" y="449" text-anchor="middle" class="mono" font-size="8.3" fill="#64748B">step_finish</text>
+
+  <!-- Decode Regime Flip Callout Card -->
+  <rect x="304" y="414" width="416" height="48" rx="7" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.2"/>
+  <text x="316" y="432" class="sans" font-size="10.8" font-weight="700" fill="#065F46">4K KV: Graph + Hook -55% + FP4 W + MTP (-61.4% TPOT)</text>
+  <text x="316" y="451" class="sans" font-size="10.8" font-weight="700" fill="#047857">32K KV: Drop MTP + FlashMLA-FP8 + bs32 (-66.3% ~ -73.3%)</text>
+
+  <!-- Decode Bottom Note -->
+  <rect x="34" y="472" width="686" height="28" rx="6" fill="#FFF7ED" stroke="#FED7AA" stroke-width="1"/>
+  <text x="377" y="490" text-anchor="middle" class="sans" font-size="10.2" font-weight="600" fill="#9A3412">Physics: BF16 128-head MLA AI = 241.8 FLOP/B (compute-bound); FlashMLA-FP8 unlocks 2x MMA + HBM scaling</text>
+
+  <!-- Decode Arrows -->
+  <line x1="110" y1="381" x2="123" y2="381" stroke="#475569" stroke-width="1.4" marker-end="url(#arr-dark)"/>
+  <line x1="278" y1="381" x2="291" y2="381" stroke="#475569" stroke-width="1.4" marker-end="url(#arr-dark)"/>
+  <line x1="418" y1="381" x2="431" y2="381" stroke="#475569" stroke-width="1.4" marker-end="url(#arr-dark)"/>
+  <line x1="568" y1="381" x2="581" y2="381" stroke="#475569" stroke-width="1.4" marker-end="url(#arr-dark)"/>
+  <path d="M 651 402 V 409 H 27 V 438 H 37" stroke="#64748B" stroke-width="1.3" stroke-dasharray="3 2" marker-end="url(#arr-dark)"/>
+  <line x1="184" y1="438" x2="197" y2="438" stroke="#475569" stroke-width="1.4" marker-end="url(#arr-dark)"/>
+
+  <!-- ========================================================= -->
+  <!-- PANEL C (Right): Shared Physical Resources & Flow Solver  -->
+  <!-- ========================================================= -->
+  <rect x="748" y="322" width="392" height="192" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="764" y="345" class="sans" font-size="13.5" font-weight="700" fill="#0F172A">Shared Physical Resources (Vendor-Neutral)</text>
+  <text x="764" y="362" class="sans" font-size="10.8" fill="#64748B">Concurrent ops bind by role &amp; contend via exact Fraction flows</text>
+
+  <!-- 4 Resource Cards (2x2 grid) -->
+  <rect x="764" y="374" width="174" height="54" rx="7" fill="#FFFFFF" stroke="#0EA5E9" stroke-width="1.4"/>
+  <text x="776" y="393" class="mono" font-size="11" font-weight="700" fill="#0369A1">comp (compute)</text>
+  <text x="776" y="409" class="mono" font-size="9.5" fill="#334155">989,000 FLOP/ns</text>
+  <text x="776" y="422" class="sans" font-size="9" fill="#64748B">FP8 / FP4 precision_mult</text>
+
+  <rect x="950" y="374" width="174" height="54" rx="7" fill="#FFFFFF" stroke="#10B981" stroke-width="1.4"/>
+  <text x="962" y="393" class="mono" font-size="11" font-weight="700" fill="#047857">mem (memory)</text>
+  <text x="962" y="409" class="mono" font-size="9.5" fill="#334155">3,350 -&gt; 8,000 B/ns</text>
+  <text x="962" y="422" class="sans" font-size="9" fill="#64748B">HBM weights + KV + glue</text>
+
+  <rect x="764" y="438" width="174" height="54" rx="7" fill="#FFFFFF" stroke="#8B5CF6" stroke-width="1.4"/>
+  <text x="776" y="457" class="mono" font-size="11" font-weight="700" fill="#6D28D9">nvl (intra_link)</text>
+  <text x="776" y="473" class="mono" font-size="9.5" fill="#334155">145 B/ns (NVLink)</text>
+  <text x="776" y="486" class="sans" font-size="9" fill="#64748B">2x upgrade &lt; 0.15 pp gain</text>
+
+  <rect x="950" y="438" width="174" height="54" rx="7" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.6"/>
+  <text x="962" y="457" class="mono" font-size="11" font-weight="700" fill="#B45309">ib (inter_link)</text>
+  <text x="962" y="473" class="mono" font-size="9.5" fill="#334155">38 -&gt; 57 / 76 B/ns</text>
+  <text x="962" y="486" class="sans" font-size="9" fill="#92400E">57 B/ns knee = 98.3% gain</text>
+
+  <!-- ========================================================= -->
+  <!-- PANEL D (Bottom): Closed-Loop Agent What-If Sandbox       -->
+  <!-- ========================================================= -->
+  <rect x="20" y="528" width="1120" height="148" rx="10" fill="#F0FDF4" stroke="#86EFAC" stroke-width="1.4"/>
+  <text x="36" y="551" class="sans" font-size="13.5" font-weight="700" fill="#14532D">Closed-Loop Agent / Engineer What-If Sandbox (WhatIfSandbox + WhatIfLedger Schema v1)</text>
+  <text x="1124" y="551" text-anchor="end" class="mono" font-size="10.8" font-weight="600" fill="#166534">Zero-Hint External Agent: 55 Trials -&gt; 100.0 / 100.0</text>
+
+  <!-- 5 Loop Step Boxes -->
+  <g>
+    <rect x="36" y="564" width="198" height="68" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.4"/>
+    <text x="48" y="582" class="sans" font-size="11" font-weight="700" fill="#065F46">1. Diagnose Headroom</text>
+    <text x="48" y="598" class="mono" font-size="9" fill="#334155">diagnose_headroom()</text>
+    <text x="48" y="614" class="sans" font-size="9.5" fill="#475569">Rank #1 lever, slack_to_flip</text>
+    <text x="48" y="626" class="sans" font-size="9.5" fill="#475569">&amp; flag hidden_subordinate</text>
+
+    <rect x="258" y="564" width="198" height="68" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.4"/>
+    <text x="270" y="582" class="sans" font-size="11" font-weight="700" fill="#065F46">2. Mutate &amp; Simulate</text>
+    <text x="270" y="598" class="mono" font-size="9" fill="#334155">try_changes / try_model</text>
+    <text x="270" y="614" class="sans" font-size="9.5" fill="#475569">Branch parent configs within</text>
+    <text x="270" y="626" class="sans" font-size="9.5" fill="#475569">physical bounds (Heap==SimPy)</text>
+
+    <rect x="480" y="564" width="198" height="68" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.4"/>
+    <text x="492" y="582" class="sans" font-size="11" font-weight="700" fill="#065F46">3. Causal Attribution</text>
+    <text x="492" y="598" class="mono" font-size="9" fill="#334155">compare_trial_delta()</text>
+    <text x="492" y="614" class="sans" font-size="9.5" fill="#475569">Overlap absorption, bottleneck</text>
+    <text x="492" y="626" class="sans" font-size="9.5" fill="#475569">shift &amp; k-way synergy (+pp)</text>
+
+    <rect x="702" y="564" width="198" height="68" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.5"/>
+    <text x="714" y="582" class="sans" font-size="11" font-weight="700" fill="#92400E">4. Drift Guardrail</text>
+    <text x="714" y="598" class="mono" font-size="9" fill="#334155">CalibrationEnvelope</text>
+    <text x="714" y="614" class="sans" font-size="9.5" fill="#475569">Flag kernel_regime_break &amp;</text>
+    <text x="714" y="626" class="sans" font-size="9.5" fill="#475569">run try_with_uncertainty()</text>
+
+    <rect x="924" y="564" width="200" height="68" rx="8" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.5"/>
+    <text x="936" y="582" class="sans" font-size="11" font-weight="700" fill="#075985">5. Strategy &amp; Probes</text>
+    <text x="936" y="598" class="mono" font-size="9" fill="#334155">WhatIfLedger + CLI SVG</text>
+    <text x="936" y="614" class="sans" font-size="9.5" fill="#475569">Pareto front, trap log &amp; P0</text>
+    <text x="936" y="626" class="sans" font-size="9.5" fill="#475569">single-GPU verification probes</text>
+  </g>
+
+  <!-- Step arrows -->
+  <line x1="234" y1="598" x2="257" y2="598" stroke="#059669" stroke-width="1.7" marker-end="url(#arr-green)"/>
+  <line x1="456" y1="598" x2="479" y2="598" stroke="#059669" stroke-width="1.7" marker-end="url(#arr-green)"/>
+  <line x1="678" y1="598" x2="701" y2="598" stroke="#059669" stroke-width="1.7" marker-end="url(#arr-green)"/>
+  <line x1="900" y1="598" x2="923" y2="598" stroke="#059669" stroke-width="1.7" marker-end="url(#arr-green)"/>
+
+  <!-- Feedback Loop Arrow -->
+  <path d="M 1024 632 V 656 H 135 V 634" stroke="#059669" stroke-width="1.6" stroke-dasharray="6 3" marker-end="url(#arr-green)"/>
+  <rect x="395" y="645" width="370" height="22" rx="11" fill="#DCFCE7" stroke="#86EFAC" stroke-width="1"/>
+  <text x="580" y="660" text-anchor="middle" class="sans" font-size="10.3" font-weight="700" fill="#166534">Iterative Hypothesis Refinement (Multi-Round Branching)</text>
+</svg>

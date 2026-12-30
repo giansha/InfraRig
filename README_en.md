@@ -65,6 +65,12 @@ Cross-checked against real H800 Chrome traces from `deepseek-ai/profile-data` (P
 
 Once a baseline is calibrated, InfraRig's **What-If Iterative Sandbox (`WhatIfSandbox`)** lets engineers and AI agents iterate through optimization hypotheses before committing cluster time—providing **overlap-aware critical-path headroom**, **parallel-stream absorption attribution**, and **extrapolation drift guardrails** that separate validated gains from assumptions needing single-GPU microbenchmarks:
 
+<p align="center">
+  <img src="docs/assets/whatif_simulation_model.svg" alt="InfraRig Standard-Block Simulation Models and Agent What-If Exploration Loop" width="100%">
+</p>
+
+> Standard-block DES topologies used in the studies and blind Agent trial above: **Model A** models EP32 Prefill dual-stream overlap via `batch_fork@1` / `batch_join@1` (dominant Compute stream vs. 91.2%-overlapped `hier_collective@1` Comm stream plus 5/58 exposed boundary tail); **Model B** captures EP128 Decode with shared-latent MLA, the `~30 ms` RDMA-hook rigid floor, and optional MTP; shared vendor-neutral physical resources contend via exact `Fraction` flows beneath the 5-step iterative sandbox loop.
+
 | Scenario & Evidence Boundary | Why Naive Intuition Fails | Winning Strategy Discovered in the Sandbox |
 |---|---|---|
 | **Overlapped Prefill Compute & Comm**<br>DeepSeek-V3 H800 EP32<br>(*Single-GPU / 1-Layer Extrapolation*) | Doubling IB for the largest kernel yields only **`+3.20%`** (`689.8 ms` hidden behind parallel compute); switching to FP4 alone hits the comm cliff at **`+17.85%`** | Flags overlap traps upfront and pairs across streams: **`FP4 + 2× IB`** unlocks **`+17.33 pp`** super-additive synergy and **`+63.68%`** full-stack throughput (`12,796 tok/s/GPU`); pinpoints the **`1.5× IB (57 GB/s)`** knee capturing `98.3%` of full gain and rules out a 2× NVLink upgrade (`< 0.15 pp`) |
