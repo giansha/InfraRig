@@ -182,51 +182,36 @@ python -m infrarig.research --help
 <a id="calibration"></a>
 ## 🔬 本机环境评估、标定外推与 What-If 优化闭环
 
-运行 [examples/local_env_advisor.py](examples/local_env_advisor.py)（纯标准库自动探测 `nvidia-smi` 与系统内存；附加 `--preset campus-target` 可离线复现以下 **RTX 5090 D** 工作站全流程），一次串通**硬件探测 → 可部署模型与显存评估 → 100% Roofline 差距 → 单卡标定基线误差 → What-If 优化推演 → 应用后实测误差**：
+以一台 **RTX 5090 D 工作站**（`32,607 MiB` 显存、`PCIe Gen5 x16`、`63.37 GiB` 内存、WSL2）上的 **128K 共享前缀 + 6 请求错峰并发长上下文负载**（每轮 `614,400` prompt tokens，峰值唯一 KV `221,952` tokens）为例，完整演示从**硬件探测 → 量化显存评估 → Roofline 理论上限 → Qwen4 单卡/单层锚点标定外推 → Agent 盲测 What-If 推演 → 应用新策略真机实测**的全流程：
 
-```text
-=== [1] Hardware Probe ===
-gpu     : NVIDIA GeForce RTX 5090 D (32,607 MiB VRAM, 32,187 MiB free, driver 621.47)
-cpu/ram : Intel(R) Core(TM) Ultra 7 265K (20 threads) · 63.37 GiB RAM
+<p align="center">
+  <img src="docs/assets/local_longctx_advisor_model.svg" alt="RTX 5090 D 超长上下文混合推理仿真建模图与 6 步本地评估闭环" width="100%">
+</p>
 
-=== [2] Deployable Models & Quantization Tiers (estimate_memory_budget) ===
-model_and_quant                    weights_GiB est_total_GiB headroom_GiB  deploy?
-Llama-3-8B (BF16)                        13.98         17.98        13.86      YES
-DeepSeek-R1-32B (W4A16)                  16.44         22.44         9.41      YES
-Qwen4-35B-A3B (NVFP4)                    18.19         21.01        10.83      YES
-Qwen4-35B-A3B (NVFP4 + DFlash2)          18.19         23.11         8.73      YES
-Qwen4-35B-A3B (FP8)                      31.89         35.26        -3.41 NO (OOM)
-Qwen4-35B-A3B (BF16)                     63.20         67.81       -35.97 NO (OOM)
+1. **探测当前硬件**：实时读取 `NVIDIA GeForce RTX 5090 D`（`32,607 MiB`、max SM `3090 MHz`、`575 W`、`PCIe Gen5 x16`）、`Core Ultra 7 265K`（20 线程）与 `63.37 GiB` 宿主机内存（WSL2 `50 GiB`）。
+2. **评估可部署模型与量化档位（含显存余量）**：基于 `ModelArch.from_hf_config()` + `QuantPolicy` + `RecurrentStateMemorySpec` + `RuntimeMemorySpec`（按 `92%` 可用预算 `29,998 MiB` 与软水位 `29,346 MiB` 核算）：
+   - `Qwen4-35B-A3B` **BF16**（`68–76 GiB`）与 **FP8**（`36–40 GiB`）直接判 **OOM**；
+   - **NVFP4 MoE + FP4 KV**（主 KV `5,760 B/tok` + 压缩稀疏索引 `320 B/tok`，有效页大小 `64`）在 `262K` KV 池下空载实测 **`26.0 GiB`**，叠加 **DFlash2 投机草稿模型**后空载 **`27.8–29.0 GiB`**（`524K` KV 池空载 **`29.6 GiB`** 已越过软水位）。跨 7 组真机实测的**峰值显存预测 MAPE 仅 `0.75%`**。
+3. **预测性能与 100% Roofline 理论上限差距**：在同负载下，`EfficiencySpec.roofline()` 给出纯自回归理论上限 **`9.02 s`**（默认解析基线 **`15.90 s`**，算子效率 **`59.15%`**、活跃系统效率 **`44.43%`**），叠加 DFlash2 后的理论上限为 **`7.39 s`**。
+4. **Qwen4 单卡/单层锚点标定外推 → 实测误差**：仅向零提示盲测 Agent 提供**单流（并发=1）锚点**（自回归 `128K` 单请求 + DFlash2 并发=1 空载与接受率分布，**不提供任何并发≥2 或 `524K` 实测**）。外推对比自回归基线（`262K` 池、`chunk=2048`、并发 `1`）：预测 **`13.94 s`** vs 实测 **`14.93 s`**（`-6.6%`）；DFlash2 单流（`chunk=4096`、并发 `1`）：预测 **`10.67 s`** vs 实测 **`11.50 s`**（`-7.2%`），TPOT **`2.49` vs `2.68 ms/tok`**。
+5. **Agent 沙盘 What-If 推演 → 主动避坑并发现 2 个更优新方案**：
+   - **自动揪出 3 个隐蔽陷阱**：(a) 默认 `11` 个循环状态槽在投机模式每请求占 `5` 槽下，会静默把配置的并发 `4` 截断成有效并发 **`2`**；(b) 将状态槽扩到 `21` 虽可解锁真并发 `4`，但额外增加 **`+1,020 MiB`** 显存，搭配大 `chunk=8192` 会冲过软水位触发冷启动溢页悬崖；(c) `524K` KV 池空载已超线（`TRANSIENT_SPILL`）。
+   - **沙盘新推荐的 2 个零溢页优化方案（具体做法）**：
+     - **主推均衡赢家（零溢页 + 最快冷启动 + 更低 TPOT）**：保持 `262K` KV 池与默认 **`11` 个循环状态槽**，开启 **DFlash2 投机解码**，显式将并发上限设为 **`2`**，并把分块预填充大小从 `8192` **收紧至 `4096`**——在不增加状态池显存税的前提下将峰值压回软水位线以下。
+     - **零溢页高并发备选（最平冷启动曲线）**：将循环状态槽从 `11` **扩容至 `21`** 以真正解锁**并发 `4`**，同时将分块预填充大小**进一步降至 `2048`**，用更小的单步激活工作区抵消 `+1,020 MiB` 的状态池开销，保持峰值贴近软水位安全区。
+6. **应用优化策略 → RTX 5090 D 隔离真机实测对照**：
 
-=== [3] First-Principles Qwen4-35B-A3B-NVFP4 vs 100% Roofline (prompt=4096, out=128) ===
-tier                     TTFT_ms   TPOT_ms     tok_s  top_bottleneck
-roofline_100%              54.65     1.193     838.0  grouped_moe (38%)
-default_zero_fit_prior     91.65     1.634     611.9  grouped_moe (37%)
--> TPOT gap vs 100% Roofline: +36.9% (op_eff=69.5%, sys_eff=68.9%)
+| 配置方案（具体做法） | 来源 | 盲测稳态 / 实测稳态 (误差) | 盲测冷首轮 / 实测冷首轮 | 冷热落差 (`W0−Med`) | 盲测峰值 / 实测峰值 (误差) | 实测 TPOT | 风险分级（盲测） |
+|---|---|---:|---:|---:|---:|---:|---|
+| 自回归基线（`262K` 池、`chunk=2048`、并发 `1`） | 锚点 | `13.94 s / 14.93 s` (`-6.6%`) | `13.94 s / 15.39 s` | `+0.47 s` | `26.5 / 26.6 GiB` (`-0.32%`) | `6.07 ms` | `SAFE` |
+| DFlash2 单流（`262K` 池、`chunk=4096`、并发 `1`） | 锚点 | `10.67 s / 11.50 s` (`-7.2%`) | `10.67 s / 11.83 s` | `+0.33 s` | `28.7 / 29.0 GiB` (`-0.92%`) | **`2.68 ms`** | `TIGHT_JITTER` |
+| **DFlash2 主推（`262K` 池、`chunk=4096`、并发 `2`、`11` 槽）** | **新发现** | `10.20 s /` **`10.85 s`** (`-6.0%`) | `10.20 s /` **`11.44 s`** | **`+0.58 s`** | `28.9 /` **`29.2 GiB`** (`-1.07%`) | **`4.29 ms`** | `TIGHT_JITTER` |
+| DFlash2 大分块被截断（`chunk=8192`、配并发 `4` 但 `11` 槽→实为 `2`） | 对照 | `11.56 s / 11.21 s` (`+3.1%`) | `11.56 s / 12.86 s` | **`+1.65 s`** | `29.8 / 30.3 GiB` (`-1.57%`) | `4.39 ms` | `TRANSIENT_SPILL` |
+| **DFlash2 零溢页并发 4（`262K` 池、`chunk=2048`、并发 `4`、`21` 槽）** | **新发现** | `10.74 s /` **`11.51 s`** (`-6.8%`) | `10.74 s /` **`11.68 s`** | **`+0.16 s`** | `29.3 /` **`29.5 GiB`** (`-0.78%`) | `7.43 ms` | `TIGHT_JITTER` |
+| DFlash2 `524K` 陷阱（`524K` 池、`chunk=8192`、并发 `2`、`11` 槽） | 对照 | `10.10 s / 11.63 s` (`-13.2%`) | **`15.90 s / 16.00 s`** | **`+4.37 s`** | `31.3 / 31.2 GiB` (`+0.42%`) | `4.60 ms` | `TRANSIENT_SPILL` |
+| DFlash2 满并发峰值（`262K` 池、`chunk=8192`、并发 `4`、`21` 槽） | 对照 | `9.87 s /` **`10.17 s`** (`-2.9%`) | **`13.95 s / 13.07 s`** | **`+2.90 s`** | `30.6 / 30.5 GiB` (`+0.14%`) | `5.64 ms` | `TRANSIENT_SPILL` |
 
-=== [4] Qwen4 Single-GPU Calibrated Baseline vs Live RTX 5090 D (campus-target) ===
-workload: 4 simultaneous cold requests [2048, 4096, 8192, 12288] -> 128 out tok each
-baseline: ar_mt131k_c4096_cap2 (autoregressive, mt=131k, chunk=4096, cap=2)
-  makespan_ms  : pred  2721.11  obs  2745.27  err -0.88%
-  mean_tpot_ms : pred    7.506  obs    6.973  err +7.64%
-
-=== [5] What-If Counterfactual Optimization Exploration (WhatIfSandbox) ===
-candidate                    pred_mk  vs_base  pred_tpot  f_spill  note
-ar_mt524k_c8192_cap2         2793.58    +2.7%      7.596    0.116
-dflash_mt131k_c4096_cap2     1653.79   -39.2%      3.920    0.000
-dflash_mt131k_c8192_cap2     1645.54   -39.5%      3.903    0.000  makespan/goodput pick
-dflash_mt131k_c4096_cap1     1914.64   -29.6%      1.550    0.000  low-TPOT pick
-dflash_mt524k_c8192_cap2     2030.45   -25.4%      4.603    0.551  WDDM SPILL TRAP
-
-=== [6] Applied Strategies vs Live RTX 5090 D Measurements (Zero Refit) ===
-strategy                    pred_mk   obs_mk   mk_err pred_tpot obs_tpot  vs_base_mk
-ar_mt131k_c4096_cap2        2721.11  2745.27   -0.88%     7.506    6.973       +0.0%
-dflash_mt131k_c8192_cap2    1645.54  1416.84  +16.14%     3.904    1.527      -48.4%
-dflash_mt131k_c4096_cap1    1914.64  1781.40   +7.48%     1.550    1.295      -35.1%
-dflash_mt524k_c8192_cap2    2030.45  1964.12   +3.38%     4.603    1.704      -28.5%
-```
-
-> **证据边界说明**：第 1 步为 `campus-target` 主机实时探测；第 2–3 步为基于公开规格与默认效率先验的实测前推导（可随时传入 `CalibrationStore` CSV 微基准实测替代默认先验）；第 4–6 步对照 [v03b_multi_opt_reveal_observed.jsonl](experiments/qwen/data/v03b_multi_opt_reveal_observed.jsonl) 归档的 RTX 5090 D SGLang 真机实测。应用推荐策略后 makespan 降 **`-48.4%`**（Goodput `0.91 → 2.82 req/s`）、最低 TPOT 降 **`-81.4%`**，沙盘提前预警的 `mt=524k` 显存溢页陷阱实测比 `mt=131k` 慢 **`+38.6%`**。
+> **关键结果**：(1) **风险分级 `7/7` 全中**——零溢页组冷热落差均在 **`+0.16 ~ +0.58 s`**，瞬态溢页组均飙升至 **`+1.65 ~ +4.37 s`** 且与盲测 `f_cold` 严格同序；(2) 沙盘新推荐的「`chunk=4096` + 并发 `2` + `11` 槽」全面击败旧「`chunk=8192` + `11` 槽」方案（稳态快 **`363 ms`**、冷启动快 **`1,426 ms`**、省显存 **`1.0 GiB`**），且比「`chunk=8192` + `21` 槽并发 `4`」冷启动快 **`1,632 ms`（`-12.5%`）**、省显存 **`1.3 GiB`**、TPOT 低 **`23.9%`**；(3) 完整实验脚本与原始 JSON 见 [实测报告](experiments/qwen/LONGCTX_ADVISOR_LIVE_REPORT.md)、[盲测推演报告](experiments/qwen/LONGCTX_BLIND_AGENT_WHATIF.md) 与 [已知未闭合误差说明](docs/zh/ROADMAP.md#open-issues)。快速体验本机硬件评估可运行 [examples/local_env_advisor.py](examples/local_env_advisor.py)（`python -m examples.local_env_advisor --preset campus-target`）。
 
 <a id="examples"></a>
 ## 📂 可运行示例工作区

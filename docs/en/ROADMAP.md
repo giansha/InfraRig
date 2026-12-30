@@ -81,7 +81,20 @@ Atop the hardened `v0.4.2` single-node blocks and `v0.5a` colocation primitives,
 
 ---
 
-## 5. Historical Cases & Completed Validation Summary
+<a id="open-issues"></a>
+
+## 5. Open Issues & Decision-Impacting Regimes
+
+Following the 7-config RTX 5090 D ultra-long-context concurrent live runs and zero-hint blind agent reveal ([Live Report](../../experiments/qwen/LONGCTX_ADVISOR_LIVE_REPORT.md) · [Invariant Ablation](../../experiments/qwen/LONGCTX_INVARIANTS_ABLATION.md) · [Blind Agent Report](../../experiments/qwen/LONGCTX_BLIND_AGENT_WHATIF.md)), current models already deliver reliable ranking and risk gating for safe configuration selection (`7/7` risk tiers exact, peak VRAM MAPE `0.75%`, full-makespan MAPE `6.54%`). However, the following **3 open residuals** plus hardware follow-ups remain explicitly tracked:
+
+| Open Issue | Observed Error & Root Cause | When It Starts Affecting Decisions | Planned Next Step |
+|---|---|---|---|
+| **1. Elevated Mid-Wave Request TPOT at `cap=2/4`** | Mean TPOT overpredicts by `+68% to +128%`; per-request decomposition shows the finishing request is within `-0.1 to -0.3 ms`, while mid-wave requests stalled behind non-mixed `prefill_first` chunks incur `+15 to +22 ms` synthetic pause (total GPU work is unchanged, keeping round makespan accurate) | **Hard P99 TPOT / ITL SLA gating** (e.g., requiring every concurrent request TPOT ≤ 10 ms) or per-request Goodput calculations can falsely reject viable concurrency settings | Inspect upstream SGLang / vLLM chunked-prefill interleaving logic, add an optional closer decode-interleaving primitive in `batching.py`, and re-validate concurrent TPOT |
+| **2. Uniform Uncalibrated Operator Floor Bias** | Under default efficiency priors alone, all 4 zero-spill configs show a consistent `-6.0% to -7.2%` bias (spread `1.21 pp`, so speedup ratios stay closely aligned) | Comparing candidates limited by **heterogeneous bottlenecks** (e.g., MoE compute-bound vs. sparse attention or PCIe H2D-bound), where floor bias is no longer a shared multiplicative constant and rankings can shift | Inject runtime per-layer operator and ingress anchors via `CalibrationStore` without embedding target constants inside `infrarig/` defaults |
+| **3. Steady-State Residual Drag Beyond Soft VRAM Cap** | `MemorySpillRegime` with default `f_steady=0` captures cold-start `W0` cliffs accurately (`5/5` exact monotonic ordering with `f_cold`), but underestimates warmed steady-state drag past the soft paging watermark (e.g., `-13.2%` on `524K` steady median) | When an operator explicitly allows oversubscription and must rank **two `TRANSIENT_SPILL` configs against each other** purely on steady-state latency | Supply a runtime-measured `steady_retention_bps` to separate transient cold-load cliffs from sustained steady-state paging drag (never hardcoded into kernel defaults) |
+| **4. Physical Hardware Follow-Up Bounds** | Physical multi-node cluster reveal, clock-locked RTX 4070 Laptop `V2-new-shapes` rerun, and long-context L1 NVTX fine-grained profiling | Before claiming live multi-node empirical accuracy or closing 4070 clock-boost confounding | Execute under existing frozen protocols when target hardware windows are available |
+
+## 6. Historical Cases & Completed Validation Summary
 
 <a id="first-trial"></a>
 
@@ -140,7 +153,7 @@ Report analytical, zero-shot target, and calibrated paths separately under the [
 
 Keep Strata expert prefetch and multi-node MoE as structurally distinct transfer and cluster extrapolation checks. Fitting a known single-GPU case cannot establish predictive accuracy across hardware or multi-node clusters.
 
-## 6. Visualization & Human-Interactive Progression (L1 / L2 / L3)
+## 7. Visualization & Human-Interactive Progression (L1 / L2 / L3)
 
 L1–L3 here describe visualization only. Simulation and search always run independently through the CLI and Python workspaces. Until `v0.4.2` and `v0.5b` block contracts stabilize, keep L2/L3 web frontends and Phase 7 online bootstrap deferred and rely on zero-dependency L1 exports to avoid dual-surface maintenance churn during block evolution.
 
@@ -150,7 +163,7 @@ L1–L3 here describe visualization only. Simulation and search always run indep
 | **L2 · Read-Only Inspector & Review Workbench** | Lightweight local web viewer: click-through `@subsystem` drill-down, shared-resource highlighting, synchronized topology + trace timeline, real-vs-sim trace divergence locator, plus structural diff, competing hypothesis & measurement approval panels | v0.6 | Clarifies exact structural edits and supporting evidence during calibration & decision review |
 | **L3 · What-If Tuning & Visual Wiring** | Direct hardware/workload parameter sliders and per-subsystem granularity switches with instant re-simulation; standalone frontend topology inspector synced with Python workspaces once contracts stabilize | v0.6+ | Preserves "code/agent generates parameterized structure; canvas accelerates inspection and tuning" |
 
-## 7. Cross-Cutting Research & Engineering Principles
+## 8. Cross-Cutting Research & Engineering Principles
 
 - **Extract Proven Structural Invariants First**: When encountering new discrepancies, inspect upstream reference implementations per the [Simulator & Engine Source Survey](../research/en/SIMULATOR_SURVEY.md) and extract vendor-neutral, falsifiable exact-rational invariants rather than inventing empirical fudge constants or coupling external black-box libraries.
 - **End-to-End Traceability**: Models and reports trace back to block versions, hardware/software configs, traffic and fault regimes, timing definitions, calibration provenance, and correlation IDs.

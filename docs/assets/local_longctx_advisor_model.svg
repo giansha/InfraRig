@@ -1,0 +1,579 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 1020" width="1240" height="1020" fill="none">
+  <defs>
+    <marker id="arr-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#475569"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0284C7"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#DC2626"/>
+    </marker>
+    <linearGradient id="hdr-grad" x1="0" y1="0" x2="1240" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="58%" stop-color="#172E4D"/>
+      <stop offset="100%" stop-color="#1E3A5F"/>
+    </linearGradient>
+    <linearGradient id="gpu-die" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0284C7"/>
+      <stop offset="100%" stop-color="#0369A1"/>
+    </linearGradient>
+    <linearGradient id="hbm-top" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#34D399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="pcie-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="bar-safe" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="bar-warn" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#D97706"/>
+    </linearGradient>
+    <linearGradient id="bar-base" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#94A3B8"/>
+      <stop offset="100%" stop-color="#64748B"/>
+    </linearGradient>
+    <style>
+      .sans { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    </style>
+  </defs>
+
+  <!-- Outer Card -->
+  <rect x="2" y="2" width="1236" height="1016" rx="16" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <path d="M 18 2 H 1222 Q 1238 2 1238 18 V 64 H 2 V 18 Q 2 2 18 2 Z" fill="url(#hdr-grad)"/>
+  <g transform="translate(22, 13)">
+    <polygon points="18,3 33,11 18,19 3,11" fill="#38BDF8" fill-opacity="0.88"/>
+    <polygon points="3,11 18,19 18,35 3,27" fill="#0284C7"/>
+    <polygon points="18,19 33,11 33,27 18,35" fill="#0369A1"/>
+    <circle cx="18" cy="11" r="2.5" fill="#E0F2FE"/>
+    <path d="M 28 19 L 37 19 L 37 28" stroke="#34D399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="37" cy="28" r="2.2" fill="#34D399"/>
+  </g>
+  <text x="68" y="30" class="sans" font-size="18.2" font-weight="700" fill="#F8FAFC">Local GPU Long-Context Advisor · Full 22-Block Simulation Topology</text>
+  <text x="68" y="49" class="sans" font-size="11.6" fill="#94A3B8">RTX 5090 D (32 GiB) · Qwen4-35B-A3B (30L GDN + 10L QSA + 40L 256E MoE) + DFlash2 · 22 Blocks · 8 Shared Resources · 27 Links</text>
+
+  <!-- ========================================================================= -->
+  <!-- PANEL A: 6-Step Closed-Loop Advisor Pipeline                              -->
+  <!-- ========================================================================= -->
+  <rect x="18" y="74" width="1204" height="112" rx="11" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="34" y="94" class="sans" font-size="12.6" font-weight="700" fill="#0F172A">End-to-End Local Advisor Workflow</text>
+  <text x="1206" y="94" text-anchor="end" class="mono" font-size="9.8" fill="#64748B">Hardware Probe → Quant &amp; Roofline → 1-Stream Anchor → Agent What-If → Live RTX 5090 D Verify</text>
+
+  <!-- Step 1 -->
+  <g transform="translate(34, 103)">
+    <rect width="166" height="70" rx="8" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.4"/>
+    <circle cx="22" cy="22" r="12" fill="#E0F2FE"/>
+    <rect x="16" y="16" width="12" height="12" rx="2" fill="url(#gpu-die)"/>
+    <path d="M 18 13 V 16 M 22 13 V 16 M 26 13 V 16 M 18 28 V 31 M 22 28 V 31 M 26 28 V 31" stroke="#0284C7" stroke-width="1.1"/>
+    <text x="40" y="21" class="sans" font-size="10" font-weight="700" fill="#0369A1">1. Probe Host</text>
+    <text x="40" y="34" class="mono" font-size="8.6" fill="#475569">5090 D · 32.6 GiB</text>
+    <text x="12" y="51" class="sans" font-size="9" fill="#334155">PCIe Gen5 x16 · 575 W</text>
+    <text x="12" y="63" class="mono" font-size="8.3" fill="#64748B">63.4 GiB RAM · WSL2</text>
+  </g>
+  <line x1="201" y1="138" x2="225" y2="138" stroke="#0284C7" stroke-width="1.7" marker-end="url(#arr-blue)"/>
+
+  <!-- Step 2 -->
+  <g transform="translate(228, 103)">
+    <rect width="166" height="70" rx="8" fill="#FFFFFF" stroke="#059669" stroke-width="1.4"/>
+    <circle cx="22" cy="22" r="12" fill="#D1FAE5"/>
+    <rect x="14" y="15" width="16" height="4" rx="1" fill="#EF4444"/>
+    <rect x="14" y="20.5" width="16" height="4" rx="1" fill="#F59E0B"/>
+    <rect x="14" y="26" width="16" height="4" rx="1" fill="#10B981"/>
+    <text x="40" y="21" class="sans" font-size="10" font-weight="700" fill="#047857">2. Quant &amp; VRAM</text>
+    <text x="40" y="34" class="mono" font-size="8.6" fill="#475569">BF16 / FP8: OOM</text>
+    <text x="12" y="51" class="sans" font-size="9" fill="#334155">NVFP4 + FP4 KV fits</text>
+    <text x="12" y="63" class="mono" font-size="8.3" fill="#047857">Peak MAPE: 0.75% (7 cfg)</text>
+  </g>
+  <line x1="395" y1="138" x2="419" y2="138" stroke="#059669" stroke-width="1.7" marker-end="url(#arr-green)"/>
+
+  <!-- Step 3 -->
+  <g transform="translate(422, 103)">
+    <rect width="166" height="70" rx="8" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.4"/>
+    <circle cx="22" cy="22" r="12" fill="#EDE9FE"/>
+    <path d="M 14 29 V 15 M 14 29 H 30" stroke="#6D28D9" stroke-width="1.2"/>
+    <path d="M 15 28 L 21 19 H 29" stroke="#7C3AED" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="40" y="21" class="sans" font-size="10" font-weight="700" fill="#6D28D9">3. Roofline Gap</text>
+    <text x="40" y="34" class="mono" font-size="8.6" fill="#475569">AR Ceiling 9.02 s</text>
+    <text x="12" y="51" class="sans" font-size="9" fill="#334155">Op Eff 59% · Sys 44%</text>
+    <text x="12" y="63" class="mono" font-size="8.3" fill="#6D28D9">Spec Ceiling 7.39 s</text>
+  </g>
+  <line x1="589" y1="138" x2="613" y2="138" stroke="#7C3AED" stroke-width="1.7" marker-end="url(#arr-violet)"/>
+
+  <!-- Step 4 -->
+  <g transform="translate(616, 103)">
+    <rect width="166" height="70" rx="8" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.4"/>
+    <circle cx="22" cy="22" r="12" fill="#E0F2FE"/>
+    <circle cx="22" cy="22" r="7" stroke="#0284C7" stroke-width="1.4"/>
+    <circle cx="22" cy="22" r="2.2" fill="#0284C7"/>
+    <text x="40" y="21" class="sans" font-size="10" font-weight="700" fill="#0369A1">4. 1-Stream Anchor</text>
+    <text x="40" y="34" class="mono" font-size="8.6" fill="#475569">AR + Spec cap=1</text>
+    <text x="12" y="51" class="sans" font-size="9" fill="#334155">Zero concurrent fit</text>
+    <text x="12" y="63" class="mono" font-size="8.3" fill="#64748B">Full Err: -6.6% / -7.2%</text>
+  </g>
+  <line x1="783" y1="138" x2="807" y2="138" stroke="#D97706" stroke-width="1.7" marker-end="url(#arr-amber)"/>
+
+  <!-- Step 5 -->
+  <g transform="translate(810, 103)">
+    <rect width="176" height="70" rx="8" fill="#FFFBEB" stroke="#D97706" stroke-width="1.5"/>
+    <circle cx="22" cy="22" r="12" fill="#FEF3C7"/>
+    <circle cx="15" cy="22" r="2.2" fill="#D97706"/>
+    <path d="M 17 22 L 22 17 H 28 M 17 22 L 22 27 H 28" stroke="#D97706" stroke-width="1.5" stroke-linecap="round"/>
+    <circle cx="28" cy="17" r="2" fill="#059669"/>
+    <circle cx="28" cy="27" r="2" fill="#EF4444"/>
+    <text x="40" y="21" class="sans" font-size="10" font-weight="700" fill="#B45309">5. Agent What-If</text>
+    <text x="40" y="34" class="mono" font-size="8.6" fill="#78350F">Audit + Sandbox</text>
+    <text x="12" y="51" class="sans" font-size="9" fill="#334155">Catches cap &amp; spill traps</text>
+    <text x="12" y="63" class="mono" font-size="8.3" fill="#B45309">2 zero-spill picks found</text>
+  </g>
+  <line x1="987" y1="138" x2="1011" y2="138" stroke="#059669" stroke-width="1.7" marker-end="url(#arr-green)"/>
+
+  <!-- Step 6 -->
+  <g transform="translate(1014, 103)">
+    <rect width="192" height="70" rx="8" fill="#ECFDF5" stroke="#059669" stroke-width="1.5"/>
+    <circle cx="22" cy="22" r="12" fill="#A7F3D0"/>
+    <path d="M 16.5 22.5 L 20.5 26.5 L 27.5 18" stroke="#047857" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="40" y="21" class="sans" font-size="10" font-weight="700" fill="#047857">6. Live Verification</text>
+    <text x="40" y="34" class="mono" font-size="8.6" fill="#065F46">7 isolated configs</text>
+    <text x="12" y="51" class="sans" font-size="9" fill="#064E3B">7/7 risk tiers matched</text>
+    <text x="12" y="63" class="mono" font-size="8.3" fill="#047857">W0 -12.5% vs peak cfg</text>
+  </g>
+
+  <!-- ========================================================================= -->
+  <!-- PANEL B: EXACT 22-COMPONENT + 8-RESOURCE SIMULATION MODEL TOPOLOGY        -->
+  <!-- ========================================================================= -->
+  <rect x="18" y="196" width="1204" height="398" rx="11" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="34" y="216" class="sans" font-size="12.8" font-weight="700" fill="#0F172A">Simulated Architecture (longctx_blind_agent_whatif.py · 22 Blocks · 27 Links · 8 Shared Resources)</text>
+  <!-- Legend Pills -->
+  <g transform="translate(808, 203)">
+    <circle cx="6" cy="8" r="4" fill="#0284C7"/>
+    <text x="14" y="11" class="mono" font-size="8.6" fill="#334155">gpu0 compute+mem</text>
+    <circle cx="116" cy="8" r="4" fill="#059669"/>
+    <text x="124" y="11" class="mono" font-size="8.6" fill="#334155">mem/pool</text>
+    <circle cx="182" cy="8" r="4" fill="#D97706"/>
+    <text x="190" y="11" class="mono" font-size="8.6" fill="#334155">pcie_bus</text>
+    <circle cx="248" cy="8" r="4" fill="#475569"/>
+    <text x="256" y="11" class="mono" font-size="8.6" fill="#334155">host_cpu</text>
+    <circle cx="314" cy="8" r="4" fill="#7C3AED"/>
+    <text x="322" y="11" class="mono" font-size="8.6" fill="#334155">cmd_ring</text>
+  </g>
+
+  <!-- LEFT COLUMN: Admission & Cache Chain (client -> ingress -> mamba_gate -> sched <-> hicache) -->
+  <!-- 1. client (request_source@1) -->
+  <g transform="translate(34, 252)">
+    <rect width="110" height="64" rx="8" fill="#FFFFFF" stroke="#64748B" stroke-width="1.3"/>
+    <rect x="8" y="8" width="22" height="16" rx="3" fill="#F1F5F9" stroke="#64748B"/>
+    <polygon points="15,12 24,16 15,20" fill="#0284C7"/>
+    <text x="36" y="19" class="mono" font-size="9" font-weight="700" fill="#0F172A">client</text>
+    <text x="8" y="37" class="mono" font-size="7.8" fill="#475569">request_source@1</text>
+    <text x="8" y="49" class="sans" font-size="8.2" fill="#334155">128K seed + 5 wave</text>
+    <text x="8" y="59" class="mono" font-size="7.2" fill="#64748B">614.4K tok / round</text>
+  </g>
+  <line x1="144" y1="284" x2="164" y2="284" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-dark)"/>
+  <text x="154" y="278" text-anchor="middle" class="mono" font-size="6.8" fill="#64748B">send</text>
+
+  <!-- 2. ingress (request_ingress@1) -->
+  <g transform="translate(167, 252)">
+    <rect width="118" height="64" rx="8" fill="#FFFFFF" stroke="#475569" stroke-width="1.3"/>
+    <circle cx="107" cy="11" r="3.6" fill="#475569"/>
+    <rect x="8" y="8" width="22" height="16" rx="3" fill="#F1F5F9" stroke="#475569"/>
+    <path d="M 12 13 H 26 M 12 16 H 22 M 12 19 H 24" stroke="#334155" stroke-width="1.2"/>
+    <text x="36" y="19" class="mono" font-size="9" font-weight="700" fill="#0F172A">ingress</text>
+    <text x="8" y="37" class="mono" font-size="7.8" fill="#475569">request_ingress@1</text>
+    <text x="8" y="49" class="sans" font-size="8.2" fill="#334155">HTTP pre-tok parse</text>
+    <text x="8" y="59" class="mono" font-size="7.2" fill="#475569">host_cpu (4 cyc/ns)</text>
+  </g>
+  <line x1="285" y1="284" x2="305" y2="284" stroke="#475569" stroke-width="1.5" marker-end="url(#arr-dark)"/>
+
+  <!-- 3. mamba_gate (state_pool_gate@1) -->
+  <g transform="translate(308, 252)">
+    <rect width="128" height="64" rx="8" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.4"/>
+    <circle cx="117" cy="11" r="3.6" fill="#059669"/>
+    <g transform="translate(8, 9)">
+      <rect x="0" y="0" width="5" height="5" fill="#DC2626"/>
+      <rect x="6" y="0" width="5" height="5" fill="#DC2626"/>
+      <rect x="12" y="0" width="5" height="5" fill="#DC2626"/>
+      <rect x="0" y="6.5" width="5" height="5" fill="#F87171"/>
+      <rect x="6" y="6.5" width="5" height="5" fill="#F87171"/>
+      <rect x="12" y="6.5" width="5" height="5" fill="#FCA5A5"/>
+    </g>
+    <text x="31" y="19" class="mono" font-size="9" font-weight="700" fill="#991B1B">mamba_gate</text>
+    <text x="8" y="37" class="mono" font-size="7.8" fill="#991B1B">state_pool_gate@1</text>
+    <text x="8" y="49" class="sans" font-size="8.2" fill="#7F1D1D">5 slots/req (DFlash2)</text>
+    <text x="8" y="59" class="mono" font-size="7.2" fill="#B91C1C">mamba_pool: 11 | 21</text>
+  </g>
+  <line x1="436" y1="284" x2="458" y2="284" stroke="#DC2626" stroke-width="1.5" marker-end="url(#arr-red)"/>
+  <text x="447" y="278" text-anchor="middle" class="mono" font-size="6.4" fill="#991B1B">adm</text>
+
+  <!-- 4. sched (spec_serving_batcher@1) — central hub -->
+  <g transform="translate(461, 240)">
+    <rect width="168" height="86" rx="9" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.7"/>
+    <circle cx="157" cy="12" r="3.8" fill="#059669"/>
+    <g transform="translate(9, 10)">
+      <rect x="0" y="0" width="12" height="8" rx="1.5" fill="#4F46E5"/>
+      <rect x="14" y="0" width="12" height="8" rx="1.5" fill="#6366F1"/>
+      <rect x="0" y="10" width="26" height="6" rx="1.5" fill="#A5B4FC"/>
+    </g>
+    <text x="42" y="21" class="mono" font-size="10.2" font-weight="700" fill="#312E81">sched</text>
+    <text x="9" y="39" class="mono" font-size="8" fill="#3730A3">spec_serving_batcher@1</text>
+    <text x="9" y="52" class="sans" font-size="8.4" fill="#1E1B4B">page=64 · max_prefill=16K</text>
+    <text x="9" y="65" class="sans" font-size="8.4" fill="#1E1B4B">chunk_align_pages=True</text>
+    <text x="9" y="77" class="mono" font-size="7.4" fill="#4338CA">bind: kv_pool · prefix spec</text>
+  </g>
+
+  <!-- Feedback arcs (in clean corridor y=224..238, well below Panel B title at y=216) -->
+  <path d="M 484 240 V 235 H 372 V 250" stroke="#059669" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arr-green)"/>
+  <text x="428" y="232" text-anchor="middle" class="mono" font-size="6.8" fill="#047857">completed → release</text>
+  <path d="M 468 240 V 226 H 89 V 250" stroke="#64748B" stroke-width="1.15" stroke-dasharray="3 2" marker-end="url(#arr-dark)"/>
+  <text x="258" y="224" text-anchor="middle" class="mono" font-size="6.8" fill="#475569">completed → client.done</text>
+
+  <!-- 5. hicache (radix_prefix_cache@1) -->
+  <g transform="translate(34, 336)">
+    <rect width="402" height="62" rx="8" fill="#FFFBEB" stroke="#F59E0B" stroke-width="1.5"/>
+    <circle cx="390" cy="12" r="3.6" fill="#D97706"/>
+    <circle cx="378" cy="12" r="3.6" fill="#059669"/>
+    <g transform="translate(14, 12)">
+      <circle cx="12" cy="7" r="4.2" fill="#059669"/>
+      <path d="M 12 11 V 22 M 12 17 L 26 28 M 12 22 L 12 33" stroke="#059669" stroke-width="1.8" stroke-linecap="round"/>
+      <circle cx="12" cy="33" r="3.2" fill="#34D399"/>
+      <circle cx="26" cy="28" r="3.2" fill="#34D399"/>
+    </g>
+    <text x="52" y="19" class="mono" font-size="9.4" font-weight="700" fill="#92400E">hicache  (radix_prefix_cache@1)</text>
+    <text x="52" y="33" class="mono" font-size="7.8" fill="#B45309">l1: kv_pool (4096p) ↔ l2: host_kv (18432p) · write_through async</text>
+    <text x="52" y="45" class="sans" font-size="8.2" fill="#78350F">restore_link + evict_link → shared pcie_bus (D2H 1.49 GB/round)</text>
+    <text x="52" y="56" class="mono" font-size="7.2" fill="#B45309">write_through_overhead_ns = 5,000 · aux_state = 30 MiB SSM</text>
+  </g>
+  <!-- Bidirectional cache_req / cache_res between sched and hicache -->
+  <path d="M 490 327 V 368 H 438" stroke="#D97706" stroke-width="1.5" marker-start="url(#arr-amber)" marker-end="url(#arr-amber)"/>
+  <text x="464" y="362" text-anchor="middle" class="mono" font-size="6.8" fill="#B45309">cache_req</text>
+  <text x="464" y="378" text-anchor="middle" class="mono" font-size="6.8" fill="#B45309">cache_res</text>
+
+  <!-- RIGHT TOP: Draft Pipeline (4 blocks: draft/launch -> draft/draft_proj -> draft/draft_attn -> draft/finish) -->
+  <rect x="652" y="232" width="554" height="94" rx="9" fill="#F5F3FF" stroke="#A78BFA" stroke-width="1.2" stroke-dasharray="5 3"/>
+  <text x="664" y="246" class="sans" font-size="9.5" font-weight="700" fill="#5B21B6">SPECULATIVE DRAFT STAGE  (draft/* · 4 Blocks · 1 pass / verify step · k = 7 draft tokens)</text>
+  <path d="M 630 268 H 664" stroke="#7C3AED" stroke-width="1.6" marker-end="url(#arr-violet)"/>
+  <text x="646" y="262" text-anchor="middle" class="mono" font-size="6.4" fill="#6D28D9">draft</text>
+
+  <g transform="translate(666, 254)">
+    <rect width="114" height="52" rx="6" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.2"/>
+    <text x="57" y="17" text-anchor="middle" class="mono" font-size="8.4" font-weight="700" fill="#5B21B6">draft/launch</text>
+    <text x="57" y="30" text-anchor="middle" class="mono" font-size="7.1" fill="#6D28D9">launch_overhead@1</text>
+    <text x="57" y="42" text-anchor="middle" class="sans" font-size="7.6" fill="#475569">graph replay / eager</text>
+  </g>
+  <line x1="780" y1="280" x2="800" y2="280" stroke="#7C3AED" stroke-width="1.4" marker-end="url(#arr-violet)"/>
+
+  <g transform="translate(802, 254)">
+    <rect width="122" height="52" rx="6" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.2"/>
+    <circle cx="112" cy="10" r="3.2" fill="#0284C7"/>
+    <text x="56" y="17" text-anchor="middle" class="mono" font-size="8.4" font-weight="700" fill="#5B21B6">draft/draft_proj</text>
+    <text x="61" y="30" text-anchor="middle" class="mono" font-size="7.1" fill="#6D28D9">gemm_op@1 · 5L BF16</text>
+    <text x="61" y="42" text-anchor="middle" class="sans" font-size="7.6" fill="#475569">2048 → 6144 (×2)</text>
+  </g>
+  <line x1="924" y1="280" x2="944" y2="280" stroke="#7C3AED" stroke-width="1.4" marker-end="url(#arr-violet)"/>
+
+  <g transform="translate(946, 254)">
+    <rect width="122" height="52" rx="6" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.2"/>
+    <circle cx="112" cy="10" r="3.2" fill="#0284C7"/>
+    <text x="56" y="17" text-anchor="middle" class="mono" font-size="8.4" font-weight="700" fill="#5B21B6">draft/draft_attn</text>
+    <text x="61" y="30" text-anchor="middle" class="mono" font-size="7.1" fill="#6D28D9">gqa_attention_op@1</text>
+    <text x="61" y="42" text-anchor="middle" class="sans" font-size="7.6" fill="#475569">5L Q=16 KV=2 d=128</text>
+  </g>
+  <line x1="1068" y1="280" x2="1088" y2="280" stroke="#7C3AED" stroke-width="1.4" marker-end="url(#arr-violet)"/>
+
+  <g transform="translate(1090, 254)">
+    <rect width="102" height="52" rx="6" fill="#FFFFFF" stroke="#7C3AED" stroke-width="1.2"/>
+    <text x="51" y="17" text-anchor="middle" class="mono" font-size="8.4" font-weight="700" fill="#5B21B6">draft/finish</text>
+    <text x="51" y="30" text-anchor="middle" class="mono" font-size="7.1" fill="#6D28D9">step_finish@1</text>
+    <text x="51" y="42" text-anchor="middle" class="sans" font-size="7.6" fill="#475569">branch=1 join</text>
+  </g>
+  <!-- draft_done back to sched (clean bottom channel inside Draft box) -->
+  <path d="M 1141 306 V 319 H 632 V 300 H 629" stroke="#7C3AED" stroke-width="1.2" stroke-dasharray="3 2" marker-end="url(#arr-violet)"/>
+  <rect x="822" y="311" width="142" height="12" fill="#F5F3FF"/>
+  <text x="893" y="320" text-anchor="middle" class="mono" font-size="6.9" fill="#6D28D9">draft/finish.done → sched.draft_done</text>
+
+  <!-- FORWARD PIPELINE CONTAINER (12 components + command_ring_buffer) -->
+  <rect x="34" y="424" width="1172" height="106" rx="9" fill="#F0F9FF" stroke="#38BDF8" stroke-width="1.3" stroke-dasharray="5 3"/>
+  <text x="48" y="438" class="sans" font-size="9.6" font-weight="700" fill="#0369A1">TARGET FORWARD STAGE  (forward + forward/* · 12 Sequential Blocks · U-shaped Execution Pipeline)</text>
+  <!-- Clean corridor y=411 for sched.dispatch -> forward.work AND forward.done -> sched.step_done -->
+  <path d="M 556 326 V 411 H 96 V 448" stroke="#0284C7" stroke-width="1.6" marker-end="url(#arr-blue)"/>
+  <text x="320" y="407" text-anchor="middle" class="mono" font-size="7.1" fill="#0369A1">sched.dispatch → forward.work (chunk / verify k+1)</text>
+  <path d="M 136 449 V 417 H 584 V 328" stroke="#7C3AED" stroke-width="1.3" stroke-dasharray="4 2" marker-end="url(#arr-violet)"/>
+  <text x="720" y="415" class="mono" font-size="7.0" fill="#6D28D9">forward.done → sched.step_done</text>
+
+  <!-- Command Ring Buffer Hub (left inside Forward stage) -->
+  <g transform="translate(46, 449)">
+    <rect width="124" height="68" rx="7" fill="#EDE9FE" stroke="#7C3AED" stroke-width="1.5"/>
+    <circle cx="114" cy="10" r="3.4" fill="#7C3AED"/>
+    <!-- Ring Buffer Icon -->
+    <circle cx="24" cy="34" r="11" stroke="#7C3AED" stroke-width="2" stroke-dasharray="4 2"/>
+    <circle cx="24" cy="34" r="4" fill="#7C3AED"/>
+    <text x="72" y="24" text-anchor="middle" class="mono" font-size="8.6" font-weight="700" fill="#4C1D95">forward</text>
+    <text x="72" y="37" text-anchor="middle" class="mono" font-size="6.9" fill="#5B21B6">command_ring_buf@1</text>
+    <text x="72" y="50" text-anchor="middle" class="sans" font-size="7.6" fill="#4C1D95">depth=4 · sync=True</text>
+    <text x="72" y="61" text-anchor="middle" class="mono" font-size="6.7" fill="#6D28D9">issue → / ← seg_done</text>
+  </g>
+
+  <!-- Row 1 of forward/* (6 blocks: ple_h2d -> elementwise -> full_proj -> attn_indexer -> gqa -> linear_proj) -->
+  <!-- y=444, height=34, width=148, gap=14 -->
+  <line x1="170" y1="461" x2="188" y2="461" stroke="#0284C7" stroke-width="1.4" marker-end="url(#arr-blue)"/>
+  <g transform="translate(190, 444)">
+    <rect width="144" height="34" rx="5" fill="#FFFBEB" stroke="#D97706" stroke-width="1.2"/>
+    <circle cx="136" cy="8" r="3" fill="#D97706"/>
+    <text x="8" y="14" class="mono" font-size="8.1" font-weight="700" fill="#92400E">1. ple_h2d</text>
+    <text x="8" y="26" class="mono" font-size="6.9" fill="#B45309">batch_xfer · 4KB/tok</text>
+  </g>
+  <line x1="334" y1="461" x2="352" y2="461" stroke="#0284C7" stroke-width="1.3" marker-end="url(#arr-blue)"/>
+
+  <g transform="translate(354, 444)">
+    <rect width="148" height="34" rx="5" fill="#FFFFFF" stroke="#059669" stroke-width="1.2"/>
+    <circle cx="140" cy="8" r="3" fill="#059669"/>
+    <text x="8" y="14" class="mono" font-size="8.1" font-weight="700" fill="#065F46">2. elementwise</text>
+    <text x="8" y="26" class="mono" font-size="6.9" fill="#047857">40L · 40KB/tok HBM</text>
+  </g>
+  <line x1="502" y1="461" x2="520" y2="461" stroke="#0284C7" stroke-width="1.3" marker-end="url(#arr-blue)"/>
+
+  <g transform="translate(522, 444)">
+    <rect width="148" height="34" rx="5" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.2"/>
+    <circle cx="140" cy="8" r="3" fill="#0284C7"/>
+    <text x="8" y="14" class="mono" font-size="8.1" font-weight="700" fill="#0369A1">3. full_proj</text>
+    <text x="8" y="26" class="mono" font-size="6.9" fill="#0284C7">gemm · 10L 2048→13312</text>
+  </g>
+  <line x1="670" y1="461" x2="688" y2="461" stroke="#0284C7" stroke-width="1.3" marker-end="url(#arr-blue)"/>
+
+  <g transform="translate(690, 444)">
+    <rect width="152" height="34" rx="5" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.2"/>
+    <circle cx="144" cy="8" r="3" fill="#0284C7"/>
+    <text x="8" y="14" class="mono" font-size="8.1" font-weight="700" fill="#0369A1">4. attn_indexer</text>
+    <text x="8" y="26" class="mono" font-size="6.9" fill="#0284C7">10L QSA FP8 · Top-K 2K</text>
+  </g>
+  <line x1="842" y1="461" x2="860" y2="461" stroke="#0284C7" stroke-width="1.3" marker-end="url(#arr-blue)"/>
+
+  <g transform="translate(862, 444)">
+    <rect width="148" height="34" rx="5" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.2"/>
+    <circle cx="140" cy="8" r="3" fill="#0284C7"/>
+    <text x="8" y="14" class="mono" font-size="8.1" font-weight="700" fill="#0369A1">5. gqa</text>
+    <text x="8" y="26" class="mono" font-size="6.9" fill="#0284C7">10L Q16/KV2 d256 FP4</text>
+  </g>
+  <line x1="1010" y1="461" x2="1028" y2="461" stroke="#0284C7" stroke-width="1.3" marker-end="url(#arr-blue)"/>
+
+  <g transform="translate(1030, 444)">
+    <rect width="154" height="34" rx="5" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.2"/>
+    <circle cx="146" cy="8" r="3" fill="#0284C7"/>
+    <text x="8" y="14" class="mono" font-size="8.1" font-weight="700" fill="#0369A1">6. linear_proj</text>
+    <text x="8" y="26" class="mono" font-size="6.9" fill="#0284C7">gemm · 30L 2048→16384</text>
+  </g>
+
+  <!-- U-turn connector from linear_proj (Row 1 right) to linear (Row 2 right) -->
+  <path d="M 1184 461 H 1196 V 503 H 1186" stroke="#0284C7" stroke-width="1.5" marker-end="url(#arr-blue)"/>
+
+  <!-- Row 2 of forward/* (RIGHT -> LEFT: 7.linear -> 8.moe -> 9.shared_ffn -> 10.lm_head -> 11.wddm_spill -> 12.finish) -->
+  <g transform="translate(1030, 486)">
+    <rect width="154" height="34" rx="5" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.2"/>
+    <circle cx="146" cy="8" r="3" fill="#0284C7"/>
+    <text x="8" y="14" class="mono" font-size="8.1" font-weight="700" fill="#0369A1">7. linear (GDN)</text>
+    <text x="8" y="26" class="mono" font-size="6.9" fill="#0284C7">30L K16/V32 d128 BF16</text>
+  </g>
+  <line x1="1030" y1="503" x2="1012" y2="503" stroke="#0284C7" stroke-width="1.3" marker-end="url(#arr-blue)"/>
+
+  <g transform="translate(862, 486)">
+    <rect width="148" height="34" rx="5" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.4"/>
+    <circle cx="140" cy="8" r="3" fill="#0284C7"/>
+    <text x="8" y="14" class="mono" font-size="8.1" font-weight="700" fill="#0369A1">8. moe (grouped)</text>
+    <text x="8" y="26" class="mono" font-size="6.9" fill="#0284C7">40L 256E/Top8 NVFP4</text>
+  </g>
+  <line x1="862" y1="503" x2="844" y2="503" stroke="#0284C7" stroke-width="1.3" marker-end="url(#arr-blue)"/>
+
+  <g transform="translate(690, 486)">
+    <rect width="152" height="34" rx="5" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.2"/>
+    <circle cx="144" cy="8" r="3" fill="#0284C7"/>
+    <text x="8" y="14" class="mono" font-size="8.1" font-weight="700" fill="#0369A1">9. shared_ffn</text>
+    <text x="8" y="26" class="mono" font-size="6.9" fill="#0284C7">gemm · 40L 2048→512×3</text>
+  </g>
+  <line x1="690" y1="503" x2="672" y2="503" stroke="#0284C7" stroke-width="1.3" marker-end="url(#arr-blue)"/>
+
+  <g transform="translate(522, 486)">
+    <rect width="148" height="34" rx="5" fill="#FFFFFF" stroke="#0284C7" stroke-width="1.2"/>
+    <circle cx="140" cy="8" r="3" fill="#0284C7"/>
+    <text x="8" y="14" class="mono" font-size="8.1" font-weight="700" fill="#0369A1">10. lm_head</text>
+    <text x="8" y="26" class="mono" font-size="6.9" fill="#0284C7">gemm · 2048→248,320</text>
+  </g>
+  <line x1="522" y1="503" x2="504" y2="503" stroke="#D97706" stroke-width="1.3" marker-end="url(#arr-amber)"/>
+
+  <g transform="translate(354, 486)">
+    <rect width="148" height="34" rx="5" fill="#FFFBEB" stroke="#D97706" stroke-width="1.2"/>
+    <circle cx="140" cy="8" r="3" fill="#D97706"/>
+    <text x="8" y="14" class="mono" font-size="8.1" font-weight="700" fill="#92400E">11. wddm_spill</text>
+    <text x="8" y="26" class="mono" font-size="6.9" fill="#B45309">batch_xfer · f_spill</text>
+  </g>
+  <line x1="354" y1="503" x2="336" y2="503" stroke="#0284C7" stroke-width="1.3" marker-end="url(#arr-blue)"/>
+
+  <g transform="translate(190, 486)">
+    <rect width="144" height="34" rx="5" fill="#FFFFFF" stroke="#64748B" stroke-width="1.2"/>
+    <text x="8" y="14" class="mono" font-size="8.1" font-weight="700" fill="#334155">12. finish</text>
+    <text x="8" y="26" class="mono" font-size="6.9" fill="#64748B">step_finish@1 (join)</text>
+  </g>
+  <!-- finish.done -> forward.segment_done -->
+  <line x1="190" y1="503" x2="172" y2="503" stroke="#7C3AED" stroke-width="1.4" marker-end="url(#arr-violet)"/>
+
+  <!-- 8 UNIQUE PHYSICAL RESOURCES BAR (Bottom of Panel B) -->
+  <rect x="34" y="538" width="1172" height="46" rx="8" fill="#0F172A"/>
+  <text x="48" y="553" class="sans" font-size="8.4" font-weight="700" fill="#94A3B8">8 UNIQUE PHYSICAL RESOURCES (Exact Rational Flow &amp; Lease Pools)</text>
+  <g transform="translate(46, 561)">
+    <circle cx="5" cy="7" r="3.8" fill="#38BDF8"/><text x="12" y="10" class="mono" font-size="7.9" fill="#E0F2FE">gpu0/compute: 209.5T (FP4: 1188T)</text>
+    <circle cx="206" cy="7" r="3.8" fill="#34D399"/><text x="213" y="10" class="mono" font-size="7.9" fill="#D1FAE5">gpu0/memory: 1,792 B/ns</text>
+    <circle cx="358" cy="7" r="3.8" fill="#FBBF24"/><text x="365" y="10" class="mono" font-size="7.9" fill="#FEF3C7">pcie_bus: 50 B/ns (shared)</text>
+    <circle cx="526" cy="7" r="3.8" fill="#94A3B8"/><text x="533" y="10" class="mono" font-size="7.9" fill="#F1F5F9">host_cpu: 4 cyc/ns</text>
+    <circle cx="656" cy="7" r="3.8" fill="#A78BFA"/><text x="663" y="10" class="mono" font-size="7.9" fill="#EDE9FE">cmd_ring: 4 slots</text>
+    <circle cx="780" cy="7" r="3.8" fill="#34D399"/><text x="787" y="10" class="mono" font-size="7.9" fill="#D1FAE5">kv_pool: 4096/8192p</text>
+    <circle cx="916" cy="7" r="3.8" fill="#34D399"/><text x="923" y="10" class="mono" font-size="7.9" fill="#D1FAE5">host_kv: 18,432p</text>
+    <circle cx="1040" cy="7" r="3.8" fill="#F87171"/><text x="1047" y="10" class="mono" font-size="7.9" fill="#FEE2E2">mamba: 11 | 21 slots</text>
+  </g>
+
+  <!-- ========================================================================= -->
+  <!-- PANEL C: Memory Budget & Two-Regime Cold/Steady Spill                     -->
+  <!-- ========================================================================= -->
+  <rect x="18" y="604" width="1204" height="170" rx="11" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="34" y="626" class="sans" font-size="12.8" font-weight="700" fill="#0F172A">VRAM Breakdown &amp; Two-Regime Cold / Steady Spill Risk (RTX 5090 D · 32,607 MiB)</text>
+  <text x="1206" y="626" text-anchor="end" class="mono" font-size="9.8" fill="#64748B">Peak VRAM MAPE = 0.75% across all 7 live runs · Cold W0 cliff: 5/5 exact monotonic rank</text>
+
+  <!-- Horizontal Stacked VRAM Bars (Left half of Panel C) -->
+  <g transform="translate(34, 642)">
+    <text x="0" y="12" class="sans" font-size="9.8" font-weight="700" fill="#334155">Static + Peak Footprint (NVFP4 + FP4 KV + QSA)</text>
+    <!-- Scale: x=106 is 0 GiB, width=420 is 32 GiB -> 13.125 px/GiB. Soft cap 28.66 GiB -> x=482 -->
+    <line x1="482" y1="20" x2="482" y2="108" stroke="#DC2626" stroke-width="1.6" stroke-dasharray="4 3"/>
+    <text x="482" y="119" text-anchor="middle" class="mono" font-size="7.8" font-weight="700" fill="#DC2626">V_soft 29.3 GiB</text>
+
+    <!-- Bar 1: 4K cap 2 (11 slots) = 28.93 GiB -->
+    <text x="0" y="39" class="sans" font-size="9.2" fill="#047857" font-weight="700">4K · cap 2 (11)</text>
+    <rect x="106" y="28" width="269" height="16" fill="url(#gpu-die)"/>
+    <rect x="375" y="28" width="19" height="16" fill="#10B981"/>
+    <rect x="394" y="28" width="10" height="16" fill="#EC4899"/>
+    <rect x="404" y="28" width="13" height="16" fill="#7C3AED"/>
+    <rect x="417" y="28" width="54" height="16" fill="#F59E0B"/>
+    <text x="488" y="40" class="mono" font-size="8.4" fill="#047857">28.9G (SAFE)</text>
+
+    <!-- Bar 2: 2K cap 4 (21 slots) = 29.28 GiB -->
+    <text x="0" y="65" class="sans" font-size="9.2" fill="#047857" font-weight="700">2K · cap 4 (21)</text>
+    <rect x="106" y="54" width="269" height="16" fill="url(#gpu-die)"/>
+    <rect x="375" y="54" width="19" height="16" fill="#10B981"/>
+    <rect x="394" y="54" width="10" height="16" fill="#EC4899"/>
+    <rect x="404" y="54" width="24" height="16" fill="#7C3AED"/>
+    <rect x="428" y="54" width="49" height="16" fill="#F59E0B"/>
+    <text x="488" y="66" class="mono" font-size="8.4" fill="#047857">29.3G (SAFE)</text>
+
+    <!-- Bar 3: 8K cap 4 (21 slots) = 30.56 GiB -->
+    <text x="0" y="91" class="sans" font-size="9.2" fill="#991B1B" font-weight="700">8K · cap 4 (21)</text>
+    <rect x="106" y="80" width="269" height="16" fill="url(#gpu-die)"/>
+    <rect x="375" y="80" width="19" height="16" fill="#10B981"/>
+    <rect x="394" y="80" width="10" height="16" fill="#EC4899"/>
+    <rect x="404" y="80" width="24" height="16" fill="#7C3AED"/>
+    <rect x="428" y="80" width="70" height="16" fill="#DC2626"/>
+    <text x="504" y="92" class="mono" font-size="8.4" fill="#991B1B">30.6G (SPILL)</text>
+
+    <!-- Legend -->
+    <g transform="translate(0, 108)">
+      <rect x="0" y="0" width="9" height="9" fill="#0284C7"/><text x="12" y="8" class="sans" font-size="8" fill="#334155">Weights 20.9G</text>
+      <rect x="82" y="0" width="9" height="9" fill="#10B981"/><text x="94" y="8" class="sans" font-size="8" fill="#334155">KV+QSA</text>
+      <rect x="138" y="0" width="9" height="9" fill="#EC4899"/><text x="150" y="8" class="sans" font-size="8" fill="#334155">Draft</text>
+      <rect x="182" y="0" width="9" height="9" fill="#7C3AED"/><text x="194" y="8" class="sans" font-size="8" fill="#334155">SSM Rollback</text>
+      <rect x="262" y="0" width="9" height="9" fill="#F59E0B"/><text x="274" y="8" class="sans" font-size="8" fill="#334155">Runtime+Chunk</text>
+    </g>
+  </g>
+
+  <!-- Cold Cliff Bars (Right half of Panel C) -->
+  <g transform="translate(650, 638)">
+    <rect width="556" height="122" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1"/>
+    <text x="14" y="20" class="sans" font-size="10" font-weight="700" fill="#0F172A">Cold-Start W0 Cliff (Live W0 − Warmed Median) vs Blind f_cold</text>
+
+    <text x="14" y="39" class="sans" font-size="8.9" fill="#334155">2K · cap 4 (21)  [f=0.00]</text>
+    <rect x="156" y="30" width="12" height="11" rx="2" fill="#10B981"/>
+    <text x="174" y="39" class="mono" font-size="8.3" fill="#047857">+0.16 s (TIGHT_JITTER)</text>
+
+    <text x="14" y="57" class="sans" font-size="8.9" fill="#334155">4K · cap 2 (11)  [f=0.00]</text>
+    <rect x="156" y="48" width="42" height="11" rx="2" fill="#10B981"/>
+    <text x="204" y="57" class="mono" font-size="8.3" fill="#047857">+0.58 s (TIGHT_JITTER)</text>
+
+    <text x="14" y="75" class="sans" font-size="8.9" fill="#334155">8K · cap 2 (11)  [f=0.25]</text>
+    <rect x="156" y="66" width="120" height="11" rx="2" fill="#F59E0B"/>
+    <text x="282" y="75" class="mono" font-size="8.3" fill="#B45309">+1.65 s (TRANSIENT_SPILL)</text>
+
+    <text x="14" y="93" class="sans" font-size="8.9" fill="#334155">8K · cap 4 (21)  [f=0.70]</text>
+    <rect x="156" y="84" width="212" height="11" rx="2" fill="#EA580C"/>
+    <text x="374" y="93" class="mono" font-size="8.3" fill="#C2410C">+2.90 s (TRANSIENT_SPILL)</text>
+
+    <text x="14" y="111" class="sans" font-size="8.9" fill="#991B1B">524K · cap 2     [f=1.00]</text>
+    <rect x="156" y="102" width="318" height="11" rx="2" fill="#DC2626"/>
+    <text x="480" y="111" class="mono" font-size="8.3" fill="#991B1B">+4.37 s</text>
+  </g>
+
+  <!-- ========================================================================= -->
+  <!-- PANEL D: Blind Picks vs Baseline & Peak Config (Live RTX 5090 D)          -->
+  <!-- ========================================================================= -->
+  <rect x="18" y="784" width="1204" height="220" rx="11" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="34" y="806" class="sans" font-size="12.8" font-weight="700" fill="#0F172A">Live RTX 5090 D Outcome: Steady-State vs Cold-Start Round Latency (Lower Is Better)</text>
+  <text x="1206" y="806" text-anchor="end" class="mono" font-size="9.8" fill="#64748B">Bar = Warmed Median (n=3) · Diamond = Cold First Round (W0) · Scale: 0 – 17 s</text>
+
+  <!-- Gridlines (x=348 is 0 s, width=646 is 17,000 ms -> 0.038 px/ms) -->
+  <g stroke="#E2E8F0" stroke-width="1">
+    <line x1="348" y1="818" x2="348" y2="978"/>
+    <line x1="538" y1="818" x2="538" y2="978"/>
+    <line x1="728" y1="818" x2="728" y2="978"/>
+    <line x1="918" y1="818" x2="918" y2="978"/>
+  </g>
+  <text x="348" y="994" text-anchor="middle" class="mono" font-size="9" fill="#64748B">0 s</text>
+  <text x="538" y="994" text-anchor="middle" class="mono" font-size="9" fill="#64748B">5 s</text>
+  <text x="728" y="994" text-anchor="middle" class="mono" font-size="9" fill="#64748B">10 s</text>
+  <text x="918" y="994" text-anchor="middle" class="mono" font-size="9" fill="#64748B">15 s</text>
+
+  <!-- Row 1: AR Baseline -->
+  <text x="34" y="838" class="sans" font-size="10.2" font-weight="600" fill="#334155">AR Baseline (chunk 2048, cap 1, 262K)</text>
+  <rect x="348" y="825" width="567" height="17" rx="3.5" fill="url(#bar-base)"/>
+  <polygon points="933,827.5 940,833.5 933,839.5 926,833.5" fill="#1E293B"/>
+  <text x="974" y="838" class="mono" font-size="9.2" fill="#334155">14.93 s · W0 15.39 s · 26.6 G</text>
+
+  <!-- Row 2: 524K Trap -->
+  <text x="34" y="864" class="sans" font-size="10.2" font-weight="600" fill="#991B1B">DFlash2 · 524K Trap (chunk 8192, cap 2)</text>
+  <rect x="348" y="851" width="442" height="17" rx="3.5" fill="url(#bar-warn)"/>
+  <polygon points="956,853.5 963,859.5 956,865.5 949,859.5" fill="#DC2626"/>
+  <text x="974" y="864" class="mono" font-size="9.2" fill="#991B1B">11.63 s · W0 16.00 s · 31.2 G</text>
+
+  <!-- Row 3: Blind Pick cap=4 -->
+  <text x="34" y="890" class="sans" font-size="10.2" font-weight="700" fill="#047857">Blind Pick · cap 4 (chunk 2048, 21 slots)</text>
+  <rect x="348" y="877" width="438" height="17" rx="3.5" fill="url(#bar-safe)"/>
+  <polygon points="792,879.5 799,885.5 792,891.5 785,885.5" fill="#065F46"/>
+  <text x="812" y="890" class="mono" font-size="9.2" font-weight="700" fill="#047857">11.51 s · W0 11.68 s · 29.5 G (flattest W0)</text>
+
+  <!-- Row 4: 8K Capped -->
+  <text x="34" y="916" class="sans" font-size="10.2" font-weight="600" fill="#92400E">DFlash2 · 8K Capped (11 slots → cap 2)</text>
+  <rect x="348" y="903" width="426" height="17" rx="3.5" fill="url(#bar-warn)"/>
+  <polygon points="837,905.5 844,911.5 837,917.5 830,911.5" fill="#DC2626"/>
+  <text x="856" y="916" class="mono" font-size="9.2" fill="#92400E">11.21 s · W0 12.86 s · 30.3 G</text>
+
+  <!-- Row 5: Blind Primary Winner -->
+  <text x="34" y="942" class="sans" font-size="10.2" font-weight="700" fill="#047857">Blind Primary · cap 2 (chunk 4096, 11 slots)</text>
+  <rect x="348" y="929" width="412" height="17" rx="3.5" fill="url(#bar-safe)"/>
+  <polygon points="783,931.5 790,937.5 783,943.5 776,937.5" fill="#065F46"/>
+  <text x="802" y="942" class="mono" font-size="9.2" font-weight="700" fill="#047857">10.85 s · W0 11.44 s · 29.2 G (best cold + low TPOT)</text>
+
+  <!-- Row 6: Unlocked cap=4 -->
+  <text x="34" y="968" class="sans" font-size="10.2" font-weight="600" fill="#0369A1">DFlash2 · Unlocked cap 4 (chunk 8192, 21)</text>
+  <rect x="348" y="955" width="386" height="17" rx="3.5" fill="#0284C7"/>
+  <polygon points="845,957.5 852,963.5 845,969.5 838,963.5" fill="#DC2626"/>
+  <text x="864" y="968" class="mono" font-size="9.2" fill="#0369A1">10.17 s · W0 13.07 s · 30.5 G (fastest steady)</text>
+</svg>

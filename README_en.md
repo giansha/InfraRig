@@ -182,51 +182,36 @@ The standard catalog is organized across inference system scales with vendor-neu
 <a id="calibration"></a>
 ## 🔬 Local Environment Sizing, Calibration & What-If Optimization Loop
 
-Run [examples/local_env_advisor.py](examples/local_env_advisor.py) (stdlib-only auto-detection via `nvidia-smi` and OS memory; pass `--preset campus-target` to replay the **RTX 5090 D** workstation walkthrough below) to go end-to-end from **hardware probe → deployable models & VRAM headroom → 100% Roofline gap → calibrated baseline error → What-If optimization search → post-change live error**:
+On an **RTX 5090 D workstation** (`32,607 MiB` VRAM, `PCIe Gen5 x16`, `63.37 GiB` host RAM, WSL2), this end-to-end walkthrough runs a **128K shared-prefix + 6-request staggered concurrent wave** (`614,400` prompt tokens/round, `221,952` peak unique KV tokens) through **hardware probe → quantization & VRAM headroom → 100% Roofline gap → single-stream Qwen4 calibration extrapolation → blind Agent What-If discovery → live verification**:
 
-```text
-=== [1] Hardware Probe ===
-gpu     : NVIDIA GeForce RTX 5090 D (32,607 MiB VRAM, 32,187 MiB free, driver 621.47)
-cpu/ram : Intel(R) Core(TM) Ultra 7 265K (20 threads) · 63.37 GiB RAM
+<p align="center">
+  <img src="docs/assets/local_longctx_advisor_model.svg" alt="RTX 5090 D Ultra-Long-Context Hybrid Serving Model and 6-Step Local Advisor Loop" width="100%">
+</p>
 
-=== [2] Deployable Models & Quantization Tiers (estimate_memory_budget) ===
-model_and_quant                    weights_GiB est_total_GiB headroom_GiB  deploy?
-Llama-3-8B (BF16)                        13.98         17.98        13.86      YES
-DeepSeek-R1-32B (W4A16)                  16.44         22.44         9.41      YES
-Qwen4-35B-A3B (NVFP4)                    18.19         21.01        10.83      YES
-Qwen4-35B-A3B (NVFP4 + DFlash2)          18.19         23.11         8.73      YES
-Qwen4-35B-A3B (FP8)                      31.89         35.26        -3.41 NO (OOM)
-Qwen4-35B-A3B (BF16)                     63.20         67.81       -35.97 NO (OOM)
+1. **Probe local hardware**: Live inspection reports `NVIDIA GeForce RTX 5090 D` (`32,607 MiB`, max SM `3090 MHz`, `575 W`, `PCIe Gen5 x16`), `Core Ultra 7 265K` (20 threads), and `63.37 GiB` host RAM (`50 GiB` WSL2).
+2. **Evaluate deployable models & quantization tiers (with headroom)**: `ModelArch.from_hf_config()` + `QuantPolicy` + `RecurrentStateMemorySpec` + `RuntimeMemorySpec` evaluated against `92%` usable capacity (`29,998 MiB`) and the soft paging watermark (`29,346 MiB`):
+   - `Qwen4-35B-A3B` in **BF16** (`68–76 GiB`) and **FP8** (`36–40 GiB`) are immediately rejected (**OOM**);
+   - **NVFP4 MoE + FP4 KV** (`5,760 B/tok` main KV + `320 B/tok` compressed sparse indexer, effective page size `64`) idles at **`26.0 GiB`** at a `262K` KV pool, or **`27.8–29.0 GiB`** with **DFlash2 speculative decoding** (`524K` KV pool idles at **`29.6 GiB`**, already past the soft watermark). Across all 7 live runs, **peak VRAM MAPE is `0.75%`**.
+3. **Compare against the 100% Roofline ceiling**: On the identical workload, `EfficiencySpec.roofline()` puts the autoregressive theoretical ceiling at **`9.02 s`** (vs. `15.90 s` default analytical prior: `59.15%` operator efficiency, `44.43%` active system efficiency), and **`7.39 s`** with DFlash2 speculative decoding.
+4. **Single-stream Qwen4 anchor extrapolation vs. live error**: A zero-hint blind agent received **only single-stream (`cap=1`) anchors** (AR `128K` single request + DFlash2 `cap=1` idle VRAM and acceptance profile—**zero `cap >= 2` or `524K` measurements**). Baseline AR (`262K` pool, `chunk=2048`, concurrency `1`): pred **`13.94 s`** vs. live **`14.93 s`** (`-6.6%`); single-stream DFlash2 (`chunk=4096`, concurrency `1`): pred **`10.67 s`** vs. live **`11.50 s`** (`-7.2%`), TPOT **`2.49` vs. `2.68 ms/tok`**.
+5. **Agent What-If exploration — traps caught & 2 new winning configs discovered**:
+   - **3 hidden traps caught proactively**: (a) Default `11` recurrent-state slots with `5` slots/request under speculative decoding silently caps configured concurrency `4` down to **`2`**; (b) raising state slots to `21` unlocks true concurrency `4`, but adds **`+1,020 MiB`** of VRAM—paired with `chunk=8192`, peak memory crosses the soft watermark and triggers a cold-start spill cliff; (c) a `524K` KV pool already exceeds the soft watermark at idle (`TRANSIENT_SPILL`).
+   - **2 new zero-spill configurations discovered in the sandbox**:
+     - **Balanced Primary Winner (zero spill, fastest cold start, lower TPOT)**: Keep the `262K` KV pool and default **`11` recurrent-state slots**, enable **DFlash2 speculative decoding**, explicitly set **concurrency cap to `2`**, and tighten **chunked-prefill size from `8192` down to `4096`**—pulling peak memory back below the soft watermark without paying the extra state-pool memory tax.
+     - **Zero-Spill High-Concurrency Option (flattest cold-start curve)**: Expand recurrent-state slots from `11` **to `21`** to unlock true **concurrency `4`**, while shrinking **chunked-prefill size further to `2048`** so smaller per-step activation scratch offsets the `+1,020 MiB` state pool expansion and keeps peak memory near the safe boundary.
+6. **Apply strategies & verify on live RTX 5090 D**:
 
-=== [3] First-Principles Qwen4-35B-A3B-NVFP4 vs 100% Roofline (prompt=4096, out=128) ===
-tier                     TTFT_ms   TPOT_ms     tok_s  top_bottleneck
-roofline_100%              54.65     1.193     838.0  grouped_moe (38%)
-default_zero_fit_prior     91.65     1.634     611.9  grouped_moe (37%)
--> TPOT gap vs 100% Roofline: +36.9% (op_eff=69.5%, sys_eff=68.9%)
+| Configuration (Plain Description) | Origin | Blind / Live Steady (Err) | Blind / Live Cold `W0` | `W0 − Med` | Blind / Live Peak (Err) | Live TPOT | Risk Tier (Blind) |
+|---|---|---:|---:|---:|---:|---:|---|
+| AR baseline (`262K` pool, `chunk=2048`, conc. `1`) | Anchor | `13.94 s / 14.93 s` (`-6.6%`) | `13.94 s / 15.39 s` | `+0.47 s` | `26.5 / 26.6 GiB` (`-0.32%`) | `6.07 ms` | `SAFE` |
+| DFlash2 single-stream (`262K` pool, `chunk=4096`, conc. `1`) | Anchor | `10.67 s / 11.50 s` (`-7.2%`) | `10.67 s / 11.83 s` | `+0.33 s` | `28.7 / 29.0 GiB` (`-0.92%`) | **`2.68 ms`** | `TIGHT_JITTER` |
+| **DFlash2 primary (`262K` pool, `chunk=4096`, conc. `2`, `11` slots)** | **New Pick** | `10.20 s /` **`10.85 s`** (`-6.0%`) | `10.20 s /` **`11.44 s`** | **`+0.58 s`** | `28.9 /` **`29.2 GiB`** (`-1.07%`) | **`4.29 ms`** | `TIGHT_JITTER` |
+| DFlash2 large chunk, capped (`chunk=8192`, req. `4` w/ `11` slots → `2`) | Control | `11.56 s / 11.21 s` (`+3.1%`) | `11.56 s / 12.86 s` | **`+1.65 s`** | `29.8 / 30.3 GiB` (`-1.57%`) | `4.39 ms` | `TRANSIENT_SPILL` |
+| **DFlash2 zero-spill conc. 4 (`262K` pool, `chunk=2048`, conc. `4`, `21` slots)** | **New Pick** | `10.74 s /` **`11.51 s`** (`-6.8%`) | `10.74 s /` **`11.68 s`** | **`+0.16 s`** | `29.3 /` **`29.5 GiB`** (`-0.78%`) | `7.43 ms` | `TIGHT_JITTER` |
+| DFlash2 `524K` trap (`524K` pool, `chunk=8192`, conc. `2`, `11` slots) | Control | `10.10 s / 11.63 s` (`-13.2%`) | **`15.90 s / 16.00 s`** | **`+4.37 s`** | `31.3 / 31.2 GiB` (`+0.42%`) | `4.60 ms` | `TRANSIENT_SPILL` |
+| DFlash2 peak steady (`262K` pool, `chunk=8192`, conc. `4`, `21` slots) | Control | `9.87 s /` **`10.17 s`** (`-2.9%`) | **`13.95 s / 13.07 s`** | **`+2.90 s`** | `30.6 / 30.5 GiB` (`+0.14%`) | `5.64 ms` | `TRANSIENT_SPILL` |
 
-=== [4] Qwen4 Single-GPU Calibrated Baseline vs Live RTX 5090 D (campus-target) ===
-workload: 4 simultaneous cold requests [2048, 4096, 8192, 12288] -> 128 out tok each
-baseline: ar_mt131k_c4096_cap2 (autoregressive, mt=131k, chunk=4096, cap=2)
-  makespan_ms  : pred  2721.11  obs  2745.27  err -0.88%
-  mean_tpot_ms : pred    7.506  obs    6.973  err +7.64%
-
-=== [5] What-If Counterfactual Optimization Exploration (WhatIfSandbox) ===
-candidate                    pred_mk  vs_base  pred_tpot  f_spill  note
-ar_mt524k_c8192_cap2         2793.58    +2.7%      7.596    0.116
-dflash_mt131k_c4096_cap2     1653.79   -39.2%      3.920    0.000
-dflash_mt131k_c8192_cap2     1645.54   -39.5%      3.903    0.000  makespan/goodput pick
-dflash_mt131k_c4096_cap1     1914.64   -29.6%      1.550    0.000  low-TPOT pick
-dflash_mt524k_c8192_cap2     2030.45   -25.4%      4.603    0.551  WDDM SPILL TRAP
-
-=== [6] Applied Strategies vs Live RTX 5090 D Measurements (Zero Refit) ===
-strategy                    pred_mk   obs_mk   mk_err pred_tpot obs_tpot  vs_base_mk
-ar_mt131k_c4096_cap2        2721.11  2745.27   -0.88%     7.506    6.973       +0.0%
-dflash_mt131k_c8192_cap2    1645.54  1416.84  +16.14%     3.904    1.527      -48.4%
-dflash_mt131k_c4096_cap1    1914.64  1781.40   +7.48%     1.550    1.295      -35.1%
-dflash_mt524k_c8192_cap2    2030.45  1964.12   +3.38%     4.603    1.704      -28.5%
-```
-
-> **Evidence boundaries**: Step 1 reflects the live `campus-target` probe; Steps 2–3 are pre-measurement analytical predictions from public specs and default efficiency priors (optionally overridden via `CalibrationStore` CSV microbenchmarks); Steps 4–6 compare against archived RTX 5090 D SGLang measurements in [v03b_multi_opt_reveal_observed.jsonl](experiments/qwen/data/v03b_multi_opt_reveal_observed.jsonl). Applying the recommended winners cuts makespan **`-48.4%`** (goodput `0.91 → 2.82 req/s`) and TPOT **`-81.4%`**, while the flagged `mt=524k` spill trap runs **`+38.6%`** slower than `mt=131k` live.
+> **Key takeaways**: (1) **`7/7` risk tiers matched live behavior**—zero-spill configs stayed within **`+0.16 to +0.58 s`** cold-to-warm delta, while `TRANSIENT_SPILL` configs spiked **`+1.65 to +4.37 s`** in exact monotonic order vs. `f_cold`; (2) the new sandbox primary (`chunk=4096`, concurrency `2`, `11` slots) strictly dominates the older `chunk=8192` + `11` slots config (`-363 ms` steady, `-1,426 ms` cold start, `-1.0 GiB` VRAM) and beats unlocked `chunk=8192` + `21` slots on cold start (**`-1,632 ms` / `-12.5%`**), VRAM (**`-1.3 GiB`**), and TPOT (**`-23.9%`**); (3) full reports and raw JSONs live in the [Live Advisor Report](experiments/qwen/LONGCTX_ADVISOR_LIVE_REPORT.md), [Blind Agent Report](experiments/qwen/LONGCTX_BLIND_AGENT_WHATIF.md), and [Open Issues in the Roadmap](docs/en/ROADMAP.md#open-issues). For a quick local probe script, run [examples/local_env_advisor.py](examples/local_env_advisor.py) (`python -m examples.local_env_advisor --preset campus-target`).
 
 <a id="examples"></a>
 ## 📂 Runnable Example Workspaces
