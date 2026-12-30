@@ -8,8 +8,8 @@ reversal ground truth (``experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md``):
 - Starts from single autoregressive baseline ``ar_mt131k_c4096_cap2`` (obs 2745.27 ms makespan,
   6.973 ms/tok TPOT, 0.9115 rps goodput) using ``WhatIfSandbox.try_model()``.
 - Verifies 13/13 (100%) decidable (>3% tie band) ``makespan_ms`` pairwise direction accuracy
-  while honestly documenting ``ar_mt524k_c8192_cap2`` inside the 3% tie band (-2.16% obs vs
-  +2.66% frozen pred).
+  while honestly documenting ``ar_mt524k_c8192_cap2`` inside the 3% tie band (+2.20% obs vs
+  -2.66% frozen pred under the min(obs_a, obs_b) denominator).
 - Verifies WDDM VRAM spill cliff avoidance (``mt=524k -> 131k``) and 0.000% observed regret
   hitting BOTH distinct real RTX 5090 D winners: ``dflash_mt131k_c8192_cap2`` (makespan &
   goodput) and ``dflash_mt131k_c4096_cap1`` (mean TPOT).

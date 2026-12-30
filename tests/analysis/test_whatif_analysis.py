@@ -184,33 +184,38 @@ def test_compare_trial_delta_dual_stream_win_vs_overlap_trap():
     assert d_fp4["group_after"] == "comm"
 
 
-def _minimal_model_doc(*, weight_bits=8, prec=2, ib_cap=38, calib=(), comp_type="cached_serving_batcher@1", drop_cost=False, inputs_tok=4096):
+def _minimal_model_doc(*, weight_bits=8, prec=2, ib_cap=38, kv_bits=16, calib=(), comp_type="cached_serving_batcher@1", drop_cost=False, inputs_tok=4096):
     comps = {
         "moe": {
             "type": "grouped_moe_op@1",
             "params": {"weight_bits": weight_bits, "precision_mult": prec, "mfu_bps": 4880, "stage": "moe", **({"calib_points": list(calib)} if calib else {})},
-            "resources": {"compute": "comp", "memory": "mem"},
+            "bind": {"compute": "comp", "memory": "mem"},
             "scope": "gpu0",
-            "costs": ["compute"],
+        },
+        "attn": {
+            "type": "gqa_attention_op@1",
+            "params": {"kv_bits": kv_bits, "stage": "attn"},
+            "bind": {"compute": "comp", "memory": "mem"},
+            "scope": "gpu0",
         },
         "sched": {
             "type": comp_type,
             "params": {"max_num_batched_tokens": 4096},
-            "resources": {},
+            "bind": {},
             "scope": "gpu0",
-            "costs": [],
         },
     }
+    costs = {"gpu0": ["compute"]}
     if not drop_cost:
         comps["extra_cost"] = {
             "type": "elementwise_op@1",
             "params": {"bytes_per_token": 1024, "stage": "ew"},
-            "resources": {"memory": "mem"},
-            "scope": "gpu0",
-            "costs": ["memory_bandwidth"],
+            "bind": {"memory": "mem"},
+            "scope": "extra_scope",
         }
+        costs["extra_scope"] = ["memory_bandwidth"]
     return {
-        "schema": 1,
+        "version": 1,
         "resources": {
             "comp": {"kind": "flow", "unit": "FLOP/ns", "capacity": 989000},
             "mem": {"kind": "flow", "unit": "B/ns", "capacity": 3350},
@@ -219,6 +224,7 @@ def _minimal_model_doc(*, weight_bits=8, prec=2, ib_cap=38, calib=(), comp_type=
         "components": comps,
         "links": [],
         "inputs": [{"at_ns": 0, "actor": "sched", "port": "arrive", "payload": ["r0", inputs_tok]}],
+        "costs": costs,
         "metadata": {},
     }
 
@@ -265,6 +271,87 @@ def test_audit_extrapolation_drift_three_tiers_whitelist_and_consistency():
     r_32k = audit_extrapolation_drift(base, t_32k, calibration_envelope=env, workload_meta={"kv_len": 32768})
     assert r_32k["overall_regime"] == "structural_extrapolation"
     assert not any(w["code"] == "input_workload_changed" for w in r_32k["consistency_warnings"])
+
+
+def test_final_review_guardrails_clamping_bounds_and_svg_fit():
+    """TDD regressions for whole-branch review Critical #1-2 and Important #1-4."""
+    import re
+
+    # Critical #2: in-bounds anchor value with non-in_domain escalation class stays in_calibrated_domain
+    base = _minimal_model_doc(kv_bits=16)
+    t_kv8 = _minimal_model_doc(kv_bits=8)
+    t_kv4 = _minimal_model_doc(kv_bits=4)
+    env = CalibrationEnvelope(
+        baseline_id="base",
+        evidence_tier="calibrated",
+        anchors=(
+            CalibrationAnchorSpec(
+                target_id="attn",
+                param="kv_bits",
+                allowed_values=(8, 16),
+                sensitivity_class="kernel_regime_break",
+            ),
+        ),
+        calibrated_workload_ranges={"kv_len": (4096, 4096)},
+    )
+    assert audit_extrapolation_drift(base, t_kv8, calibration_envelope=env)["overall_regime"] == "in_calibrated_domain"
+    assert audit_extrapolation_drift(base, t_kv4, calibration_envelope=env)["overall_regime"] == "kernel_regime_break"
+
+    # Important #1: sim_end_ns=0 clamps non-empty spans strictly to [0, 0]
+    hr0 = analyze_critical_path_headroom([_span("a:0:s", 0, 100)], sim_end_ns=0)
+    assert hr0["active_union_ns"] == 0.0
+    assert hr0["stages"] == {}
+
+    # Important #2: inputs_changed=True with in-range workload_meta still flags unmonitored input drift
+    t_unmon = _minimal_model_doc(inputs_tok=8192)
+    r_unmon = audit_extrapolation_drift(base, t_unmon, calibration_envelope=env, workload_meta={"kv_len": 4096})
+    assert r_unmon["overall_regime"] == "structural_extrapolation"
+    assert any(d["param"] == "inputs" for d in r_unmon["drift_items"])
+
+    # Important #3: NaN and bool-as-int rejected in anchor & workload bounds
+    num_anchor = CalibrationAnchorSpec("x", "p", valid_min=0, valid_max=10, sensitivity_class="structural_extrapolation")
+    assert num_anchor.value_in_bounds(float("nan")) is False
+    assert num_anchor.value_in_bounds(float("inf")) is False
+    allow_anchor = CalibrationAnchorSpec("x", "p", allowed_values=(1, 2), sensitivity_class="structural_extrapolation")
+    assert allow_anchor.value_in_bounds(True) is False
+    cal_anchor = CalibrationAnchorSpec("x", "p", calibrated_value=1, sensitivity_class="structural_extrapolation")
+    assert cal_anchor.value_in_bounds(True) is False
+    r_nan_wm = audit_extrapolation_drift(base, base, calibration_envelope=env, workload_meta={"kv_len": float("nan")})
+    assert r_nan_wm["overall_regime"] == "structural_extrapolation"
+
+    # Important #4: SVG labels stay strictly inside viewBox width for realistic large ns values + None slack
+    hr_big = analyze_critical_path_headroom(
+        [_span("m:0:moe_gemm_combined", 0, 780_411_270), _span("c:0:ep_combine", 0, 463_049_924)],
+        sim_end_ns=780_411_270,
+        groups={"compute": ["moe_gemm_combined"], "comm": ["ep_combine"]},
+    )
+    ledger = WhatIfLedger("svg_fit", objectives=[ObjectiveSpec("tps", "higher", "tok/s", "gpu")])
+    ledger.record_baseline(trial_id="baseline", metrics={"tps": 7817.64}, headroom=hr_big, model_sha256="b")
+    ledger.record_trial(
+        "t1_very_long_trial_name",
+        parent_id="baseline",
+        levers={"fp4": True},
+        cumulative_levers={"fp4": True},
+        metrics={"tps": 12796.2},
+        headroom=hr_big,
+        model_sha256="t1",
+        drift_audit={"overall_regime": "kernel_regime_break", "drift_items": [], "consistency_warnings": [], "recommend_uncertainty_sweep": True, "suggested_verification_probes": []},
+    )
+    ld = ledger.to_dict()
+    for mode in ("headroom", "waterfall", "trajectory"):
+        svg = export_whatif_svg(ld, mode=mode, trial_id="t1_very_long_trial_name")
+        m_vb = re.search(r'viewBox="0 0 (\d+) (\d+)"', svg)
+        assert m_vb is not None
+        vb_w = int(m_vb.group(1))
+        for m_txt in re.finditer(r'<text x="(\d+)"[^>]*font-size="(\d+)"[^>]*>([^<]*)</text>', svg):
+            tx, fsz, content = int(m_txt.group(1)), int(m_txt.group(2)), m_txt.group(3)
+            # Conservative monospace char width estimate (~0.62 * font_size)
+            est_right = tx + len(content) * fsz * 0.62
+            assert est_right <= vb_w - 8, f"SVG mode={mode} clipped text {content!r}: right={est_right:.1f} > {vb_w}"
+    # Also ensure slack_to_flip_ns=None never crashes headroom SVG
+    ld_none = json.loads(json.dumps(ld))
+    ld_none["trials"]["baseline"]["headroom"]["slack_to_flip_ns"] = None
+    assert "<svg" in export_whatif_svg(ld_none, mode="headroom", trial_id="baseline")
 
 
 def test_ledger_kway_synergy_exact_value_matching_traps_and_exports():

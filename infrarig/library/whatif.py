@@ -397,7 +397,8 @@ class WhatIfSandbox:
             scen_rows.append((str(s_label), s_met, s_status))
 
         band: dict[str, dict[str, Any]] = {}
-        all_feas = all(st == "feasible" for _, _, st in scen_rows)
+        _, nom_status = evaluate_constraints(nom_metrics, self.constraints)
+        all_feas = (nom_status == "feasible") and all(st == "feasible" for _, _, st in scen_rows)
         for obj in self.objectives:
             name = obj.name
             if name not in nom_metrics:

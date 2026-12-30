@@ -16,7 +16,7 @@
 
 | 场景 | 证据边界 | 核心验证问题 | 关键结果 | 双后端 (`Heap == SimPy`) |
 |---|---|---|---|---|
-| **S1 · H800 EP32 Prefill** | `single_node_calibrated_cluster_extrapolation` | 重叠流关键路径净空、单杠杆陷阱与跨流超加性协同 | 识别 `ep_combine/ep_dispatch/ep_notify_layout` 重叠陷阱；单开 IB 2× 仅 `+3.20%`（实现率 `8.62%`、`689.8 ms` 被吸收）；单开 FP4 撞流翻转崖 (`stream_flip_cliff`, `317.36 ms`)；**FP4+IB 2×** 产出 **`+17.33 pp`** 协同，3-way 协同 **`+17.92 pp`**，全栈组合 **`+63.68%`**（`12,796.2 tok/s/GPU`） | 一致 |
+| **S1 · H800 EP32 Prefill** | `single_node_calibrated_cluster_extrapolation` | 重叠流关键路径净空、单杠杆陷阱与跨流超加性协同 | 识别 `ep_combine/ep_dispatch/ep_notify_layout` 重叠陷阱；单开 IB 2× 仅 `+3.20%`（实现率 `8.62%`、`689.8 ms` 被吸收）；单开 FP4 撞流翻转崖 (`stream_flip_cliff`, `slack_to_flip=317.36 ms` / `198.8 ms` 被吸收)；**FP4+IB 2×** 产出 **`+17.33 pp`** 协同，3-way 协同 **`+17.92 pp`**，全栈组合 **`+63.68%`**（`12,796.2 tok/s/GPU`） | 一致 |
 | **S2 · H800 EP128 Decode (`4K→32K/64K`)** | `single_node_calibrated_cluster_extrapolation` | 刚性底噪限制、128-head MLA 算术强度与长上下文策略反转 | 4K 下 HBM `2.39×` 仅加速 **`1.29×`**（`97.96→75.92 ms`）；第一性原理揭示 BF16 128-head 吸收 MLA 算术强度 `241.8 FLOP/B`（算力受限），FlashMLA-FP8 释放 2× 注意力加速；4K 全栈降 TPOT **`-61.39%`**；`32K` 下 4K 软件组合失效（`+9.34%` 仍违约 `< 500 tok/s/GPU`），FlashMLA-FP8 独占恢复可行性并逆转排序（全栈 **`-66.32%`** TPOT，`106.69 ms`） | 一致 |
 | **S3 · RTX 5090 D 真机反事实回测** | `calibrated_live_holdout_backtest` | 零重拟合复现真机多指标冲突决策与 WDDM 溢页陷阱 | **`13/13 (100.0%)`** 可区分 `makespan_ms` 对方向一致（`|obs gap| > 3%`；诚实保留 2 对 `<= 3%` 平局带）；`makespan`、`goodput` 与 `mean_tpot` 三个冲突赢家真机 Regret 均为 **`0.000%`**；WDDM 溢页消除收益预测 `+18.96%` vs 实测 `+27.86%`；联动 `D3` 归档锚点 `48/49 (97.96%)` | 一致 |
 | **S4 · 零提示外部 Coding Agent 盲测** | `single_node_calibrated_cluster_extrapolation` | 外部 Agent 仅凭 `infrarig/` + `examples/` 自主试错能力 | 独立子代理 `cae191a0` 经 22 次工具调用、**`0` 次读取 `experiments/`**，产出 3 份合法 Schema v1 台账（55 个非基线试验、最大深度 6），100 分制实评 **`100.0 / 100.0`**，并独立发现 1.5× IB 拐点与 32K 下 MTP 符号反转陷阱 | 一致（参考校验） |
@@ -61,7 +61,7 @@
 | `t3_hook55_only` | `rdma_hook_reduction_pct=55` | `88.58` | `1445.00` | `-9.58%` | 压缩 EP128 计算流 RDMA 钩子 |
 | `t4_fp4_weights_only` | `weight_bits=4` | `84.99` | `1506.06` | `-13.24%` | 压缩 MoE/投影权重读取 |
 | `t5_fp8_kv_only` | `kv_bits=8` (FlashMLA-FP8) | `83.74` | `1528.47` | `-14.51%` | 4K 下弱于 4K 软件三件套 |
-| `t6_mtp1_only` | `mtp_k=1, accept=1.5` | `86.21` | `1484.83` | `-11.99%` | 含接受率不确定区间 |
+| `t6_mtp1_only` | `mtp_k=1, accept=1.55` | `86.21` | `1484.83` | `-12.00%` | 含接受率不确定区间 |
 | `t7_4k_sw_combo` | `Graph + Hook -55% + FP4 W` | `68.36` | `1872.56` | **`-30.22%`** | **4K 下显著胜过单开 FlashMLA-FP8 (`-14.51%`)** |
 | `t8_4k_full_mtp` | `4K SW + FlashMLA-FP8 + MTP k=1` | `46.94` | `2726.91` | `-52.08%` | 同卡软件+量化+投机组合 |
 | `t9_4k_hbm8tb_full` | `t8 + HBM 8 TB/s` | **`37.82`** | **`3384.19`** | **`-61.39%`** | **4K Pareto 最优** |

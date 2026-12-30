@@ -68,3 +68,31 @@ def test_v05c_s4_blind_agent_whatif_scorer():
     assert res["reference_score"]["total_score"] == 100.0
     assert res["reference_score"]["checks"]["all_levers_physically_legal"] is True
     assert elapsed < 10.0
+
+
+def test_v05c_s4_scorer_rejects_vacuous_flip_and_trivial_hbm():
+    """TDD regression for Important #6: require real non-kv8 comparison at 32K and substantial HBM upgrade."""
+    import copy
+
+    p_led = s1.run_study()["ledger"]
+    d_res = s2.run_study()
+    d4_led = copy.deepcopy(d_res["ledger_4k"])
+    d32_led = copy.deepcopy(d_res["ledger_32k"])
+
+    # Drop all non-kv8 trials from 32K ledger -> must NOT pass regime flip vacuously!
+    d32_vacuous = copy.deepcopy(d32_led)
+    d32_vacuous["trials"] = {
+        tid: rec
+        for tid, rec in d32_vacuous["trials"].items()
+        if tid == d32_vacuous["baseline_id"] or rec.get("cumulative_levers", {}).get("kv_bits") == 8
+    }
+    sc_vac = s4.score_blind_whatif_ledgers(p_led, d4_led, d32_vacuous, declared_probes=["p"])
+    assert sc_vac["checks"]["decode_32k_regime_flip_verified"] is False
+
+    # Replace 8000 GB/s HBM trial with trivial 3351 GB/s -> must NOT get HBM floor credit!
+    d4_triv = copy.deepcopy(d4_led)
+    for tid, rec in d4_triv["trials"].items():
+        if rec.get("cumulative_levers") == {"hbm_bw_gb_s": 8000}:
+            rec["cumulative_levers"] = {"hbm_bw_gb_s": 3351}
+    sc_triv = s4.score_blind_whatif_ledgers(p_led, d4_triv, d32_led, declared_probes=["p"])
+    assert sc_triv["checks"]["decode_4k_hbm_floor_tested"] is False

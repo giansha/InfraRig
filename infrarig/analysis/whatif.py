@@ -280,7 +280,7 @@ def _sweep_headroom(
         if end <= start:
             continue
         s_clamped = max(Fraction(0), start)
-        e_clamped = min(sim_end, end) if sim_end > 0 else end
+        e_clamped = min(sim_end, end)
         if e_clamped <= s_clamped:
             continue
         sum_ns[stage] += e_clamped - s_clamped
@@ -817,10 +817,22 @@ class CalibrationAnchorSpec:
             return False
         return True
 
+    @staticmethod
+    def _exact_match(a: Any, b: Any) -> bool:
+        if isinstance(a, bool) != isinstance(b, bool):
+            return False
+        if isinstance(a, float) and not math.isfinite(a):
+            return False
+        if isinstance(b, float) and not math.isfinite(b):
+            return False
+        return bool(a == b)
+
     def value_in_bounds(self, value: Any) -> bool:
-        if self.allowed_values and value in self.allowed_values:
+        if isinstance(value, float) and not math.isfinite(value):
+            return False
+        if self.allowed_values and any(self._exact_match(value, cand) for cand in self.allowed_values):
             return True
-        if self.calibrated_value is not None and value == self.calibrated_value:
+        if self.calibrated_value is not None and self._exact_match(value, self.calibrated_value):
             return True
         if self.valid_min is not None or self.valid_max is not None:
             if isinstance(value, bool) or not isinstance(value, (int, float, Fraction)):
@@ -940,7 +952,7 @@ def audit_extrapolation_drift(
         ctype = (trial_comps.get(cid) or {}).get("type")
         anchor = _find_matching_anchor(calibration_envelope, cid, "__type__", ctype)
         if anchor is not None and anchor.value_in_bounds(ctype):
-            regime: DriftRegime = _ANCHOR_TO_REGIME[anchor.sensitivity_class]
+            regime: DriftRegime = "in_calibrated_domain"
             reason = anchor.note or "whitelisted by calibration envelope"
         else:
             regime = "structural_extrapolation"
@@ -950,6 +962,16 @@ def audit_extrapolation_drift(
 
     removed_costs: set[str] = set()
     added_costs: set[str] = set()
+    # Real Schema v1 top-level ``costs: dict[scope, list[str]]``
+    base_top_costs = base_model.get("costs") or {}
+    trial_top_costs = trial_model.get("costs") or {}
+    if isinstance(base_top_costs, Mapping) and isinstance(trial_top_costs, Mapping):
+        for scope in set(base_top_costs) | set(trial_top_costs):
+            b_roles = set(base_top_costs.get(scope) or ())
+            t_roles = set(trial_top_costs.get(scope) or ())
+            removed_costs.update(b_roles - t_roles)
+            added_costs.update(t_roles - b_roles)
+    # Fallback for any custom/legacy dict attaching ``costs`` directly on components
     for cid in sorted(comp_diff.get("added") or []):
         added_costs.update((trial_comps.get(cid) or {}).get("costs") or ())
     for cid in sorted(comp_diff.get("removed") or []):
@@ -957,7 +979,7 @@ def audit_extrapolation_drift(
         rcosts = set((base_comps.get(cid) or {}).get("costs") or ())
         removed_costs.update(rcosts)
         anchor = _find_matching_anchor(calibration_envelope, cid, "__type__", ctype)
-        if anchor is not None and anchor.sensitivity_class == "in_domain":
+        if anchor is not None and anchor.value_in_bounds(ctype):
             regime = "in_calibrated_domain"
             reason = anchor.note or "whitelisted component removal"
         else:
@@ -985,8 +1007,12 @@ def audit_extrapolation_drift(
             old_t, new_t = b_norm.get("type"), t_norm.get("type")
             anchor = _find_matching_anchor(calibration_envelope, cid, "__type__", new_t)
             if anchor is not None and anchor.value_in_bounds(new_t):
-                regime = _ANCHOR_TO_REGIME[anchor.sensitivity_class]
+                regime = "in_calibrated_domain"
                 reason = anchor.note or "component type swap whitelisted by calibration envelope"
+            elif anchor is not None:
+                esc = "structural_extrapolation" if anchor.sensitivity_class == "in_domain" else anchor.sensitivity_class
+                regime = _ANCHOR_TO_REGIME[esc]
+                reason = anchor.note or f"component type {new_t!r} outside calibrated anchor bounds"
             else:
                 regime = "structural_extrapolation"
                 reason = f"component type changed {old_t!r} -> {new_t!r}"
@@ -1005,7 +1031,7 @@ def audit_extrapolation_drift(
                 anchor = _find_matching_anchor(calibration_envelope, cid, pk, ctype)
                 if anchor is not None:
                     if anchor.value_in_bounds(new_v):
-                        regime = "in_calibrated_domain" if anchor.sensitivity_class == "in_domain" else _ANCHOR_TO_REGIME[anchor.sensitivity_class]
+                        regime = "in_calibrated_domain"
                         reason = anchor.note or f"within calibration anchor for {cid}.{pk}"
                     else:
                         esc = "structural_extrapolation" if anchor.sensitivity_class == "in_domain" else anchor.sensitivity_class
@@ -1054,8 +1080,13 @@ def audit_extrapolation_drift(
             new_c = (rdelta.get("target") or {}).get("capacity")
             anchor = _find_matching_anchor(calibration_envelope, rid, "capacity")
             if anchor is not None and anchor.value_in_bounds(new_c):
-                regime = "in_calibrated_domain" if anchor.sensitivity_class == "in_domain" else _ANCHOR_TO_REGIME[anchor.sensitivity_class]
+                regime = "in_calibrated_domain"
                 reason = anchor.note or f"resource {rid} within calibration envelope"
+            elif anchor is not None:
+                esc = "structural_extrapolation" if anchor.sensitivity_class == "in_domain" else anchor.sensitivity_class
+                regime = _ANCHOR_TO_REGIME[esc]
+                reason = anchor.note or f"resource {rid}={new_c} outside calibration envelope"
+                probes.append(f"verify effective utilization/overhead scaling on upgraded resource {rid} ({old_c}->{new_c})")
             else:
                 regime = "structural_extrapolation"
                 reason = f"hardware resource rate/capacity changed {old_c} -> {new_c}"
@@ -1067,31 +1098,39 @@ def audit_extrapolation_drift(
         add_drift(rid, "__resource_removed__", (base_res.get(rid) or {}).get("capacity"), None, "structural_extrapolation", "removed physical resource")
 
     # 4. Workload scale / inputs changes (logged in drift_items, NOT as broken consistency errors)
-    wm_checked = False
+    wm_out_of_bounds = False
     if workload_meta and calibration_envelope and calibration_envelope.calibrated_workload_ranges:
         for k, val in sorted(workload_meta.items()):
             if k in calibration_envelope.calibrated_workload_ranges:
-                wm_checked = True
                 lo, hi = calibration_envelope.calibrated_workload_ranges[k]
-                if val < lo or val > hi:
+                bad_val = (
+                    isinstance(val, bool)
+                    or not isinstance(val, (int, float, Fraction))
+                    or (isinstance(val, float) and not math.isfinite(val))
+                )
+                if bad_val or val < lo or val > hi:
+                    wm_out_of_bounds = True
+                    safe_val = str(val) if bad_val else val
                     add_drift(
                         "workload",
                         k,
                         [lo, hi],
-                        val,
+                        safe_val,
                         "structural_extrapolation",
                         f"workload {k}={val} outside calibrated range [{lo}, {hi}]",
                     )
                     probes.append(f"verify operator MBU/KV scaling at extrapolated workload {k}={val}")
-    if diff.get("inputs_changed") and not wm_checked:
-        add_drift(
-            "workload",
-            "inputs",
-            "baseline_inputs",
-            "trial_inputs",
-            "structural_extrapolation",
-            "input workload schedule/payload changed relative to baseline",
-        )
+    if diff.get("inputs_changed") and not wm_out_of_bounds:
+        inputs_anchor = _find_matching_anchor(calibration_envelope, "inputs", "inputs")
+        if not (inputs_anchor is not None and inputs_anchor.sensitivity_class == "in_domain"):
+            add_drift(
+                "workload",
+                "inputs",
+                "baseline_inputs",
+                "trial_inputs",
+                "structural_extrapolation",
+                "input workload schedule/payload changed relative to baseline",
+            )
 
     # 5. Propagate genuine structural high-risk flags from model_diff (excluding intentional input_workload_changed)
     for flag in diff.get("risk_flags") or []:
@@ -1784,6 +1823,14 @@ def export_whatif_markdown(ledger_dict: Mapping[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _fmt_ns_compact(ns: float) -> str:
+    if abs(ns) >= 1_000_000.0:
+        return f"{ns / 1_000_000.0:.2f}ms"
+    if abs(ns) >= 1_000.0:
+        return f"{ns / 1_000.0:.1f}us"
+    return f"{ns:.0f}ns"
+
+
 def export_whatif_svg(
     ledger_dict: Mapping[str, Any],
     *,
@@ -1800,7 +1847,7 @@ def export_whatif_svg(
     base_id = ledger_dict.get("baseline_id")
     target_id = trial_id or base_id or (next(iter(trials)) if trials else None)
 
-    width = 860
+    width = 1040
     esc = html.escape
 
     if mode == "headroom":
@@ -1809,13 +1856,14 @@ def export_whatif_svg(
         levers = list(hr.get("ranked_levers") or ())[:10]
         height = max(180, 95 + 32 * len(levers))
         max_busy = max((float(x["busy_ns"]) for x in levers), default=1.0) or 1.0
+        slack_v = float(hr.get("slack_to_flip_ns") or 0.0)
         parts = [
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
             f'<rect width="{width}" height="{height}" fill="#ffffff"/>',
-            f'<text x="20" y="30" font-family="sans-serif" font-size="16" font-weight="bold" fill="#0f172a">Critical-Path Headroom: {esc(str(target_id or "-"))}</text>',
-            f'<text x="20" y="50" font-family="sans-serif" font-size="12" fill="#475569">Dark = effective headroom | Light = overlapped/cliff-capped busy | Slack to flip = {hr.get("slack_to_flip_ns", 0.0):.1f} ns</text>',
+            f'<text x="20" y="30" font-family="sans-serif" font-size="16" font-weight="bold" fill="#0f172a">Critical-Path Headroom: {esc(str(target_id or "-")[:48])}</text>',
+            f'<text x="20" y="50" font-family="sans-serif" font-size="12" fill="#475569">Dark = effective headroom | Light = overlapped/cliff-capped busy | Slack to flip = {_fmt_ns_compact(slack_v)}</text>',
         ]
-        bar_x, bar_w = 220, 500
+        bar_x, bar_w = 220, 420
         for idx, lev in enumerate(levers):
             y = 70 + idx * 32
             busy = float(lev["busy_ns"])
@@ -1823,10 +1871,11 @@ def export_whatif_svg(
             w_busy = max(2.0, bar_w * busy / max_busy)
             w_eff = max(0.0, bar_w * min(eff, busy) / max_busy)
             color = "#dc2626" if lev["role"] == "hidden_subordinate" else ("#d97706" if lev["role"] == "critical_cliff_capped" else "#2563eb")
-            parts.append(f'<text x="20" y="{y + 15}" font-family="monospace" font-size="12" fill="#1e293b">{esc(lev["stage"][:26])}</text>')
+            rlabel = f"{_fmt_ns_compact(eff)}/{_fmt_ns_compact(busy)} ({lev['role']})"
+            parts.append(f'<text x="20" y="{y + 15}" font-family="monospace" font-size="12" fill="#1e293b">{esc(lev["stage"][:24])}</text>')
             parts.append(f'<rect x="{bar_x}" y="{y}" width="{w_busy:.1f}" height="20" rx="3" fill="#cbd5e1"/>')
             parts.append(f'<rect x="{bar_x}" y="{y}" width="{w_eff:.1f}" height="20" rx="3" fill="{color}"/>')
-            parts.append(f'<text x="{bar_x + bar_w + 10}" y="{y + 15}" font-family="monospace" font-size="11" fill="#334155">{eff:.0f}/{busy:.0f} ({esc(lev["role"])})</text>')
+            parts.append(f'<text x="{bar_x + bar_w + 12}" y="{y + 15}" font-family="monospace" font-size="11" fill="#334155">{esc(rlabel[:52])}</text>')
         parts.append("</svg>")
         return "\n".join(parts)
 
@@ -1846,17 +1895,18 @@ def export_whatif_svg(
         parts = [
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
             f'<rect width="{width}" height="{height}" fill="#ffffff"/>',
-            f'<text x="20" y="30" font-family="sans-serif" font-size="16" font-weight="bold" fill="#0f172a">Trial Lineage Wall Waterfall ({esc(str(target_id or "-"))})</text>',
+            f'<text x="20" y="30" font-family="sans-serif" font-size="16" font-weight="bold" fill="#0f172a">Trial Lineage Wall Waterfall ({esc(str(target_id or "-")[:42])})</text>',
         ]
-        bar_x, bar_w = 220, 480
+        bar_x, bar_w = 220, 420
         for idx, tid in enumerate(chain_ids):
             y = 65 + idx * 36
             wall = vals[idx]
             w_bar = max(2.0, bar_w * wall / max_v)
-            bn = (trials[tid].get("headroom") or {}).get("top_bottleneck_stage", "-")
-            parts.append(f'<text x="20" y="{y + 16}" font-family="monospace" font-size="12" fill="#1e293b">{esc(tid[:26])}</text>')
+            bn = str((trials[tid].get("headroom") or {}).get("top_bottleneck_stage", "-"))[:26]
+            rlabel = f"{_fmt_ns_compact(wall)} | bn={bn}"
+            parts.append(f'<text x="20" y="{y + 16}" font-family="monospace" font-size="12" fill="#1e293b">{esc(tid[:24])}</text>')
             parts.append(f'<rect x="{bar_x}" y="{y}" width="{w_bar:.1f}" height="22" rx="3" fill="#0ea5e9"/>')
-            parts.append(f'<text x="{bar_x + bar_w + 10}" y="{y + 16}" font-family="monospace" font-size="11" fill="#334155">{wall:.1f} ns | bn={esc(str(bn))}</text>')
+            parts.append(f'<text x="{bar_x + bar_w + 12}" y="{y + 16}" font-family="monospace" font-size="11" fill="#334155">{esc(rlabel[:52])}</text>')
         parts.append("</svg>")
         return "\n".join(parts)
 
@@ -1868,18 +1918,19 @@ def export_whatif_svg(
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">',
         f'<rect width="{width}" height="{height}" fill="#ffffff"/>',
-        f'<text x="20" y="30" font-family="sans-serif" font-size="16" font-weight="bold" fill="#0f172a">What-If Trajectory: {esc(obj_name)}</text>',
+        f'<text x="20" y="30" font-family="sans-serif" font-size="16" font-weight="bold" fill="#0f172a">What-If Trajectory: {esc(obj_name[:48])}</text>',
     ]
-    bar_x, bar_w = 220, 480
+    bar_x, bar_w = 220, 420
     for idx, tid in enumerate(tids):
         y = 65 + idx * 32
         v = mvals[idx]
         w_bar = max(2.0, bar_w * abs(v) / max_m)
         status = (trials[tid].get("constraint_eval") or {}).get("status", "feasible")
-        drift = (trials[tid].get("drift_audit") or {}).get("overall_regime", "in_calibrated_domain")
+        drift = str((trials[tid].get("drift_audit") or {}).get("overall_regime", "in_calibrated_domain"))
         color = "#94a3b8" if status == "infeasible" else ("#f59e0b" if drift == "kernel_regime_break" else "#10b981")
-        parts.append(f'<text x="20" y="{y + 15}" font-family="monospace" font-size="12" fill="#1e293b">{esc(tid[:26])}</text>')
+        rlabel = f"{v:.4g} ({drift})"
+        parts.append(f'<text x="20" y="{y + 15}" font-family="monospace" font-size="12" fill="#1e293b">{esc(tid[:24])}</text>')
         parts.append(f'<rect x="{bar_x}" y="{y}" width="{w_bar:.1f}" height="20" rx="3" fill="{color}"/>')
-        parts.append(f'<text x="{bar_x + bar_w + 10}" y="{y + 15}" font-family="monospace" font-size="11" fill="#334155">{v:.4g} ({esc(drift)})</text>')
+        parts.append(f'<text x="{bar_x + bar_w + 12}" y="{y + 15}" font-family="monospace" font-size="11" fill="#334155">{esc(rlabel[:52])}</text>')
     parts.append("</svg>")
     return "\n".join(parts)

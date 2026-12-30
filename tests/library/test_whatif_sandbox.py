@@ -230,6 +230,45 @@ def test_sandbox_try_model_try_with_uncertainty_and_probe_sensitivities():
     assert len(sb.ledger_dict()["trials"]) == 3  # unchanged!
 
 
+def test_try_with_uncertainty_includes_nominal_feasibility():
+    """TDD regression for Important #5: infeasible nominal trial must set all_feasible=False."""
+    base_cfg = {"ib": 50, "mfu": 5000, "weight_bits": 8, "precision_mult": 2, "layers": 4, "comm_bytes": 1_000_000}
+    # Measure baseline wall first so we can place the constraint between high-mfu (feasible) and nominal (infeasible)
+    probe_sb = WhatIfSandbox(
+        study_id="probe_nom",
+        build_fn=_build_two_stream_model,
+        base_config=base_cfg,
+        extract_metrics=_extract,
+        objectives=[ObjectiveSpec("wall_ms", "lower", "ms", "step")],
+        groups={"compute": ["gemm_stage", "ew_extra"], "comm": ["ep_dispatch"]},
+    )
+    b = probe_sb.run_baseline()
+    t_fast = probe_sb.try_changes("fast", changes={"mfu": 9500, "ib": 200})
+    wall_nom = b["metrics"]["wall_ms"]
+    wall_fast = t_fast["metrics"]["wall_ms"]
+    assert wall_fast < wall_nom
+    mid_cap = 0.5 * (wall_fast + wall_nom)
+
+    sb = WhatIfSandbox(
+        study_id="nom_infeas",
+        build_fn=_build_two_stream_model,
+        base_config=base_cfg,
+        extract_metrics=_extract,
+        objectives=[ObjectiveSpec("wall_ms", "lower", "ms", "step")],
+        constraints=[ConstraintSpec("wall_ms", "<=", mid_cap, "ms")],
+        groups={"compute": ["gemm_stage", "ew_extra"], "comm": ["ep_dispatch"]},
+    )
+    sb.run_baseline()
+    # Nominal stays at mfu=5000 (infeasible > mid_cap) while override is feasible (< mid_cap)
+    tu = sb.try_with_uncertainty(
+        "t_nom_bad",
+        changes={"mfu": 5001},
+        uncertain_overrides=[("optimistic", {"mfu": 9500, "ib": 200})],
+    )
+    assert tu["constraint_eval"]["status"] == "infeasible"
+    assert tu["uncertainty_band"]["wall_ms"]["all_feasible"] is False
+
+
 def test_cli_headroom_and_whatif_report_roundtrip(tmp_path: Path, capsys):
     """Review Focus #5: CLI headroom handles 6-part hier_collective + missing stage params cleanly."""
     from infrarig.library.blocks.workloads import comm_driver

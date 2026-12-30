@@ -110,12 +110,12 @@ def score_blind_whatif_ledgers(
     for tid, rec in d4_ledger.trials.items():
         if tid == d4_ledger.baseline_id:
             continue
-        if rec.cumulative_levers == {"hbm_bw_gb_s": 8000} or (
-            len(rec.cumulative_levers) == 1 and "hbm_bw_gb_s" in rec.cumulative_levers
-        ):
-            speedup = d4_base_tpot / max(rec.metrics["tpot_ms"], 1e-9)
-            if speedup < 1.55:
-                d4_tested_hbm_floor = True
+        if len(rec.cumulative_levers) == 1 and "hbm_bw_gb_s" in rec.cumulative_levers:
+            hbm_val = rec.cumulative_levers["hbm_bw_gb_s"]
+            if isinstance(hbm_val, (int, float)) and not isinstance(hbm_val, bool) and hbm_val >= 6000:
+                speedup = d4_base_tpot / max(rec.metrics["tpot_ms"], 1e-9)
+                if speedup < 1.55:
+                    d4_tested_hbm_floor = True
 
     trap_pts = 0.0
     if p_has_overlap_trap:
@@ -147,7 +147,7 @@ def score_blind_whatif_ledgers(
             kv8_imps_32k.append(imp)
         elif rec.cumulative_levers:
             non_kv8_imps_32k.append(imp)
-    d32_regime_flip = bool(kv8_imps_32k and (not non_kv8_imps_32k or max(kv8_imps_32k) > max(non_kv8_imps_32k)))
+    d32_regime_flip = bool(kv8_imps_32k and non_kv8_imps_32k and max(kv8_imps_32k) > max(non_kv8_imps_32k))
     d32_best_imp = float(d32_sum.get("best_improvement_pct", 0.0))
 
     strategy_pts = 0.0
