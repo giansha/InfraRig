@@ -66,6 +66,7 @@ InfraRig 在单卡实机留出与公开大规模集群一手 Profiling 上均提
 - **约束 DSE 与跨模型迁移（RTX 5090 D 实机留出）**：12 候选 3D 约束 DSE 达到 `K=2` 选型损失 **`0.000%`**（搜索缩减 `83.33%`、端到端 MAPE `2.56%`）；同引擎跨模型迁移（`Qwen3.8-27B → DeepSeek-R1-32B`）显存 MAPE **`1.47%`**，仅补测 1 个探针后 TPOT MAPE 降至 **`3.47%`**。
 - **超长上下文与分层缓存（8K–502K 真实 Coding Agent 实机）**：16 组运行 `0` OOM，500K/8K 扩展斜率误差 **`2.57%`**，支持 Radix 树页级尾部驱逐、混合 SSM 延迟分叉检查点及 L2 Swap/Recompute 抢占。
 - **PD 分离、在线迁移与零提示外部 Agent（公开基准 + 盲测复现）**：精确复现 `pd-bench` 公开 24 卡 `1P2D` 锚点并定位 RDMA 降速反转拐点；Llumnix 两阶段 Pre-copy 在 `4K → 128K` 扩展下停顿恒为 $O(1)$ 且断网零池泄漏；零提示外部 Coding Agent 仅凭文档与目录自主完成 4 卡集群选型，选型损失 **`0.000%`**。
+- **标定基线 What-If 反事实沙盘与策略发现**：支持重叠感知关键路径净空、父子重叠吸收归因与外推漂移护栏；在归档 RTX 5090 D 留出反事实回测中零重拟合达成 **`13/13 (100%)`** 可区分对方向一致与 **`0.000%`** 多目标冲突赢家选型损失；零提示外部 Coding Agent 在标定 H800 沙盘中自主完成 55 轮试错并发现重叠崖、1.5× IB 拐点与 4K→32K 策略反转（实评 **`100.0 / 100.0`**，详见 [What-If 沙盘验证报告](experiments/whatif/V05C_WHATIF_SANDBOX_RESULTS.md)）。
 
 > 完整数据、证据边界与离线复现入口见 [多机集群与公开基准验证报告](experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)（可一键运行 `uv run --offline --no-project --with pytest --with simpy==4.1.2 python -m pytest -q tests/research/test_v05b_cluster_studies.py` 离线复算）。
 
@@ -202,6 +203,7 @@ tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
 
 | 示例工作区 | 演示场景 | 运行命令 |
 |---|---|---|
+| [whatif_h800_sandbox_starter.py](examples/whatif_h800_sandbox_starter.py) | 标定基线 What-If 迭代试错沙盘起步器（重叠感知关键路径净空、外推漂移护栏、物理杠杆边界与台账导出） | `python -m examples.whatif_h800_sandbox_starter` |
 | [llm_migration_study_v03b.py](examples/llm_migration_study_v03b.py) | 跨模型迁移预估（显存裕度跃迁、四级算子标定覆盖、负迁移风险与最小微基准补测计划） | `python -m examples.llm_migration_study_v03b` |
 | [multi_opt_comparison_v03b.py](examples/multi_opt_comparison_v03b.py) | 多结构优化方案对比（结构 Diff 体检、竞争假设区分探针规划、多指标权衡与审阅报告导出） | `python -m examples.multi_opt_comparison_v03b` |
 | [uncertainty_sensitivity_v03b.py](examples/uncertainty_sensitivity_v03b.py) | 高不确定性模块参数化分布与无先验全谱系敏感性报告（投机接受长度分布、稀疏注意力索引与分布形状检验） | `python -m examples.uncertainty_sensitivity_v03b` |
@@ -231,6 +233,7 @@ tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
 | [约束设计空间探索指南](docs/zh/ARCHITECTURE_V03A.md) | `Workspace` / `Model` 原生约束搜索、Pareto 前沿、Minimax-Regret 短名单与反转边界扫描 |
 | [建模迁移与研究审阅指南](docs/zh/ARCHITECTURE_V03B.md) | Schema v1 结构化模型 Diff、跨模型迁移与负迁移审计、区分探针规划及多方案决策报告 CLI |
 | [多机集群、在线迁移与容灾指南](docs/zh/ARCHITECTURE_V05B.md) | `xPyD` PD 分离路由、两阶段在线 KV 迁移与零泄漏回退、EP 热点偏斜与混部升级治理 |
+| [What-If 反事实沙盘与迭代推演指南](docs/zh/ARCHITECTURE_V05C.md) | `WhatIfSandbox` / `WhatIfLedger` 关键路径净空、重叠吸收与流翻转崖、外推漂移护栏及 `headroom` / `whatif-report` CLI |
 | [项目原理](docs/zh/INFERENCE_SIMULATION_PRINCIPLES.md) | 通用推理仿真理论框架、决策损失、置信边界与跨架构迁移方法 |
 
 ### 参与开发与研究文档

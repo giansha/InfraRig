@@ -66,6 +66,7 @@ Cross-checked against real H800 Chrome traces from `deepseek-ai/profile-data` (P
 - **Constrained DSE & Cross-Model Migration (Live RTX 5090 D Holdouts)**: 12-candidate 3D constrained DSE achieved **`0.000%`** `K=2` selection regret (`83.33%` search reduction, `2.56%` end-to-end MAPE); cross-model migration (`Qwen3.8-27B → DeepSeek-R1-32B`) hit **`1.47%`** VRAM MAPE and **`3.47%`** TPOT MAPE after a single microbenchmark probe.
 - **Ultra-Long Context & Tiered Eviction (Live 8K–502K Coding Agent Runs)**: 16 runs with `0` OOM and **`2.57%`** 500K/8K scaling slope error, backed by page-level Radix tail eviction, hybrid-SSM lazy branch checkpoints, and L2 swap/recompute preemption.
 - **PD Disaggregation, Live Migration & Zero-Hint External Agents (Public Anchors + Blind Trial)**: Reproduces the published `pd-bench` 24-GPU `1P2D` sizing anchor and bisects the exact RDMA throttling reversal point; Llumnix two-stage Pre-copy keeps Stage-2 pause $O(1)$ across `4K → 128K` with zero pool leak on link outage; a zero-hint external Coding Agent reading only docs and catalog achieved **`0.000%`** selection regret on a 4-GPU cluster DSE benchmark.
+- **Calibrated What-If Counterfactual Sandbox & Strategy Discovery**: Combines overlap-aware critical-path headroom, parent-child overlap absorption, and extrapolation drift guardrails; reproduces **`13/13 (100%)`** decidable pairwise directions with **`0.000%`** winner regret across conflicting objectives on archived RTX 5090 D holdouts (zero refitting), while a zero-hint external Coding Agent scored **`100.0 / 100.0`** over 55 iterative sandbox trials on calibrated H800 baselines, independently uncovering overlap cliffs, the 1.5× IB knee, and 4K→32K strategy reversal (see [What-If Sandbox Validation Report](experiments/whatif/V05C_WHATIF_SANDBOX_RESULTS.md)).
 
 > Full metrics, provenance boundaries, and offline reproduction commands are documented in the [Multi-Node Cluster & Public Benchmark Validation Report](experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md) (reproduce offline via `uv run --offline --no-project --with pytest --with simpy==4.1.2 python -m pytest -q tests/research/test_v05b_cluster_studies.py`).
 
@@ -202,6 +203,7 @@ Copy any example outside the repository into your own directory and freely custo
 
 | Example Workspace | Scenario Covered | Command |
 |---|---|---|
+| [whatif_h800_sandbox_starter.py](examples/whatif_h800_sandbox_starter.py) | Calibrated What-If iterative sandbox starter (overlap-aware critical-path headroom, drift guardrails, legal lever bounds & ledger export) | `python -m examples.whatif_h800_sandbox_starter` |
 | [llm_migration_study_v03b.py](examples/llm_migration_study_v03b.py) | Cross-model migration pre-assessment (memory budget delta, 4-tier operator coverage, negative-transfer risks & prioritized microbench plan) | `python -m examples.llm_migration_study_v03b` |
 | [multi_opt_comparison_v03b.py](examples/multi_opt_comparison_v03b.py) | Multi-optimization structural comparison (model diff audit, competing-hypothesis probe planning, multi-metric trade-offs & review report) | `python -m examples.multi_opt_comparison_v03b` |
 | [uncertainty_sensitivity_v03b.py](examples/uncertainty_sensitivity_v03b.py) | Parametric uncertainty distributions & no-prior full-spectrum sensitivity reports (speculative acceptance, sparse attention indexing & shape checks) | `python -m examples.uncertainty_sensitivity_v03b` |
@@ -231,6 +233,7 @@ Copy any example outside the repository into your own directory and freely custo
 | [Constrained DSE Guide](docs/en/ARCHITECTURE_V03A.md) | `Workspace` / `Model` native constrained search, Pareto fronts, minimax-regret shortlists & reversal-boundary bisection |
 | [Migration & Research Review Guide](docs/en/ARCHITECTURE_V03B.md) | Structural model diff, cross-model migration & negative-transfer audit, discriminating probe planning & multi-variant review report CLI |
 | [Cluster, Live Migration & Resilience Guide](docs/en/ARCHITECTURE_V05B.md) | `xPyD` PD disaggregation routing, two-stage live KV migration with zero-leak rollback, EP straggler skew & throttle→migrate governance |
+| [What-If Counterfactual Sandbox Guide](docs/en/ARCHITECTURE_V05C.md) | `WhatIfSandbox` / `WhatIfLedger` critical-path headroom, overlap absorption & stream-flip cliffs, extrapolation drift guardrails & `headroom` / `whatif-report` CLI |
 | [Simulation Principles](docs/en/INFERENCE_SIMULATION_PRINCIPLES.md) | General inference simulation framework, decision regret, confidence bounds & cross-architecture transfer |
 
 ### Development & Research
