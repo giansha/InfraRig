@@ -57,7 +57,7 @@ InfraRig 不将周期级模拟器、外部浮点求解器或无外推力的纯�
 | **3. 跨步专家缓存预热状态演化与需求/预取带宽隔离** | **gem5** `src/mem/cache/mshr_queue.cc`（`demandReserve`）+ **FlexGen / Strata** 工作集预热 | 连续刻画未锁页首块冷穿透向热态 Decode 的槽位收敛与激进预取挤占前台带宽边界 | **已入库（`v0.4.2`）**：`expert_cache_op@1` 支持 `stateful_warmup`、`initial_resident_slots`、`cold_max_rate` 与 `flow_weight`；[research.py](../../../infrarig/library/research.py) 提供 `derive_two_phase_offload_params()` 双相校准辅助 |
 | **4. 最小事务粒度（Sector）对齐放大、在途带宽封顶与图捕获显存预算** | **GPGPU-Sim** `abstract_hardware_model.cc`（32 B Sector 合并）& `gpu-cache.cc`（`mshr_table` Little's Law 封顶）；**vLLM / SGLang** 图捕获显存规划器 | 用物理参数推导极稀疏 Tile、离散 KV Gather 与浅队列传输带宽折损，并解析估算多档位设备图捕获池显存 | **已入库（`v0.4.2`）**：[_common.py](../../../infrarig/components/operators/_common.py) `sector_amplified_bytes()` / `inflight_bandwidth_cap()`、`gqa_attention_op@1` & `grouped_moe_op@1` 的 `sector_bytes`、`batch_transfer_op@1` & `expert_cache_op@1` 的 `max_inflight_bytes` / `link_latency_ns`，以及 [arch.py](../../../infrarig/library/arch.py) `GraphCaptureMemorySpec` |
 
-### 3.2 多机集群、在线迁移与容灾治理（`v0.5b` 底座已实现；Tier-A/B 验证进行中）
+### 3.2 多机集群、在线迁移与容灾治理（`v0.5b` 底座及 Tier-A/B 验证已完成）
 
 | 机制 | 外部参考出处 | 解决的盲区与集群外推痛点 | 已落地的去厂商化灰盒实现与状态 |
 | :--- | :--- | :--- | :--- |
@@ -75,7 +75,7 @@ InfraRig 不将周期级模拟器、外部浮点求解器或无外推力的纯�
    - *Profiler 轨迹与节点吞吐锚点*：以官方公开发布的 H800 Chrome Trace（`prefill.json`：`4` 机 `EP32, TP1` 双微批重叠；`decode.json`：`16` 机 `EP128, TP1` 纯 RDMA 零 SM 占用双微批重叠）与《DeepSeek-V3/R1 Inference System Overview》节点吞吐（Prefill `~73.7k input tok/s/node` @ `56.3%` 命中，Decode `~14.8k output tok/s/node` @ 平均 `4989` KV 长度）作为 `Tier-A1` 阶段占比与量级核对锚点。
    - *`EPLB` 算法真值锚点*：以官方 `EPLB` 2 层 12 专家（`num_redundant_experts=4, num_groups=4, num_nodes=2, num_ranks=8, policy="hierarchical"`）公开示例与 `EP144`（`256+32=288`）整除条件检验 `derive_ep_straggler_profile()` 的冗余副本分配、LPT 装箱与跨机流量缩放单调性（绝不写入厂商魔法常数）。
 
-> 当前 `v0.5b` 底座代码与 `C12–C15` 最小反例已落地；`Tier-A` 公开基准交叉对账与 `Tier-B` 单卡外推零提示盲测 Agent 试验正在进行中（详见 [ARCHITECTURE_V05B.md](../../zh/ARCHITECTURE_V05B.md)）。
+> `v0.5b` 底座代码、`C12–C15` 最小反例、`Tier-A` 公开基准/真实 H800 Trace 三档精度对账与 `Tier-B` 零提示盲测外部 Agent 评估均已完成，详见 [ARCHITECTURE_V05B.md](../../zh/ARCHITECTURE_V05B.md) 与 [V05B_CLUSTER_VALIDATION_RESULTS.md](../../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)（真实多机物理集群实测仍留待后续硬件补测）。
 
 ---
 

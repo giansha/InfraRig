@@ -15,11 +15,9 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Status-Active_Development-F59E0B?style=flat-square" alt="Status: Active Development">
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/DES_Kernel-Exact_Rational-0EA5E9?style=flat-square" alt="Exact Rational DES Kernel">
   <img src="https://img.shields.io/badge/Catalog-62_Blocks_%C2%B7_7_Layers-10B981?style=flat-square" alt="Catalog 62 Blocks">
-  <img src="https://img.shields.io/badge/Backends-Heap_%7C_SimPy-6366F1?style=flat-square" alt="Heap and SimPy Backends">
   <img src="https://img.shields.io/badge/Exports-Perfetto_%7C_Mermaid_%7C_SVG-F59E0B?style=flat-square" alt="Trace and Topology Exports">
   <img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square" alt="Apache-2.0 License">
 </p>
@@ -38,9 +36,6 @@
 
 ---
 
-> [!NOTE]
-> **Project Status: Active Development.** The model library, API contracts, and documentation are evolving rapidly and may include breaking changes.
-
 **InfraRig** is a general-purpose discrete-event simulation (DES) and performance tuning workbench built for inference infrastructure engineers and AI agents. Compose hardware specs, model architectures, schedulers, and interconnect topologies in standard Python to analyze resource contention, cache lifecycles, traffic bursts, colocation suppression, and link degradation—screen constrained design spaces before committing live hardware, and isolate earliest divergences once real traces arrive.
 
 <a id="benchmarks"></a>
@@ -50,7 +45,7 @@ InfraRig ships offline-reproducible validation across live single-node GPU holdo
 
 ### 1. Real Multi-Node Trace Accuracy (DeepSeek-V3 H800 Public Profiling)
 
-Cross-checked against real H800 Chrome traces from `deepseek-ai/profile-data` (Prefill: 4-node EP32, 61 layers, 16,384 tok/GPU, 4K prompt, measured wall `2120.38 ms`; Decode: 16-node EP128, 60 layers, 128 reqs/GPU, 4K KV, measured wall `95.90 ms`) using standard InfraRig blocks with bit-exact `Heap == SimPy` parity:
+Cross-checked against real H800 Chrome traces from [deepseek-ai/profile-data](https://github.com/deepseek-ai/profile-data) (Prefill: 4-node EP32, 61 layers, 16,384 tok/GPU, 4K prompt, measured wall `2120.38 ms`; Decode: 16-node EP128, 60 layers, 128 reqs/GPU, 4K KV, measured wall `95.90 ms`), showing clear three-tier error convergence:
 
 | Workload | Modeling Tier | Evidence Boundary | Predicted Wall (ms) | Measured Wall (ms) | Wall Error | 8-Stage MAPE |
 |---|---|---|---:|---:|---:|---:|
@@ -69,7 +64,7 @@ Once a baseline is calibrated, InfraRig's **What-If Iterative Sandbox (`WhatIfSa
   <img src="docs/assets/whatif_simulation_model.svg" alt="InfraRig Standard-Block Simulation Models and Agent What-If Exploration Loop" width="100%">
 </p>
 
-> Standard-block DES topologies used in the studies and blind Agent trial above: **Model A** models EP32 Prefill dual-stream overlap via `batch_fork@1` / `batch_join@1` (dominant Compute stream vs. 91.2%-overlapped `hier_collective@1` Comm stream plus 5/58 exposed boundary tail); **Model B** captures EP128 Decode with shared-latent MLA, the `~30 ms` RDMA-hook rigid floor, and optional MTP; shared vendor-neutral physical resources contend via exact `Fraction` flows beneath the 5-step iterative sandbox loop.
+> The diagram shows the **EP32 Prefill dual-stream overlap topology** (dominant Compute stream vs. 91.2%-overlapped Comm stream plus 5/58 exposed tail layers), the **EP128 Decode pipeline** (shared-latent MLA, `~30 ms` RDMA-hook floor, and optional MTP), the shared physical hardware pool, and the 5-step closed-loop What-If exploration cycle.
 
 | Scenario & Evidence Boundary | Why Naive Intuition Fails | Winning Strategy Discovered in the Sandbox |
 |---|---|---|
@@ -84,7 +79,7 @@ Once a baseline is calibrated, InfraRig's **What-If Iterative Sandbox (`WhatIfSa
 
 - **Constrained DSE & Cross-Model Migration (Live RTX 5090 D Holdouts)**: 12-candidate 3D constrained DSE achieved **`0.000%`** `K=2` selection regret (`83.33%` search reduction, `2.56%` end-to-end MAPE); cross-model migration (`Qwen3.8-27B → DeepSeek-R1-32B`) hit **`1.47%`** VRAM MAPE and **`3.47%`** TPOT MAPE after a single microbenchmark probe.
 - **Ultra-Long Context & Tiered Eviction (Live 8K–502K Coding Agent Runs)**: 16 runs with `0` OOM and **`2.57%`** 500K/8K scaling slope error, backed by page-level Radix tail eviction, hybrid-SSM lazy branch checkpoints, and L2 swap/recompute preemption.
-- **PD Disaggregation, Live Migration & Cluster DSE (Public Anchors + Blind Trial)**: Reproduces the published `pd-bench` 24-GPU `1P2D` sizing anchor and bisects the exact RDMA throttling reversal point; Llumnix two-stage Pre-copy keeps Stage-2 pause $O(1)$ across `4K → 128K` with zero pool leak on link outage; a zero-hint external Coding Agent reading only docs and catalog achieved **`0.000%`** selection regret on a 4-GPU cluster DSE benchmark (see the [Multi-Node Cluster & Public Benchmark Validation Report](experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)).
+- **PD Disaggregation, Live Migration & Cluster DSE ([Public Anchors](experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md) + Blind Trial)**: Reproduces the published [pd-bench](https://github.com/mantuoluozk/pd-bench) 24-GPU `1P2D` sizing anchor and [deepseek-ai/EPLB](https://github.com/deepseek-ai/EPLB) expert-balancing example while bisecting the exact RDMA throttling reversal point; [Llumnix](https://github.com/AlibabaPAI/llumnix) two-stage Pre-copy keeps Stage-2 pause $O(1)$ across `4K → 128K` with zero pool leak on link outage; a zero-hint external Coding Agent reading only docs and catalog achieved **`0.000%`** selection regret on a 4-GPU cluster DSE benchmark (see the [Multi-Node Cluster & Public Benchmark Validation Report](experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)).
 
 <a id="why-infrarig"></a>
 ## 🎯 Why InfraRig?
@@ -185,32 +180,53 @@ The standard catalog is organized across inference system scales with vendor-neu
 | **7. Cross-Cutting Workloads** (`workload`) | `open_workload@1`, `closed_loop_source@1`, `request_source@1` (optional `ingress_ns_per_token`), `operator_source@1`, `cache_driver@1`, `comm_driver@1`, `migration_driver@1` | Constant / Poisson / multi-phase burst open traffic, optional client ingress parsing delay, closed-loop multi-turn conversations with `think_jitter_ns` and per-session SLO violation stats, and standalone live KV migration driving |
 
 <a id="calibration"></a>
-## 🔬 First-Principles Modeling, Calibration & Roofline Analysis
+## 🔬 Local Environment Sizing, Calibration & What-If Optimization Loop
 
-For unfamiliar hardware or model architectures, InfraRig supports a three-step workflow: **Zero-Measurement Prior Derivation → Incremental Microbenchmark Calibration → Theoretical Roofline Comparison**:
-
-1. **Zero-Measurement Prior Derivation**: Parse HuggingFace config and hardware specs directly into operator parameters with automatic mixed-precision splitting (such as `shared_ffn`):
-   ```python
-   arch = ModelArch.from_hf_config(hf_cfg)
-   quant = QuantPolicy.from_hf_config(hf_cfg)
-   params = derive_layer_params(arch, device_spec, quant, ParallelSpec(tp=1, ep=1), EfficiencySpec())
-   ```
-2. **Optional Per-Op CSV Calibration (Automatic Roofline Fallback)**: Generate deduplicated layer benchmark plans skipping cached entries via `build_bench_plan()`, execute locally or remotely via `run_microbench()` / `python -m infrarig.library.calibration run` to save CSVs, and load via `derive_layer_params(..., calibration="calib_store/")`. Matched `(hardware_id, backend, op_kind, layer_signature)` entries inline `calib_points` into calibrated `Flow` activities while preserving concurrent resource contention; misses seamlessly fall back to analytical Roofline formulas.
-3. **100% Roofline Upper-Bound Sweep**: Swap in `EfficiencySpec.roofline()` on the exact same workspace to measure theoretical hardware ceiling gains in one command.
-
-Output of [examples/hybrid_moe_serving.py](examples/hybrid_moe_serving.py) (first-principles pre-measurement sweep across a 40-layer GDN+GQA+256-expert hybrid MoE from published specs and default efficiency priors — not machine-calibrated measurements):
+Run [examples/local_env_advisor.py](examples/local_env_advisor.py) (stdlib-only auto-detection via `nvidia-smi` and OS memory; pass `--preset campus-target` to replay the **RTX 5090 D** workstation walkthrough below) to go end-to-end from **hardware probe → deployable models & VRAM headroom → 100% Roofline gap → calibrated baseline error → What-If optimization search → post-change live error**:
 
 ```text
-First-principles prediction across heterogeneous devices (prompt=4096, new_tokens=32)
-scenario           weights_GB    TTFT_ms    TPOT_ms       top_bottleneck
-gpu_nvfp4_graph         18.19      91.65      1.634    grouped_moe (44%)
-gpu_nvfp4_eager         18.19      91.65      2.842    grouped_moe (35%)
-gpu_chunk512            18.19     188.69      1.634    grouped_moe (63%)
-gpu_nvfp4_spec          18.19      91.65      1.042    grouped_moe (54%)
-gpu_spec_skew           18.19      72.06      0.726    grouped_moe (40%)
-npu_w8a8_graph          31.89     111.41      2.785    grouped_moe (50%)
-tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
+=== [1] Hardware Probe ===
+gpu     : NVIDIA GeForce RTX 5090 D (32,607 MiB VRAM, 32,187 MiB free, driver 621.47)
+cpu/ram : Intel(R) Core(TM) Ultra 7 265K (20 threads) · 63.37 GiB RAM
+
+=== [2] Deployable Models & Quantization Tiers (estimate_memory_budget) ===
+model_and_quant                    weights_GiB est_total_GiB headroom_GiB  deploy?
+Llama-3-8B (BF16)                        13.98         17.98        13.86      YES
+DeepSeek-R1-32B (W4A16)                  16.44         22.44         9.41      YES
+Qwen4-35B-A3B (NVFP4)                    18.19         21.01        10.83      YES
+Qwen4-35B-A3B (NVFP4 + DFlash2)          18.19         23.11         8.73      YES
+Qwen4-35B-A3B (FP8)                      31.89         35.26        -3.41 NO (OOM)
+Qwen4-35B-A3B (BF16)                     63.20         67.81       -35.97 NO (OOM)
+
+=== [3] First-Principles Qwen4-35B-A3B-NVFP4 vs 100% Roofline (prompt=4096, out=128) ===
+tier                     TTFT_ms   TPOT_ms     tok_s  top_bottleneck
+roofline_100%              54.65     1.193     838.0  grouped_moe (38%)
+default_zero_fit_prior     91.65     1.634     611.9  grouped_moe (37%)
+-> TPOT gap vs 100% Roofline: +36.9% (op_eff=69.5%, sys_eff=68.9%)
+
+=== [4] Qwen4 Single-GPU Calibrated Baseline vs Live RTX 5090 D (campus-target) ===
+workload: 4 simultaneous cold requests [2048, 4096, 8192, 12288] -> 128 out tok each
+baseline: ar_mt131k_c4096_cap2 (autoregressive, mt=131k, chunk=4096, cap=2)
+  makespan_ms  : pred  2721.11  obs  2745.27  err -0.88%
+  mean_tpot_ms : pred    7.506  obs    6.973  err +7.64%
+
+=== [5] What-If Counterfactual Optimization Exploration (WhatIfSandbox) ===
+candidate                    pred_mk  vs_base  pred_tpot  f_spill  note
+ar_mt524k_c8192_cap2         2793.58    +2.7%      7.596    0.116
+dflash_mt131k_c4096_cap2     1653.79   -39.2%      3.920    0.000
+dflash_mt131k_c8192_cap2     1645.54   -39.5%      3.903    0.000  makespan/goodput pick
+dflash_mt131k_c4096_cap1     1914.64   -29.6%      1.550    0.000  low-TPOT pick
+dflash_mt524k_c8192_cap2     2030.45   -25.4%      4.603    0.551  WDDM SPILL TRAP
+
+=== [6] Applied Strategies vs Live RTX 5090 D Measurements (Zero Refit) ===
+strategy                    pred_mk   obs_mk   mk_err pred_tpot obs_tpot  vs_base_mk
+ar_mt131k_c4096_cap2        2721.11  2745.27   -0.88%     7.506    6.973       +0.0%
+dflash_mt131k_c8192_cap2    1645.54  1416.84  +16.14%     3.904    1.527      -48.4%
+dflash_mt131k_c4096_cap1    1914.64  1781.40   +7.48%     1.550    1.295      -35.1%
+dflash_mt524k_c8192_cap2    2030.45  1964.12   +3.38%     4.603    1.704      -28.5%
 ```
+
+> **Evidence boundaries**: Step 1 reflects the live `campus-target` probe; Steps 2–3 are pre-measurement analytical predictions from public specs and default efficiency priors (optionally overridden via `CalibrationStore` CSV microbenchmarks); Steps 4–6 compare against archived RTX 5090 D SGLang measurements in [v03b_multi_opt_reveal_observed.jsonl](experiments/qwen/data/v03b_multi_opt_reveal_observed.jsonl). Applying the recommended winners cuts makespan **`-48.4%`** (goodput `0.91 → 2.82 req/s`) and TPOT **`-81.4%`**, while the flagged `mt=524k` spill trap runs **`+38.6%`** slower than `mt=131k` live.
 
 <a id="examples"></a>
 ## 📂 Runnable Example Workspaces
@@ -219,6 +235,7 @@ Copy any example outside the repository into your own directory and freely custo
 
 | Example Workspace | Scenario Covered | Command |
 |---|---|---|
+| [local_env_advisor.py](examples/local_env_advisor.py) | End-to-end local GPU probe → model/quant VRAM fit → Roofline gap → Qwen4 calibrated error → What-If search → live verification | `python -m examples.local_env_advisor --preset campus-target` |
 | [whatif_h800_sandbox_starter.py](examples/whatif_h800_sandbox_starter.py) | Calibrated What-If iterative sandbox starter (overlap-aware critical-path headroom, drift guardrails, legal lever bounds & ledger export) | `python -m examples.whatif_h800_sandbox_starter` |
 | [llm_migration_study_v03b.py](examples/llm_migration_study_v03b.py) | Cross-model migration pre-assessment (memory budget delta, 4-tier operator coverage, negative-transfer risks & prioritized microbench plan) | `python -m examples.llm_migration_study_v03b` |
 | [multi_opt_comparison_v03b.py](examples/multi_opt_comparison_v03b.py) | Multi-optimization structural comparison (model diff audit, competing-hypothesis probe planning, multi-metric trade-offs & review report) | `python -m examples.multi_opt_comparison_v03b` |
@@ -266,6 +283,16 @@ uv run --no-project --with pytest --with simpy==4.1.2 python -m pytest -q
 ```
 
 See the [Development Guide](docs/en/DEVELOPMENT.md#verification) for full verification, linting, and wheel-build commands.
+
+## 🙏 Credits & References
+
+InfraRig extracts testable structural invariants and public validation anchors from the following open-source simulators, serving engines, and benchmark suites while keeping the runtime kernel pure Python standard library:
+
+- **Architecture & Distributed Simulators**: [gem5](https://github.com/gem5/gem5), [GPGPU-Sim](https://github.com/gpgpu-sim/gpgpu-sim_distribution), [Accel-Sim](https://github.com/accel-sim/accel-sim-framework), [SimGrid](https://simgrid.org/), [ASTRA-sim](https://github.com/astra-sim/astra-sim), [Vidur](https://github.com/microsoft/vidur), [Ptolemy II](https://ptolemy.berkeley.edu/ptolemyII/ptII10.0/ptII10.0.1/doc/main.htm), [SystemC TLM](https://systemc.org/overview/systemc-tlm/)
+- **Serving Engines, Schedulers & Colocation**: [vLLM](https://github.com/vllm-project/vllm), [SGLang](https://github.com/sgl-project/sglang), [Alibaba Koordinator](https://github.com/koordinator-sh/koordinator), [Llumnix](https://github.com/AlibabaPAI/llumnix), [DeepEP](https://github.com/deepseek-ai/DeepEP), [EPLB](https://github.com/deepseek-ai/EPLB), [llama.cpp](https://github.com/ggml-org/llama.cpp)
+- **Public Profiling & Benchmark Anchors**: [deepseek-ai/profile-data](https://github.com/deepseek-ai/profile-data), [deepseek-ai/open-infra-index](https://github.com/deepseek-ai/open-infra-index), [mantuoluozk/pd-bench](https://github.com/mantuoluozk/pd-bench)
+
+See the [External Simulator & Engine Survey](docs/research/en/SIMULATOR_SURVEY.md) for detailed mechanism mappings and non-goal boundaries.
 
 ## 📄 License
 

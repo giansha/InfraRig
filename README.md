@@ -15,11 +15,9 @@
 </p>
 
 <p>
-  <img src="https://img.shields.io/badge/Status-积极开发中-F59E0B?style=flat-square" alt="状态：积极开发中">
   <img src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.11+">
   <img src="https://img.shields.io/badge/DES_Kernel-Exact_Rational-0EA5E9?style=flat-square" alt="Exact Rational DES Kernel">
   <img src="https://img.shields.io/badge/Catalog-62_Blocks_%C2%B7_7_Layers-10B981?style=flat-square" alt="Catalog 62 Blocks">
-  <img src="https://img.shields.io/badge/Backends-Heap_%7C_SimPy-6366F1?style=flat-square" alt="Heap and SimPy Backends">
   <img src="https://img.shields.io/badge/Exports-Perfetto_%7C_Mermaid_%7C_SVG-F59E0B?style=flat-square" alt="Trace and Topology Exports">
   <img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square" alt="Apache-2.0 License">
 </p>
@@ -38,9 +36,6 @@
 
 ---
 
-> [!NOTE]
-> **项目状态：积极开发中（Active Development）**，模型库、接口契约与文档会持续演进，可能包含不兼容变更。
-
 **InfraRig** 是一款面向推理基础设施工程师与 AI Agent 的通用离散事件仿真（DES）与性能调优实验场。使用纯 Python 组合硬件规格、模型结构、调度策略与通信拓扑，在投入昂贵真机压测前推演资源争用、缓存生命周期、流量突增、混部压制与链路降级，自动化筛选约束设计空间，并在获得实机轨迹后精准定位最早分歧。
 
 <a id="benchmarks"></a>
@@ -50,7 +45,7 @@ InfraRig 在单卡实机留出与公开大规模集群一手 Profiling 上均提
 
 ### 1. 大规模集群真实 Trace 精度对账（DeepSeek-V3 H800 公开 Profiling）
 
-对照 `deepseek-ai/profile-data` 公开 H800 实测 Trace（Prefill：4 节点 EP32、61 层、16,384 tok/GPU、4K Prompt，实测 Wall `2120.38 ms`；Decode：16 节点 EP128、60 层、128 reqs/GPU、4K KV，实测 Wall `95.90 ms`），同一套标准积木与双后端 DES（`Heap == SimPy` 逐位一致）呈现清晰的三档误差收敛：
+对照 [deepseek-ai/profile-data](https://github.com/deepseek-ai/profile-data) 公开 H800 实测 Trace（Prefill：4 节点 EP32、61 层、16,384 tok/GPU、4K Prompt，实测 Wall `2120.38 ms`；Decode：16 节点 EP128、60 层、128 reqs/GPU、4K KV，实测 Wall `95.90 ms`），以下为三档建模精度对比：
 
 | 场景 | 建模档位 | 证据边界 | Wall 预测 (ms) | Wall 实测 (ms) | Wall 误差 | 8 大阶段 MAPE |
 |---|---|---|---:|---:|---:|---:|
@@ -69,7 +64,7 @@ InfraRig 在单卡实机留出与公开大规模集群一手 Profiling 上均提
   <img src="docs/assets/whatif_simulation_model.svg" alt="InfraRig 标准积木仿真模型拓扑与 Agent What-If 迭代闭环" width="100%">
 </p>
 
-> 上图展示了上述推演与零提示外部 Agent 盲测所使用的标准积木 DES 拓扑：左侧上/下分别为 **EP32 Prefill 双流重叠图**（`batch_fork@1` / `batch_join@1` 显式建模 Compute 流与 91.2% 重叠的 `hier_collective@1` Comm 流及 5/58 露尾层）与 **EP128 Decode 流水线**（含共享潜在 MLA、`~30 ms` RDMA 钩子刚性底噪与可选 MTP），右侧为去厂商化共享物理资源池，底部为 Agent/工程师多轮闭环试错工作流。
+> 上图展示了 **EP32 Prefill 双流重叠拓扑**（Compute 流与 91.2% 被掩蔽的 Comm 流及 5/58 露尾层）、**EP128 Decode 流水线**（含共享潜在 MLA、`~30 ms` RDMA 钩子底噪与可选 MTP）、右侧共享物理硬件资源池，以及底部 5 步 What-If 迭代试错闭环。
 
 | 推演场景与证据边界 | 直觉做法为何踩坑 | 沙盘推演发现的有效策略 |
 |---|---|---|
@@ -84,7 +79,7 @@ InfraRig 在单卡实机留出与公开大规模集群一手 Profiling 上均提
 
 - **约束 DSE 与跨模型迁移（RTX 5090 D 实机留出）**：12 候选 3D 约束 DSE 达到 `K=2` 选型损失 **`0.000%`**（搜索缩减 `83.33%`、端到端 MAPE `2.56%`）；同引擎跨模型迁移（`Qwen3.8-27B → DeepSeek-R1-32B`）显存 MAPE **`1.47%`**，仅补测 1 个探针后 TPOT MAPE 降至 **`3.47%`**。
 - **超长上下文与分层缓存（8K–502K 真实 Coding Agent 实机）**：16 组运行 `0` OOM，500K/8K 扩展斜率误差 **`2.57%`**，支持 Radix 树页级尾部驱逐、混合 SSM 延迟分叉检查点及 L2 Swap/Recompute 抢占。
-- **PD 分离、在线迁移与集群选型（公开基准 + 盲测复现）**：精确复现 `pd-bench` 公开 24 卡 `1P2D` 锚点并定位 RDMA 降速反转拐点；Llumnix 两阶段 Pre-copy 在 `4K → 128K` 扩展下停顿恒为 $O(1)$ 且断网零池泄漏；零提示外部 Coding Agent 仅凭文档与目录自主完成 4 卡集群选型，选型损失 **`0.000%`**（详见 [多机集群与公开基准验证报告](experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)）。
+- **PD 分离、在线迁移与集群选型（[公开基准](experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md) + 盲测复现）**：精确复现 [pd-bench](https://github.com/mantuoluozk/pd-bench) 公开 24 卡 `1P2D` 锚点与 [deepseek-ai/EPLB](https://github.com/deepseek-ai/EPLB) 专家冗余均衡示例，并定位 RDMA 降速反转拐点；[Llumnix](https://github.com/AlibabaPAI/llumnix) 两阶段 Pre-copy 在 `4K → 128K` 扩展下停顿恒为 $O(1)$ 且断网零池泄漏；零提示外部 Coding Agent 仅凭文档与目录自主完成 4 卡集群选型，选型损失 **`0.000%`**（详见 [多机集群与公开基准验证报告](experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)）。
 
 <a id="why-infrarig"></a>
 ## 🎯 为什么选择 InfraRig？
@@ -185,32 +180,53 @@ python -m infrarig.research --help
 | **7. 横切流量源** (`workload`) | `open_workload@1`、`closed_loop_source@1`、`request_source@1`（支持可选 `ingress_ns_per_token`）、`operator_source@1`、`cache_driver@1`、`comm_driver@1`、`migration_driver@1` | 恒定/泊松/潮汐突发开环流量、可选客户端入口解析延迟、带 `think_jitter_ns` 与超时统计的闭环多轮会话，以及独立在线 KV 迁移驱动 |
 
 <a id="calibration"></a>
-## 🔬 第一性原理建模、微基准标定与 Roofline 对照
+## 🔬 本机环境评估、标定外推与 What-If 优化闭环
 
-面对新硬件或新模型结构，InfraRig 支持**零实测先验推导 → 增量算子标定 → 理论上限对照**三步工作流：
-
-1. **零实测先验推导**：直接解析 HuggingFace 配置与设备规格生成各算子级参数，自动拆分混合精度层（如 `shared_ffn`）：
-   ```python
-   arch = ModelArch.from_hf_config(hf_cfg)
-   quant = QuantPolicy.from_hf_config(hf_cfg)
-   params = derive_layer_params(arch, device_spec, quant, ParallelSpec(tp=1, ep=1), EfficiencySpec())
-   ```
-2. **可选算子微基准 CSV 标定（自动回退几何 Roofline）**：用 `build_bench_plan()` 去重生成算子测量计划并跳过已有记录，本机或远程设备执行 `run_microbench()` / `python -m infrarig.library.calibration run` 保存 CSV；`derive_layer_params(..., calibration="calib_store/")` 按 `(hardware_id, backend, op_kind, 单层签名)` 精确内联校准 `Flow`，保留并发资源争用且未命中项自动回退几何公式。
-3. **100% Roofline 理论上界对照**：传入 `EfficiencySpec.roofline()` 即可在同一工作区一键评估优化空间的上限收益。
-
-运行 [examples/hybrid_moe_serving.py](examples/hybrid_moe_serving.py)（基于公开规格与默认效率先验对 40 层 GDN+GQA+256 专家混合模型做**实测前多设备推演**，非特定主机实测值）：
+运行 [examples/local_env_advisor.py](examples/local_env_advisor.py)（纯标准库自动探测 `nvidia-smi` 与系统内存；附加 `--preset campus-target` 可离线复现以下 **RTX 5090 D** 工作站全流程），一次串通**硬件探测 → 可部署模型与显存评估 → 100% Roofline 差距 → 单卡标定基线误差 → What-If 优化推演 → 应用后实测误差**：
 
 ```text
-First-principles prediction across heterogeneous devices (prompt=4096, new_tokens=32)
-scenario           weights_GB    TTFT_ms    TPOT_ms       top_bottleneck
-gpu_nvfp4_graph         18.19      91.65      1.634    grouped_moe (44%)
-gpu_nvfp4_eager         18.19      91.65      2.842    grouped_moe (35%)
-gpu_chunk512            18.19     188.69      1.634    grouped_moe (63%)
-gpu_nvfp4_spec          18.19      91.65      1.042    grouped_moe (54%)
-gpu_spec_skew           18.19      72.06      0.726    grouped_moe (40%)
-npu_w8a8_graph          31.89     111.41      2.785    grouped_moe (50%)
-tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
+=== [1] Hardware Probe ===
+gpu     : NVIDIA GeForce RTX 5090 D (32,607 MiB VRAM, 32,187 MiB free, driver 621.47)
+cpu/ram : Intel(R) Core(TM) Ultra 7 265K (20 threads) · 63.37 GiB RAM
+
+=== [2] Deployable Models & Quantization Tiers (estimate_memory_budget) ===
+model_and_quant                    weights_GiB est_total_GiB headroom_GiB  deploy?
+Llama-3-8B (BF16)                        13.98         17.98        13.86      YES
+DeepSeek-R1-32B (W4A16)                  16.44         22.44         9.41      YES
+Qwen4-35B-A3B (NVFP4)                    18.19         21.01        10.83      YES
+Qwen4-35B-A3B (NVFP4 + DFlash2)          18.19         23.11         8.73      YES
+Qwen4-35B-A3B (FP8)                      31.89         35.26        -3.41 NO (OOM)
+Qwen4-35B-A3B (BF16)                     63.20         67.81       -35.97 NO (OOM)
+
+=== [3] First-Principles Qwen4-35B-A3B-NVFP4 vs 100% Roofline (prompt=4096, out=128) ===
+tier                     TTFT_ms   TPOT_ms     tok_s  top_bottleneck
+roofline_100%              54.65     1.193     838.0  grouped_moe (38%)
+default_zero_fit_prior     91.65     1.634     611.9  grouped_moe (37%)
+-> TPOT gap vs 100% Roofline: +36.9% (op_eff=69.5%, sys_eff=68.9%)
+
+=== [4] Qwen4 Single-GPU Calibrated Baseline vs Live RTX 5090 D (campus-target) ===
+workload: 4 simultaneous cold requests [2048, 4096, 8192, 12288] -> 128 out tok each
+baseline: ar_mt131k_c4096_cap2 (autoregressive, mt=131k, chunk=4096, cap=2)
+  makespan_ms  : pred  2721.11  obs  2745.27  err -0.88%
+  mean_tpot_ms : pred    7.506  obs    6.973  err +7.64%
+
+=== [5] What-If Counterfactual Optimization Exploration (WhatIfSandbox) ===
+candidate                    pred_mk  vs_base  pred_tpot  f_spill  note
+ar_mt524k_c8192_cap2         2793.58    +2.7%      7.596    0.116
+dflash_mt131k_c4096_cap2     1653.79   -39.2%      3.920    0.000
+dflash_mt131k_c8192_cap2     1645.54   -39.5%      3.903    0.000  makespan/goodput pick
+dflash_mt131k_c4096_cap1     1914.64   -29.6%      1.550    0.000  low-TPOT pick
+dflash_mt524k_c8192_cap2     2030.45   -25.4%      4.603    0.551  WDDM SPILL TRAP
+
+=== [6] Applied Strategies vs Live RTX 5090 D Measurements (Zero Refit) ===
+strategy                    pred_mk   obs_mk   mk_err pred_tpot obs_tpot  vs_base_mk
+ar_mt131k_c4096_cap2        2721.11  2745.27   -0.88%     7.506    6.973       +0.0%
+dflash_mt131k_c8192_cap2    1645.54  1416.84  +16.14%     3.904    1.527      -48.4%
+dflash_mt131k_c4096_cap1    1914.64  1781.40   +7.48%     1.550    1.295      -35.1%
+dflash_mt524k_c8192_cap2    2030.45  1964.12   +3.38%     4.603    1.704      -28.5%
 ```
+
+> **证据边界说明**：第 1 步为 `campus-target` 主机实时探测；第 2–3 步为基于公开规格与默认效率先验的实测前推导（可随时传入 `CalibrationStore` CSV 微基准实测替代默认先验）；第 4–6 步对照 [v03b_multi_opt_reveal_observed.jsonl](experiments/qwen/data/v03b_multi_opt_reveal_observed.jsonl) 归档的 RTX 5090 D SGLang 真机实测。应用推荐策略后 makespan 降 **`-48.4%`**（Goodput `0.91 → 2.82 req/s`）、最低 TPOT 降 **`-81.4%`**，沙盘提前预警的 `mt=524k` 显存溢页陷阱实测比 `mt=131k` 慢 **`+38.6%`**。
 
 <a id="examples"></a>
 ## 📂 可运行示例工作区
@@ -219,6 +235,7 @@ tpu_fp8_xla             31.89      86.61      2.748    grouped_moe (58%)
 
 | 示例工作区 | 演示场景 | 运行命令 |
 |---|---|---|
+| [local_env_advisor.py](examples/local_env_advisor.py) | 本机硬件探测 → 模型/量化显存评估 → Roofline 差距 → Qwen4 标定外推 → What-If 优化 → 真机误差核对全流程 | `python -m examples.local_env_advisor --preset campus-target` |
 | [whatif_h800_sandbox_starter.py](examples/whatif_h800_sandbox_starter.py) | 标定基线 What-If 迭代试错沙盘起步器（重叠感知关键路径净空、外推漂移护栏、物理杠杆边界与台账导出） | `python -m examples.whatif_h800_sandbox_starter` |
 | [llm_migration_study_v03b.py](examples/llm_migration_study_v03b.py) | 跨模型迁移预估（显存裕度跃迁、四级算子标定覆盖、负迁移风险与最小微基准补测计划） | `python -m examples.llm_migration_study_v03b` |
 | [multi_opt_comparison_v03b.py](examples/multi_opt_comparison_v03b.py) | 多结构优化方案对比（结构 Diff 体检、竞争假设区分探针规划、多指标权衡与审阅报告导出） | `python -m examples.multi_opt_comparison_v03b` |
@@ -266,6 +283,16 @@ uv run --no-project --with pytest --with simpy==4.1.2 python -m pytest -q
 ```
 
 完整开发验证命令（含纯标准库回归、代码检查与打包）见 [工程组织](docs/zh/DEVELOPMENT.md#验证)。
+
+## 🙏 致谢与参考项目
+
+InfraRig 在设计与验证过程中从以下开源仿真器、推理系统与公开基准中抽离了可检验的结构不变量与对账锚点（主运行内核仍保持纯 Python 标准库零外部依赖）：
+
+- **体系结构与分布式仿真器**：[gem5](https://github.com/gem5/gem5)、[GPGPU-Sim](https://github.com/gpgpu-sim/gpgpu-sim_distribution)、[Accel-Sim](https://github.com/accel-sim/accel-sim-framework)、[SimGrid](https://simgrid.org/)、[ASTRA-sim](https://github.com/astra-sim/astra-sim)、[Vidur](https://github.com/microsoft/vidur)、[Ptolemy II](https://ptolemy.berkeley.edu/ptolemyII/ptII10.0/ptII10.0.1/doc/main.htm)、[SystemC TLM](https://systemc.org/overview/systemc-tlm/)
+- **推理引擎、调度与混部系统**：[vLLM](https://github.com/vllm-project/vllm)、[SGLang](https://github.com/sgl-project/sglang)、[Alibaba Koordinator](https://github.com/koordinator-sh/koordinator)、[Llumnix](https://github.com/AlibabaPAI/llumnix)、[DeepEP](https://github.com/deepseek-ai/DeepEP)、[EPLB](https://github.com/deepseek-ai/EPLB)、[llama.cpp](https://github.com/ggml-org/llama.cpp)
+- **公开 Profiling 与基准锚点**：[deepseek-ai/profile-data](https://github.com/deepseek-ai/profile-data)、[deepseek-ai/open-infra-index](https://github.com/deepseek-ai/open-infra-index)、[mantuoluozk/pd-bench](https://github.com/mantuoluozk/pd-bench)
+
+更多机制映射与边界说明见 [外部仿真器与开源引擎调研](docs/research/zh/SIMULATOR_SURVEY.md)。
 
 ## 📄 开源协议
 

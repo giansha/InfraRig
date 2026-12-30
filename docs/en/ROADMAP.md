@@ -55,25 +55,25 @@ See [Simulation Principles](INFERENCE_SIMULATION_PRINCIPLES.md), [Workspace Guid
 
 <a id="next-milestones"></a>
 
-## 4. Upcoming Execution Plan: From Single-Node Residual Closure (`v0.4.2`) to Cluster Resilience (`v0.5b`)
+## 4. Completed Sub-Milestone Record: Single-Node Residual Closure (`v0.4.2`) to Cluster Resilience (`v0.5b`)
 
-Guided by the [External Simulator & Engine Gap Audit](../research/en/SIMULATOR_SURVEY.md#gap-audit), upcoming execution upholds three non-negotiable invariants—**zero `core/` or `assembly/` intrusion, stdlib-only exact rational execution, and zero vendor/engine magic constants**—across two ordered stages and six sub-milestones:
+Guided by the [External Simulator & Engine Gap Audit](../research/en/SIMULATOR_SURVEY.md#gap-audit), all six sub-milestones below are implemented and verified while upholding three invariants—**zero `core/` or `assembly/` intrusion, stdlib-only exact rational execution, and zero vendor/engine magic constants**. Remaining hardware follow-ups are physical multi-node reveal, clock-locked RTX 4070 Laptop microbenchmarks, and long-context L1 NVTX capture.
 
 ### Step 1: Phase 5 Capstone · `v0.4.2` Single-Node, Long-Context & Offload Residual Closure (Completed)
 
 Before instantiating single-node subsystems across 8–64 device cluster graphs, close the four single-node structural approximations surfaced during Phases 3–5:
 
-| Sub-Milestone | Absorbed Upstream Mechanism | Target Modules & Block Contracts | Falsifiable Acceptance Criteria |
+| Sub-Milestone | Absorbed Upstream Mechanism | Landed Modules & Block Contracts | Falsifiable Acceptance Criteria |
 |---|---|---|---|
 | **M4.2-1 · Exact Mixed-Batch Attention & Preemption Completeness** | **Vidur** quadratic chunked-prefill aggregation ($\sum p_i^2$ causal-pair conservation) & `watermark` reserve; **vLLM / SGLang** Swap vs. Recompute preemption | `batching.py` (optional `watermark_pages`, `preemption_mode="recompute"\|"swap"`, and exact per-request causal-pair / RMS chunk propagation) + `attention.py` | Bit-exact 1-request backward parity; eliminates `2×` quadratic overcounting on multi-request mixed prefills; separates PCIe L2 swap vs. full prefill recompute by order of magnitude at 128K+ pool exhaustion with strict lease conservation (`Heap == SimPy`) |
 | **M4.2-2 · Stateful Cross-Step Expert Warming & Demand/Prefetch Isolation** | **gem5** `mshr_queue.cc` (`demandReserve` foreground protection) + **FlexGen / Strata** cross-step working-set convergence | `moe.py` (`expert_cache_op@1` optional cross-step residency state evolution, cold/warm two-phase link rates, and foreground demand reservation weights) + `library/research.py` two-phase calibration helper | Reproduces cold unpinned chunk-to-warm decode hit-rate/throughput convergence without magic constants; closes phase-asymmetry error on frozen Strata R2 slices and identifies negative-optimization prefetch thresholds |
 | **M4.2-3 · Sector Alignment Amplification, In-Flight Caps & Graph-Capture Memory** | **GPGPU-Sim** 32B sector alignment amplification & `mshr_table` Little's Law bandwidth cap; **vLLM / SGLang** device-graph pool planner | `arch.py` (`estimate_memory_budget()` optional `GraphCaptureMemorySpec`) + optional minimum-transaction alignment & in-flight bandwidth-delay product ceiling helpers | Covers multi-bucket device-graph VRAM reserves from model geometry without ad-hoc constants; derives ultra-sparse MoE tile and shallow-queue DMA bandwidth limits from physical parameters; includes long-context L1 base/slope & clock-locked microbench follow-ups |
 
-### Step 2: Phase 6 Primary Track · `v0.5b` Multi-Node Cluster Extrapolation, Live Migration & Resilience
+### Step 2: Phase 6 Primary Track · `v0.5b` Multi-Node Cluster Extrapolation, Live Migration & Resilience (Base & Tier-A/B Completed)
 
 Atop the hardened `v0.4.2` single-node blocks and `v0.5a` colocation primitives, add the communication skew, live stateful migration, and two-tier governance blocks governing distributed serving:
 
-| Sub-Milestone | Absorbed Upstream Mechanism | New / Extended Blocks & Modules | Falsifiable Acceptance Criteria |
+| Sub-Milestone | Absorbed Upstream Mechanism | Added / Extended Blocks & Modules | Falsifiable Acceptance Criteria |
 |---|---|---|---|
 | **M5b-1 · Protocol Latency Steps, Multi-Rank Skew & EP Straggler Amplification** | **SimGrid** SMPI/LV08 (Eager→Rendezvous latency steps & reverse ACK cross-traffic) + **Vidur** multi-GPU launch skew + **ASTRA-sim** straggler amplification | `collective.py` / `comm_ops.py` / `hier_collective.py` (piecewise protocol latency steps, reverse control cross-traffic ratio, multi-rank barrier skew terms, and `routing_skew`-driven straggler rank traffic/compute amplification) | Full backward parity at 1 rank / zero skew; reproduces bottleneck transitions between latency/skew-dominated small-batch Decode MoE All-to-All and bandwidth/straggler-dominated large-batch Prefill |
 | **M5b-2 · Llumnix Two-Stage Live KV Migration (`live_kv_migrator@1`)** | **Llumnix** live load balancing & pre-failover draining (Stage 1 iterative concurrent Pre-copy + Stage 2 Stop-and-copy freeze) | New standard block `live_kv_migrator@1` (built on `Borrow(READ)` + shared NIC `Flow` + target `Allocate` / source `Retire`, supporting coupled recurrent-state slot handoff and safe abort rollback) | Verifies uninterrupted source decode during Stage 1, dynamic NIC bandwidth sharing, exact Stage 2 Stop-and-copy accounting as a single TPOT spike, and zero-leak source fallback upon target exhaustion or link outage (backed by minimal counterexample suite) |

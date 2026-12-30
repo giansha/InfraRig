@@ -55,25 +55,25 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 
 <a id="next-milestones"></a>
 
-## 四、近期执行规划：从单机残差闭合（`v0.4.2`）到集群容灾外推（`v0.5b`）
+## 四、已收口子里程碑记录：单机残差闭合（`v0.4.2`）与集群容灾外推（`v0.5b`）
 
-基于[外部仿真器与开源引擎差距审计](../research/zh/SIMULATOR_SURVEY.md#gap-audit)，接下来的开发严格保持 **`core/` 与 `assembly/` 零侵入、纯标准库精确有理数运行、零厂商/框架魔法常数** 三条底线，分两阶段六个子里程碑有序推进：
+基于[外部仿真器与开源引擎差距审计](../research/zh/SIMULATOR_SURVEY.md#gap-audit)，以下两个阶段六个子里程碑均已完成代码落地与对应验证（严格保持 **`core/` 与 `assembly/` 零侵入、纯标准库精确有理数运行、零厂商/框架魔法常数** 三条底线）；剩余硬件补测项为多机物理集群实测、RTX 4070 Laptop 锁频微基准复测与长上下文 L1 NVTX 采样：
 
-### 第一步：阶段 5 收官 · `v0.4.2` 单机、长上下文与卸载残差闭合（已完成底座落地）
+### 第一步：阶段 5 收官 · `v0.4.2` 单机、长上下文与卸载残差闭合（已完成）
 
 在把单节点组件复制到 8–64 卡集群图之前，先消除阶段 3–5 实测中暴露的四处单节点结构性近似：
 
-| 子里程碑 | 吸收的外部标杆机制 | 拟改动模块与积木契约 | 验收判据 |
+| 子里程碑 | 吸收的外部标杆机制 | 已落地模块与积木契约 | 验收判据 |
 |---|---|---|---|
 | **M4.2-1 · 多请求混合组批精确注意力与抢占完备化** | **Vidur** 多请求分块二次等效聚合（$\sum p_i^2$ 因果对守恒）与 `watermark` 准入保护；**vLLM / SGLang** Swap vs Recompute 双抢占 | `batching.py`（四个标准 batcher 增加可选 `watermark_pages`、`preemption_mode="recompute"\|"swap"` 及精确因果交互对汇总/等效分块项）+ `attention.py` | 单请求完全向后等价；多请求不同前缀混合 Prefill 消除二次项虚增；128K+ 显存打满场景下 `swap` 与 `recompute` 延迟数量级与租约守恒可精确区分（`Heap == SimPy`） |
 | **M4.2-2 · 跨步专家缓存预热与需求/预取带宽隔离** | **gem5** `mshr_queue.cc`（`demandReserve` 前台保底）+ **FlexGen / Strata** 工作集跨步收敛 | `moe.py`（`expert_cache_op@1` 可选跨步驻留覆盖率状态演化、冷/热双相有效速率与前台需求保底权重）+ `library/research.py` 双相校准辅助 | 零硬编码复现未锁页冷启动 Chunk 向热态 Decode 的连续命中率/吞吐过渡，在历史 Strata R2 留出切片上闭合冷热阶段不对称误差并准确判别负优化预取边界 |
 | **M4.2-3 · 事务粒度放大、在途带宽封顶与图捕获显存预算** | **GPGPU-Sim** 32B Sector 对齐放大 & `mshr_table` Little's Law 带宽封顶；**vLLM / SGLang** 设备图捕获池规划 | `arch.py`（`estimate_memory_budget()` 新增可选 `GraphCaptureMemorySpec`）+ 算子/传输层可选最小事务粒度对齐与在途延迟带宽积封顶辅助推导 | 端到端显存预算无需手工拍常数即可覆盖多档位 Graph Capture 预留；小行数 MoE Tile 与浅队列 DMA 带宽折损由物理参数可解释推导；附带完成长上下文 L1 基座/斜率与锁频微基准复核 |
 
-### 第二步：阶段 6 主攻 · `v0.5b` 多机集群外推、在线迁移与容灾治理
+### 第二步：阶段 6 主攻 · `v0.5b` 多机集群外推、在线迁移与容灾治理（已完成底座与 Tier-A/B 验证）
 
 在稳固的 `v0.4.2` 单节点与 `v0.5a` 混部底座上，补齐分布式推理与容灾最关键的通信偏斜、在线状态迁移与二级控制闭环：
 
-| 子里程碑 | 吸收的外部标杆机制 | 拟新增/扩展积木与模块 | 验收判据 |
+| 子里程碑 | 吸收的外部标杆机制 | 已新增/扩展积木与模块 | 验收判据 |
 |---|---|---|---|
 | **M5b-1 · 小包协议阶跃、多卡同步偏斜与 EP 热点木桶效应** | **SimGrid** SMPI/LV08（Eager→Rendezvous 时延阶跃 + 反向 ACK 交叉流）+ **Vidur** 多卡发射同步偏斜 + **ASTRA-sim** 跨维/热点放大 | `collective.py` / `comm_ops.py` / `hier_collective.py`（支持分段协议时延阶跃、反向交叉流占比、多 rank 同步偏斜项与 `routing_skew` Straggler 热点卡流量/计算放大） | 单 rank 与零偏斜默认完全向后兼容；可定量复现小 Batch Decode MoE All-to-All 受限于启动时延/多卡偏斜、大 Batch Prefill 受限于跨机带宽与热点专家卡拖尾的瓶颈转移 |
 | **M5b-2 · Llumnix 式两阶段在线 KV 迁移（`live_kv_migrator@1`）** | **Llumnix** 在线负载均衡与故障前切流（Stage 1 并发迭代 Pre-copy + Stage 2 末轮 Stop-and-copy 冻结） | 新增标准积木 `live_kv_migrator@1`（基于 `Borrow(READ)` + 共享网卡 `Flow` + 目标池 `Allocate` / 源池 `Retire`，支持辅助循环状态槽同步与超时安全回退） | 严格验证迁移期间源端 Decode 不中断、共享网卡带宽动态争用、末轮 Stop-and-copy 精确体现为单步 TPOT 毛刺、目标池满或断网时零泄漏回退源端继续执行（构造最小反例测试集） |

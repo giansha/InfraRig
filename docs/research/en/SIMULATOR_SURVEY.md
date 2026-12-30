@@ -57,7 +57,7 @@ Cross-checking the surveyed upstream designs against the explicit open bounds fr
 | **3. Stateful Cross-Step Expert Cache Warming & Demand-vs-Prefetch Isolation** | **gem5** `src/mem/cache/mshr_queue.cc` (`demandReserve`) + **FlexGen / Strata** working-set warming | Captures cold unpinned chunk-to-warm-decode slot convergence and foreground protection against aggressive prefetch starvation | **Promoted (`v0.4.2`)**: `stateful_warmup`, `initial_resident_slots`, `cold_max_rate`, and `flow_weight` on `expert_cache_op@1`, paired with `derive_two_phase_offload_params()` in [research.py](../../../infrarig/library/research.py) |
 | **4. Sector Alignment Amplification, In-Flight Bandwidth Caps & Graph-Capture Memory Budgeting** | **GPGPU-Sim** `abstract_hardware_model.cc` (32 B sector coalescing) & `gpu-cache.cc` (`mshr_table` Little's Law cap); **vLLM / SGLang** graph pool planner | Derives ultra-sparse MoE tile, scattered KV gather, and shallow-queue DMA caps from physical parameters and budgets multi-bucket device-graph pools | **Promoted (`v0.4.2`)**: `sector_amplified_bytes()` / `inflight_bandwidth_cap()` in [_common.py](../../../infrarig/components/operators/_common.py), `sector_bytes` on `gqa_attention_op@1` & `grouped_moe_op@1`, `max_inflight_bytes` / `link_latency_ns` on `batch_transfer_op@1` & `expert_cache_op@1`, and `GraphCaptureMemorySpec` in [arch.py](../../../infrarig/library/arch.py) |
 
-### 3.2 Multi-Node Cluster Extrapolation, Live Migration & Resilience (`v0.5b` Base Implemented; Tier-A/B Verification Running)
+### 3.2 Multi-Node Cluster Extrapolation, Live Migration & Resilience (`v0.5b` Base & Tier-A/B Verification Completed)
 
 | Mechanism | Upstream Reference | Addressed Blind Spot & Cluster Extrapolation Gap | Vendor-Neutral Grey-Box Implementation & Status |
 | :--- | :--- | :--- | :--- |
@@ -75,7 +75,7 @@ Cross-checking the surveyed upstream designs against the explicit open bounds fr
    - *Profiler traces & node throughput anchors*: Official public H800 Chrome traces (`prefill.json`: 4-node `EP32, TP1` dual-microbatch overlap; `decode.json`: 16-node `EP128, TP1` pure RDMA zero-SM dual-microbatch overlap) and `DeepSeek-V3/R1 Inference System Overview` node throughput anchors (Prefill `~73.7k input tok/s/node` @ `56.3%` cache hit; Decode `~14.8k output tok/s/node` @ mean `4989` KV length) serve as `Tier-A1` stage-ratio and magnitude cross-checks.
    - *`EPLB` algorithmic ground-truth anchor*: The official `EPLB` 2-layer 12-expert README example (`num_redundant_experts=4, num_groups=4, num_nodes=2, num_ranks=8, policy="hierarchical"`) and `EP144` (`256+32=288`) divisibility validate `derive_ep_straggler_profile()` replica allocation, LPT packing, and monotonic inter-node traffic scaling with zero hardcoded vendor constants.
 
-> The `v0.5b` base implementation and `C12–C15` minimal counterexamples are landed; `Tier-A` public cross-checks and the `Tier-B` zero-hint Blind Agent trial are currently running (see [ARCHITECTURE_V05B.md](../../en/ARCHITECTURE_V05B.md)).
+> The `v0.5b` base implementation, `C12–C15` minimal counterexamples, `Tier-A` public benchmark/H800 trace cross-checks, and `Tier-B` zero-hint Blind Agent trial are complete; see [ARCHITECTURE_V05B.md](../../en/ARCHITECTURE_V05B.md) and [V05B_CLUSTER_VALIDATION_RESULTS.md](../../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md) (physical multi-node cluster reveal awaits hardware access).
 
 ---
 
