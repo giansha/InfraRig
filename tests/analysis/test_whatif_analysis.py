@@ -275,7 +275,7 @@ def test_ledger_kway_synergy_exact_value_matching_traps_and_exports():
 
     def mk_hr(wall, comm_exp=80):
         return analyze_critical_path_headroom(
-            [_span("m:0:moe", 0, wall - comm_exp), _span("c:0:ep", 0, wall - 150), _span("c:1:ep", wall - comm_exp, wall)],
+            [_span("m:0:moe", 0, wall - comm_exp), _span("c:0:ep", 0, wall - 250), _span("c:1:ep", wall - comm_exp, wall)],
             sim_end_ns=wall,
             groups={"compute": ["moe"], "comm": ["ep"]},
         )
@@ -301,7 +301,13 @@ def test_ledger_kway_synergy_exact_value_matching_traps_and_exports():
     )
     ledger.record_trial("t_a", parent_id="baseline", levers={"ib": 76}, cumulative_levers={"ib": 76}, metrics={"tps": 103.0, "vram_gb": 60.0}, headroom=ib_hr, model_sha256="sa")
     ledger.record_trial("t_a2", parent_id="baseline", levers={"ib": 100}, cumulative_levers={"ib": 100}, metrics={"tps": 104.0, "vram_gb": 60.0}, headroom=ib_hr, model_sha256="sa2")
-    ledger.record_trial("t_b", parent_id="baseline", levers={"fp4": True}, cumulative_levers={"fp4": True}, metrics={"tps": 112.0, "vram_gb": 48.0}, headroom=mk_hr(1785), model_sha256="sb")
+    # t_b flips dominant group compute -> comm while losing >25% of compute saving to overlap cliff
+    cliff_hr = analyze_critical_path_headroom(
+        [_span("m:0:moe", 0, 1400), _span("c:0:ep", 0, 1650), _span("c:1:ep", 1650, 1730)],
+        sim_end_ns=1730,
+        groups={"compute": ["moe"], "comm": ["ep"]},
+    )
+    ledger.record_trial("t_b", parent_id="baseline", levers={"fp4": True}, cumulative_levers={"fp4": True}, metrics={"tps": 112.0, "vram_gb": 48.0}, headroom=cliff_hr, model_sha256="sb")
     ledger.record_trial("t_c", parent_id="baseline", levers={"notify": 50}, cumulative_levers={"notify": 50}, metrics={"tps": 101.0, "vram_gb": 60.0}, headroom=mk_hr(1980), model_sha256="sc")
 
     # 2-way & 3-way balanced dual-stream wins
@@ -319,10 +325,11 @@ def test_ledger_kway_synergy_exact_value_matching_traps_and_exports():
     ledger.record_trial("t_abc", parent_id="t_ab", levers={"notify": 50}, cumulative_levers={"ib": 76, "fp4": True, "notify": 50}, metrics={"tps": 144.0, "vram_gb": 48.0}, headroom=win3_hr, model_sha256="sabc")
 
     traps = ledger.detect_single_lever_traps()
-    trap_ids = {t["trial_id"] for t in traps}
-    assert "t_a" in trap_ids
-    assert "t_ab" not in trap_ids
-    assert "t_abc" not in trap_ids
+    trap_map = {t["trial_id"]: t["reasons"] for t in traps}
+    assert "t_a" in trap_map and "overlap_absorbed" in trap_map["t_a"]
+    assert "t_b" in trap_map and "stream_flip_cliff" in trap_map["t_b"]
+    assert "t_ab" not in trap_map
+    assert "t_abc" not in trap_map
 
     synergies = ledger.detect_compound_synergies()
     by_combo = {s["combo_trial_id"]: s for s in synergies}

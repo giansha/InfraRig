@@ -1440,6 +1440,20 @@ class WhatIfLedger:
             reasons: list[str] = []
             if is_single_cum and delta.get("overlap_absorbed"):
                 reasons.append("overlap_absorbed")
+            g_before = delta.get("group_before")
+            g_after = delta.get("group_after")
+            w_ratio = delta.get("wall_realization_ratio")
+            ov_abs_ns = float(delta.get("overlap_absorption_ns", 0.0))
+            if (
+                is_single_cum
+                and g_before is not None
+                and g_after is not None
+                and g_before != g_after
+                and ov_abs_ns > 1e-6
+                and w_ratio is not None
+                and w_ratio < 0.75
+            ):
+                reasons.append("stream_flip_cliff")
             if delta.get("broke_feasibility"):
                 reasons.append("broke_feasibility")
             imp = (delta.get("objectives") or {}).get(obj_name, {}).get("improvement_pct", 0.0)
