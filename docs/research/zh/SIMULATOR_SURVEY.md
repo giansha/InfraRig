@@ -75,7 +75,7 @@ InfraRig 不将周期级模拟器、外部浮点求解器或无外推力的纯�
    - *Profiler 轨迹与节点吞吐锚点*：以官方公开发布的 H800 Chrome Trace（`prefill.json`：`4` 机 `EP32, TP1` 双微批重叠；`decode.json`：`16` 机 `EP128, TP1` 纯 RDMA 零 SM 占用双微批重叠）与《DeepSeek-V3/R1 Inference System Overview》节点吞吐（Prefill `~73.7k input tok/s/node` @ `56.3%` 命中，Decode `~14.8k output tok/s/node` @ 平均 `4989` KV 长度）作为 `Tier-A1` 阶段占比与量级核对锚点。
    - *`EPLB` 算法真值锚点*：以官方 `EPLB` 2 层 12 专家（`num_redundant_experts=4, num_groups=4, num_nodes=2, num_ranks=8, policy="hierarchical"`）公开示例与 `EP144`（`256+32=288`）整除条件检验 `derive_ep_straggler_profile()` 的冗余副本分配、LPT 装箱与跨机流量缩放单调性（绝不写入厂商魔法常数）。
 
-> `v0.5b` 底座代码、`C12–C15` 最小反例、`Tier-A` 公开基准/真实 H800 Trace 三档精度对账与 `Tier-B` 零提示盲测外部 Agent 评估均已完成，详见 [ARCHITECTURE_V05B.md](../../zh/ARCHITECTURE_V05B.md) 与 [V05B_CLUSTER_VALIDATION_RESULTS.md](../../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)（真实多机物理集群实测仍留待后续硬件补测）。
+> `v0.5b` 底座代码、`C12–C15` 最小反例、`Tier-A` 公开基准/真实 H800 Trace 三档精度对账与 `Tier-B` 零提示盲测外部 Agent 评估均已完成，详见 [CLUSTER_AND_MIGRATION.md](../../zh/CLUSTER_AND_MIGRATION.md) 与 [V05B_CLUSTER_VALIDATION_RESULTS.md](../../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)（真实多机物理集群实测仍留待后续硬件补测）。
 
 ---
 
@@ -105,5 +105,5 @@ python -m experiments.grouped.v2_shapes_study --verify
 python -m experiments.grouped.v2_shapes_reveal --score
 python -m experiments.colocation.direction_c_live
 python -m experiments.colocation.coloc_qos_holdout --verify
-python -m examples.colocation_and_cluster_v05
+python -m examples.colocation_and_cluster
 ```

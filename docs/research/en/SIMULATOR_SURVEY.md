@@ -75,7 +75,7 @@ Cross-checking the surveyed upstream designs against the explicit open bounds fr
    - *Profiler traces & node throughput anchors*: Official public H800 Chrome traces (`prefill.json`: 4-node `EP32, TP1` dual-microbatch overlap; `decode.json`: 16-node `EP128, TP1` pure RDMA zero-SM dual-microbatch overlap) and `DeepSeek-V3/R1 Inference System Overview` node throughput anchors (Prefill `~73.7k input tok/s/node` @ `56.3%` cache hit; Decode `~14.8k output tok/s/node` @ mean `4989` KV length) serve as `Tier-A1` stage-ratio and magnitude cross-checks.
    - *`EPLB` algorithmic ground-truth anchor*: The official `EPLB` 2-layer 12-expert README example (`num_redundant_experts=4, num_groups=4, num_nodes=2, num_ranks=8, policy="hierarchical"`) and `EP144` (`256+32=288`) divisibility validate `derive_ep_straggler_profile()` replica allocation, LPT packing, and monotonic inter-node traffic scaling with zero hardcoded vendor constants.
 
-> The `v0.5b` base implementation, `C12–C15` minimal counterexamples, `Tier-A` public benchmark/H800 trace cross-checks, and `Tier-B` zero-hint Blind Agent trial are complete; see [ARCHITECTURE_V05B.md](../../en/ARCHITECTURE_V05B.md) and [V05B_CLUSTER_VALIDATION_RESULTS.md](../../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md) (physical multi-node cluster reveal awaits hardware access).
+> The `v0.5b` base implementation, `C12–C15` minimal counterexamples, `Tier-A` public benchmark/H800 trace cross-checks, and `Tier-B` zero-hint Blind Agent trial are complete; see [CLUSTER_AND_MIGRATION.md](../../en/CLUSTER_AND_MIGRATION.md) and [V05B_CLUSTER_VALIDATION_RESULTS.md](../../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md) (physical multi-node cluster reveal awaits hardware access).
 
 ---
 
@@ -105,5 +105,5 @@ python -m experiments.grouped.v2_shapes_study --verify
 python -m experiments.grouped.v2_shapes_reveal --score
 python -m experiments.colocation.direction_c_live
 python -m experiments.colocation.coloc_qos_holdout --verify
-python -m examples.colocation_and_cluster_v05
+python -m examples.colocation_and_cluster
 ```

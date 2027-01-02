@@ -1,7 +1,7 @@
 """End-to-end local hardware advisor: probe -> feasibility -> Roofline gap -> Qwen4 calibration -> What-If -> live error.
 
-Walks through a practical 6-step workflow on a single-GPU workstation (referencing the
-checked-in ``campus-target`` RTX 5090 D snapshot when run offline):
+Walks through a practical 6-step workflow on a single-GPU workstation (falling back to the
+checked-in ``rtx-5090d-32g`` snapshot when run offline without a local NVIDIA GPU):
 
 1. Probe local hardware (GPU, VRAM, driver, CPU cores, OS RAM) via ``nvidia-smi`` + stdlib.
 2. Assess deployable LLMs and quantization tiers with ``estimate_memory_budget()``.
@@ -14,11 +14,11 @@ checked-in ``campus-target`` RTX 5090 D snapshot when run offline):
 Zero third-party dependencies at runtime (uses Python 3.11+ stdlib only).
 
 Usage:
-    # Auto-probe the current machine (falls back to campus-target preset if no NVIDIA GPU):
+    # Auto-probe the current machine (falls back to rtx-5090d-32g preset if no NVIDIA GPU):
     python -m examples.local_env_advisor
 
-    # Reproduce the verified campus-target (RTX 5090 D) walkthrough verbatim:
-    python -m examples.local_env_advisor --preset campus-target
+    # Reproduce the verified RTX 5090 D 32G workstation walkthrough verbatim:
+    python -m examples.local_env_advisor --preset rtx-5090d-32g
 """
 
 from __future__ import annotations
@@ -86,9 +86,9 @@ class HostProbe:
     mem_bw_b_ns: int
 
 
-# Verified live probe captured on campus-target via nvidia-smi & Windows CIM.
-CAMPUS_TARGET_PRESET = HostProbe(
-    source="campus-target_live_probe",
+# Verified live probe captured on an RTX 5090 D 32G workstation via nvidia-smi & Windows CIM.
+RTX_5090D_32G_PRESET = HostProbe(
+    source="rtx_5090d_32g_snapshot",
     os_name="Windows 11 Pro for Workstations (10.0.26200)",
     cpu_name="Intel(R) Core(TM) Ultra 7 265K",
     logical_cpus=20,
@@ -211,10 +211,10 @@ def _infer_gpu_rates(gpu_name: str) -> tuple[int, int, int, int]:
 
 
 def probe_local_hardware() -> HostProbe:
-    """Probe local GPU via nvidia-smi + OS info (falls back to campus-target preset)."""
+    """Probe local GPU via nvidia-smi + OS info (falls back to rtx-5090d-32g preset)."""
     nvidia_smi = shutil.which("nvidia-smi")
     if nvidia_smi is None:
-        return CAMPUS_TARGET_PRESET
+        return RTX_5090D_32G_PRESET
     try:
         line = subprocess.check_output(
             [
@@ -248,7 +248,7 @@ def probe_local_hardware() -> HostProbe:
             mem_bw_b_ns=mem_r,
         )
     except (OSError, subprocess.SubprocessError, ValueError, IndexError):
-        return CAMPUS_TARGET_PRESET
+        return RTX_5090D_32G_PRESET
 
 
 def _build_device_spec(probe: HostProbe) -> GPU:
@@ -476,13 +476,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--preset",
-        choices=("auto", "campus-target"),
+        choices=("auto", "rtx-5090d-32g"),
         default="auto",
-        help="Use 'auto' to probe local hardware or 'campus-target' to replay the RTX 5090 D snapshot.",
+        help="Use 'auto' to probe local hardware or 'rtx-5090d-32g' to replay the RTX 5090 D snapshot.",
     )
     args = parser.parse_args(argv)
 
-    probe = CAMPUS_TARGET_PRESET if args.preset == "campus-target" else probe_local_hardware()
+    probe = RTX_5090D_32G_PRESET if args.preset == "rtx-5090d-32g" else probe_local_hardware()
     hw = _build_device_spec(probe)
 
     print("=== [1] Hardware Probe ===")
@@ -525,7 +525,7 @@ def main(argv: list[str] | None = None) -> int:
     preds, obs = _load_qwen4_frozen_and_observed()
     base_id = "ar_mt131k_c4096_cap2"
     bp, bo = preds[base_id], obs[base_id]
-    print("\n=== [4] Qwen4 Single-GPU Calibrated Baseline vs Live RTX 5090 D (campus-target) ===")
+    print("\n=== [4] Qwen4 Single-GPU Calibrated Baseline vs Live RTX 5090 D ===")
     print("workload: 4 simultaneous cold requests [2048, 4096, 8192, 12288] -> 128 out tok each")
     print(f"baseline: {base_id} (autoregressive, mt=131k, chunk=4096, cap=2)")
     print(

@@ -4,10 +4,45 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "infrarig"
-version = "0.2.0.dev6"
-description = "Reference event and resource semantics for inference system models"
+version = "0.6.0"
+description = "Zero-dependency discrete-event simulator, bottleneck attribution workbench, and counterfactual What-If sandbox for LLM inference infrastructure"
+readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
+authors = [
+  { name = "InfraRig Contributors" },
+]
+keywords = [
+  "llm",
+  "inference",
+  "discrete-event-simulation",
+  "performance-modeling",
+  "roofline",
+  "kv-cache",
+  "moe",
+  "speculative-decoding",
+  "ai-infrastructure",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: System :: Benchmark",
+]
+
+[project.urls]
+Homepage = "https://github.com/giansha/InfraRig"
+Repository = "https://github.com/giansha/InfraRig"
+Documentation = "https://github.com/giansha/InfraRig/blob/main/docs/en/WORKSPACE.md"
+Issues = "https://github.com/giansha/InfraRig/issues"
+Changelog = "https://github.com/giansha/InfraRig/blob/main/CHANGELOG.md"
 
 [project.scripts]
 infrarig = "infrarig.__main__:main"

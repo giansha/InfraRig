@@ -4,7 +4,7 @@ Mathematical Model:
     Each group has 10,000 units at one unit/ns alone. At 5 us B
     halves A0's speed. A1 releases at 10 us and D takes 5 us there.
 Reference(s):
-    ARCHITECTURE_V02A.md, T3i and T3k.
+    ANALYTICAL_MODEL.md, T3i and T3k.
 Applicability:
     Synthetic counterexample for deterministic per-domain fair sharing.
 Simplifications & Omissions:

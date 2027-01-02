@@ -6,7 +6,7 @@
 
 # 在自己的 Python 工作区搭模型
 
-InfraRig 支持在独立 Python 文件中组合 **7 层标准模型库**、**异构硬件抽象**、**开环/闭环流量源**、**算子微基准标定**与**原生约束 DSE**（[ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)）。可先从[算子流](../../examples/operator_stream.py)、[四卡 MoE](../../examples/moe_ep.py)、[异构硬件混合 MoE](../../examples/hybrid_moe_serving.py)、[连续组批](../../examples/continuous_batching.py)、[闭环多轮混部](../../examples/closed_loop_serving.py)、[分层缓存](../../examples/tiered_kv_cache.py)、[MoE TBO](../../examples/moe_tbo.py)、[PD 分离](../../examples/pd_disagg.py)、[混部与故障注入](../../examples/colocation_and_cluster_v05.py)或[原生约束 DSE](../../examples/constrained_dse_v03a.py)复制一份脚本到自己的目录并修改。每份示例均只依赖已安装的 InfraRig 与 Python 标准库。
+InfraRig 支持在独立 Python 文件中组合 **7 层标准模型库**、**异构硬件抽象**、**开环/闭环流量源**、**算子微基准标定**与**原生约束 DSE**（[CONSTRAINED_DSE.md](CONSTRAINED_DSE.md)）。可先从[算子流](../../examples/operator_stream.py)、[四卡 MoE](../../examples/moe_ep.py)、[异构硬件混合 MoE](../../examples/hybrid_moe_serving.py)、[连续组批](../../examples/continuous_batching.py)、[闭环多轮混部](../../examples/closed_loop_serving.py)、[分层缓存](../../examples/tiered_kv_cache.py)、[MoE TBO](../../examples/moe_tbo.py)、[PD 分离](../../examples/pd_disagg.py)、[混部与故障注入](../../examples/colocation_and_cluster.py)或[原生约束 DSE](../../examples/constrained_dse.py)复制一份脚本到自己的目录并修改。每份示例均只依赖已安装的 InfraRig 与 Python 标准库。
 
 > **运行前提**：
 > - **推荐方式（任意目录直接 `python my_model.py`）**：先在仓库根目录以可编辑模式安装 `python -m pip install -e .`（或安装 `dist/` 中的 wheel）。
@@ -194,7 +194,7 @@ flowchart LR
 
 热点场景中 2 号和 6 号专家都在 rank 2，每个专家接收 256 次分配。降级场景在 2,000 ns 将节点 1 的接收带宽从 50 降到 10 B/ns。线程场景为 rank 2 添加 8,000 周期提交，主机速率为 4 cycle/ns。突发场景在 500 ns 另加两批。
 
-CLI 的 `actor_reports.router.batches` 展示每批耗时、逐专家分配、源到专家和源到 rank 的矩阵。`global` 衡量整张图上的时间并发；`by_scope` 按工作区指定的归属分别统计（示例将同一次通信记在接收专家作用域一次，不代替两端 NIC 利用率）。对于未显式划分作用域的静态模型（如 [staging.json](../../examples/staging.json)），报告直接返回该流水线顶层指标，具体格式约定见[核心契约](ARCHITECTURE_V01.md#11-模型-json-manifest-格式)。
+CLI 的 `actor_reports.router.batches` 展示每批耗时、逐专家分配、源到专家和源到 rank 的矩阵。`global` 衡量整张图上的时间并发；`by_scope` 按工作区指定的归属分别统计（示例将同一次通信记在接收专家作用域一次，不代替两端 NIC 利用率）。对于未显式划分作用域的静态模型（如 [staging.json](../../examples/staging.json)），报告直接返回该流水线顶层指标，具体格式约定见[核心契约](CORE_CONTRACT.md#11-模型-json-manifest-格式)。
 
 **证据范围。** 数值来自合成的一层专家并行计算，尚未模拟完整生成服务、连续组批、KV 生命周期、真实路由算子耗时、分包协议或交换机队列。控制带宽只能说明速率变化，不包含故障判定、重路由和状态恢复。单卡真实轨迹与集群精度仍分别验收。
 

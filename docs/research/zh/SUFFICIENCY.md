@@ -135,7 +135,7 @@ Pipeline 的 MAPE 略高于 Dependency，仍将 5090 D 两组的保留范围从�
 - **轨迹与时钟。** 每种分块各采了一次独立插桩突发负载，记录到 11 / 7 个 Prefill 范围。按 CUDA runtime 与 driver 关联检查，4096 的 103,229 个 kernel 中未发现完成早于关联宿主调用开始的情况，8192 的 96,019 个 kernel 中有 15,181 个违反该顺序。8192 的跨 CPU/GPU 比较因而无效。名义 1 秒的设备轮询也出现了 50.09 / 58.54 秒的采样间隔，无法据此做时钟归一化。[轨迹摘要](../../../experiments/qwen/data/p0_serving_trace.json) · [遥测覆盖](../../../experiments/qwen/data/p0_serving_telemetry.json)
 - **仿真对照。** 仿真用总 token 预算，4096/8192 在突发负载下有 12/6 步含 Prefill，其中 8/2 步混合 Decode。实机使用分块上限，`max_prefill_tokens=16384` 且禁用混合组批。当前仿真预测突发负载下 8192 完工更早，与两组启动顺序下的实测方向相反。批次约束、实机接受长度和运行状态均可能影响差值，每多一步 Prefill 的关键路径主机增量仍待辨识。8.15 和 11.07 ms 仍是仿真条件下的边界。[仿真批次探针](../../../experiments/qwen/p0_reference.py)
 
-用 `python -m review.p0_serving_score experiments/qwen/data/p0_serving.jsonl` 重跑配对和逐请求评分。采集记录保留了服务启动条件、源码身份的核查边界和目标机恢复方式。[采集记录](../../../review/p0_serving_live_preflight.md)
+用 `python -m review.p0_serving_score experiments/qwen/data/p0_serving.jsonl` 重跑配对和逐请求评分。采集记录保留了服务启动条件、源码身份的核查边界和目标机恢复方式。`review/p0_serving_live_preflight.md`（归档于 `dev` 分支）。
 
 <a id="host-backpressure"></a>
 

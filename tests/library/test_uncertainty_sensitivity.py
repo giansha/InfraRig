@@ -8,7 +8,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from examples import uncertainty_sensitivity_v03b
+from examples import uncertainty_sensitivity
 from infrarig.analysis.dse import ConstraintSpec, ObjectiveSpec
 from infrarig.analysis.research import ProbeCandidate, plan_discriminating_probes
 from infrarig.analysis.uncertainty import (
@@ -318,13 +318,13 @@ def test_run_uncertainty_sensitivity_cartesian_mode() -> None:
     json.dumps(res, sort_keys=True, allow_nan=False)
 
 
-def test_uncertainty_sensitivity_v03b_example_exports(tmp_path: Path, capsys) -> None:
-    rc = uncertainty_sensitivity_v03b.main(["--out-dir", str(tmp_path)])
+def test_uncertainty_sensitivity_example_exports(tmp_path: Path, capsys) -> None:
+    rc = uncertainty_sensitivity.main(["--out-dir", str(tmp_path)])
     assert rc == 0
     stdout = capsys.readouterr().out
     assert "InfraRig v0.3B No-Prior Uncertainty Sensitivity Study" in stdout
 
-    json_path = tmp_path / "uncertainty_sensitivity_v03b.json"
+    json_path = tmp_path / "uncertainty_sensitivity.json"
     expected_files = (
         json_path,
         tmp_path / "uncertainty_sensitivity_case_a.md",

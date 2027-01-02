@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 520" width="920" height="520" role="img" aria-label="InfraRig terminal demo: local GPU sizing, Roofline gap, and What-If optimization">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="112%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#020617" flood-opacity="0.38"/>
+    </filter>
+    <style>
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; font-size: 12.8px; }
+      .title { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 12.5px; font-weight: 600; fill: #94A3B8; }
+      .prompt { fill: #38BDF8; font-weight: 700; }
+      .cmd { fill: #F8FAFC; font-weight: 600; }
+      .sec { fill: #A78BFA; font-weight: 700; }
+      .dim { fill: #64748B; }
+      .txt { fill: #E2E8F0; }
+      .ok { fill: #34D399; font-weight: 700; }
+      .warn { fill: #FBBF24; font-weight: 700; }
+      .err { fill: #F87171; font-weight: 700; }
+      .hi { fill: #38BDF8; font-weight: 700; }
+    </style>
+  </defs>
+
+  <!-- Terminal Window -->
+  <rect x="14" y="10" width="892" height="496" rx="12" fill="url(#bgGrad)" stroke="#334155" stroke-width="1.2" filter="url(#shadow)"/>
+  <!-- Title Bar -->
+  <path d="M14 22 a12 12 0 0 1 12 -12 h868 a12 12 0 0 1 12 12 v26 h-892 z" fill="#1E293B"/>
+  <line x1="14" y1="48" x2="906" y2="48" stroke="#334155" stroke-width="1"/>
+  <circle cx="36" cy="29" r="6" fill="#EF4444"/>
+  <circle cx="56" cy="29" r="6" fill="#F59E0B"/>
+  <circle cx="76" cy="29" r="6" fill="#10B981"/>
+  <text x="460" y="33" text-anchor="middle" class="title">infrarig v0.6.0 — local hardware advisor &amp; What-If sandbox (Python 3.11+ stdlib · 0 external deps)</text>
+
+  <!-- Command -->
+  <text x="32" y="74" class="mono" xml:space="preserve"><tspan class="prompt">$</tspan> <tspan class="cmd">python -m examples.local_env_advisor --preset rtx-5090d-32g</tspan></text>
+
+  <!-- Section 1 -->
+  <text x="32" y="102" class="mono sec" xml:space="preserve">=== [1] Hardware Probe ===</text>
+  <text x="32" y="121" class="mono txt" xml:space="preserve">gpu     : NVIDIA GeForce RTX 5090 D (32,607 MiB VRAM, 32,187 MiB free)</text>
+  <text x="32" y="139" class="mono dim" xml:space="preserve">cpu/ram : Intel Core Ultra 7 265K (20 threads) · 63.37 GiB RAM</text>
+
+  <!-- Section 2 -->
+  <text x="32" y="167" class="mono sec" xml:space="preserve">=== [2] Deployable Models &amp; Quantization Tiers ===</text>
+  <text x="32" y="186" class="mono dim" xml:space="preserve">model_and_quant                   weights_GiB  est_total_GiB  headroom_GiB   deploy?</text>
+  <text x="32" y="204" class="mono txt" xml:space="preserve">DeepSeek-R1-32B (W4A16)                 16.44          22.44         +9.41      <tspan class="ok">YES</tspan></text>
+  <text x="32" y="222" class="mono txt" xml:space="preserve">Qwen4-35B-A3B   (NVFP4 + DFlash2)       18.19          23.11         +8.73      <tspan class="ok">YES</tspan></text>
+  <text x="32" y="240" class="mono txt" xml:space="preserve">Qwen4-35B-A3B   (FP8)                   31.89          35.26         -3.41 <tspan class="err">NO (OOM)</tspan></text>
+  <text x="32" y="258" class="mono txt" xml:space="preserve">Qwen4-35B-A3B   (BF16)                  63.20          67.81        -35.97 <tspan class="err">NO (OOM)</tspan></text>
+
+  <!-- Section 3 -->
+  <text x="32" y="286" class="mono sec" xml:space="preserve">=== [3] First-Principles vs 100% Roofline Ceiling (prompt=4096, out=128) ===</text>
+  <text x="32" y="305" class="mono txt" xml:space="preserve">roofline_100%           TTFT  54.65 ms · TPOT 1.193 ms · 838.0 tok/s  <tspan class="dim">grouped_moe (38%)</tspan></text>
+  <text x="32" y="323" class="mono txt" xml:space="preserve">default_zero_fit_prior  TTFT  91.65 ms · TPOT 1.634 ms · 611.9 tok/s  <tspan class="hi">op_eff 69.5%</tspan></text>
+
+  <!-- Section 4 -->
+  <text x="32" y="351" class="mono sec" xml:space="preserve">=== [4] What-If Counterfactual Exploration vs Live RTX 5090 D (Zero Refit) ===</text>
+  <text x="32" y="370" class="mono dim" xml:space="preserve">strategy                    pred_mk    obs_mk    err   vs_base  verdict</text>
+  <text x="32" y="388" class="mono txt" xml:space="preserve">AR baseline (131K, c=2)     2721.11   2745.27  -0.9%     +0.0%  <tspan class="dim">calibrated anchor</tspan></text>
+  <text x="32" y="406" class="mono txt" xml:space="preserve">DFlash2 (131K, ch=8K, c=2)  1645.54   1416.84 +16.1%    -48.4%  <tspan class="ok">★ GOODPUT WINNER (3.1x)</tspan></text>
+  <text x="32" y="424" class="mono txt" xml:space="preserve">DFlash2 (131K, ch=4K, c=1)  1914.64   1781.40  +7.5%    -35.1%  <tspan class="hi">✓ LOW-TPOT WINNER (-81.4%)</tspan></text>
+  <text x="32" y="442" class="mono txt" xml:space="preserve">DFlash2 (524K, ch=8K, c=2)  2030.45   1964.12  +3.4%    -28.5%  <tspan class="warn">⚠ WDDM SPILL TRAP (+38.6%)</tspan></text>
+
+  <!-- Footer Highlight -->
+  <rect x="30" y="464" width="860" height="26" rx="5" fill="#064E3B" fill-opacity="0.55" stroke="#10B981" stroke-opacity="0.5" stroke-width="1"/>
+  <text x="42" y="481" class="mono ok" xml:space="preserve">✓ 0.000% selection regret on both conflicting winners · spill cliff caught before GPU deploy</text>
+</svg>

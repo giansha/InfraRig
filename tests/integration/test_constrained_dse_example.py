@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_build_serving_dse_demo_report_and_exports():
-    from examples.constrained_dse_v03a import build_serving_dse_demo
+    from examples.constrained_dse import build_serving_dse_demo
 
     report = build_serving_dse_demo(verify_simpy_sample=2)
 
@@ -93,7 +93,7 @@ def test_constrained_dse_example_cli_smoke(tmp_path: Path):
         [
             sys.executable,
             "-m",
-            "examples.constrained_dse_v03a",
+            "examples.constrained_dse",
             "--save-json",
             str(json_path),
             "--save-svg",

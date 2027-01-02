@@ -47,7 +47,7 @@ for model in (coarse, tail, burst):
     print(run.now, summarize(run.spans)["overlap_ns"])
 ```
 
-依次得到 `24 0`、`24 3`、`26 2`（单位 `ns`）。`model.save(path)` 生成标准 [Schema v1 模型文档](ARCHITECTURE_V01.md#11-模型-json-manifest-格式)，可通过 `Model.load(path).build(components()).run()` 重放，组合模板不依赖专用执行引擎。
+依次得到 `24 0`、`24 3`、`26 2`（单位 `ns`）。`model.save(path)` 生成标准 [Schema v1 模型文档](CORE_CONTRACT.md#11-模型-json-manifest-格式)，可通过 `Model.load(path).build(components()).run()` 重放，组合模板不依赖专用执行引擎。
 
 > **组件颗粒度区分**：`job@1` / `overlap` 固定时长模板（每个实例允许一笔在途工作）适合预取与发射窗口对齐研究；动态服务与算子归因模型可直接接收 token 数、专家路由分数、batch 形状与 FLOP/访存字节。
 
@@ -82,7 +82,7 @@ for model in (coarse, tail, burst):
 
 相同的组件拓扑可以绑定不同来源的参数包：理论硬件峰值、单算子微基准、端到端校准曲线，或用于探索边界的显式假设值。模型迁移到新硬件、新框架版本或新并发区间时，组件结构与连接契约可以直接复用，带宽、启动开销、效率系数和重叠前提必须重新核验并标注来源。
 
-[v0.2A 参考实现](ARCHITECTURE_V02A.md#reference)提供 `execution_device@1`、逐域放置、有限计划、原生有理数子核屏障求解（[subcore.py](../../infrarig/library/subcore.py)）以及历史可选 TileSight 对照适配器。
+[v0.2A 参考实现](ANALYTICAL_MODEL.md#reference)提供 `execution_device@1`、逐域放置、有限计划、原生有理数子核屏障求解（[subcore.py](../../infrarig/library/subcore.py)）以及历史可选 TileSight 对照适配器。
 
 ## 面向事前预测的模型要求
 
@@ -102,7 +102,7 @@ for model in (coarse, tail, burst):
 
 ### 新增算子与后端的评审标准
 
-按[两层公共 IR](ARCHITECTURE_V02A.md#ir-boundary)评审后续模型。下列 F0–F4 描述可提供的信息，不是现有注册表的必填字段，也不代表实测可信度。
+按[两层公共 IR](ANALYTICAL_MODEL.md#ir-boundary)评审后续模型。下列 F0–F4 描述可提供的信息，不是现有注册表的必填字段，也不代表实测可信度。
 
 | 信息范围 | 能回答的问题 | 需要补充信息的情形 |
 |---|---|---|
@@ -132,7 +132,7 @@ for model in (coarse, tail, burst):
 | 检查 | 比较与处理 |
 |---|---|
 | 实现能否区分 | 固定逻辑输入，对照实际发射量、转换、访存事务、依赖与可在途工作。若两个候选给成本模型的输入相同，标出丢失的差异。共同乘一个效率系数无法恢复排序 |
-| 子系统能否封闭求解 | 对无外部反馈的子图，先比较解析式与事件展开。检查下游可见的完成时刻、资源占用、释放与可见性。动态回填、争用变化或独立释放可能影响后继时，保留必要事件。用 [T3i/k/m](ARCHITECTURE_V02A.md#acceptance) 作反例 |
+| 子系统能否封闭求解 | 对无外部反馈的子图，先比较解析式与事件展开。检查下游可见的完成时刻、资源占用、释放与可见性。动态回填、争用变化或独立释放可能影响后继时，保留必要事件。用 [T3i/k/m](ANALYTICAL_MODEL.md#acceptance) 作反例 |
 | 局部变化能否影响服务 | 核对实际调用形状和次数、共同背景耗时、重叠与关键路径。保持外部请求一致，允许排队反馈改变批次。检查逐请求指标与可行性，避免把微基准差值直接乘以层数当作服务收益 |
 | 细节是否值得保留 | 对照收益方向、幅度、反转条件、推荐覆盖率与选型损失，同时记录新增参数来源、构图及求解耗时。简化达标就保留粗模型。若证据不足，记录适用范围、失效反例及能区分解释的测量 |
 
@@ -203,7 +203,7 @@ V0–V4 描述证据覆盖范围，须同时注明预测模式。对固定负载
 | **2. 线程与执行流级** (`execution`) | `execution/` | `request_ingress@1`（HTTP/分词/IPC 前端）、`launch_overhead_op@1`（Eager vs Device Graph + 分阶段主机固定开销）、`command_ring_buffer@1`（有限深度 Host–GPU 提交环形队列与显式同步栅栏）、`host_thread@1`；`fork_join@1`、`submit_tail@1`、`submit_burst@1`、`pair_sequence@1` | 基于 [StreamQueue](../../infrarig/components/execution/stream.py) 与 `CapacityResource` 槽池维护流内 FIFO、提交背压、同步空泡与共享主机周期争用 |
 | **3. 亚卡资源级** & **4. 卡级** (`device`) | `library/hardware/` + `device/` | 亚卡原语 `ComputeUnitSpec` / `MemoryTierSpec` / `DispatchSpec`；卡级 `DeviceSpec` ABC、`GPU`、`NPU`、`TPU`；运行积木 `continuous_batcher@1`、`serving_batcher@1`、`cached_serving_batcher@1`、`spec_batcher@1`（无前缀缓存两阶段 Draft + Verify）、`spec_serving_batcher@1`（含前缀缓存两阶段 Draft + Verify）、`state_pool_gate@1`、`prefix_cache@1`、`tiered_cache@1`、`radix_prefix_cache@1`、`admission@1`、`staging@1`、`compute@1` | 封装 [SlotCache](../../infrarig/components/device/cache.py) 与固定槽位状态池租约；`DevicePorts.compute(op_kind)` 按设备架构把算子路由至共享 `compute`（GPU）或解耦 `cube`/`vector`（NPU）、`mxu`/`vpu`（TPU） |
 | **5. 节点级** | `library/hardware/` | `NodeSpec` / `node@1`（支持同构与异构多卡混部）、`gpu_node@1` | 统一挂载节点内设备集合、机内互连 `local`、独立网卡方向 `tx`/`rx` 与主机 `host` |
-| **6. 通信与集合通信级** (`comm`) | `comm/` | `topk_router@1`、`barrier@1`、`loopback@1`、`p2p_link@1`、`rdma_path@1`、`rdma_compute_path@1`、`all_reduce@1`、`all_reduce_compute@1`、`hier_collective@1`（ASTRA-sim 2D 分层集合通信 + Chunk 流水 + 协议阶跃/偏斜/热点与跨机缩放）、`kv_transfer@1`（`kv_transfer_report` 双队列拆解）、`batch_transfer_op@1`（步级卸载搬运） | 支持 $\alpha$-$\beta$ 分段总线效率曲线、协议启动时延阶跃、纯链路反向 ACK 开销、单次多卡发射偏斜、机内/机外双链路重叠、可选 `compute` 算力争用、`kv_pool` 预分配与网络传输双队列观测以及步级 `batch@1` H2D/D2H 链路争用；业务拓扑留在用户工作区（见 [moe_ep.py](../../examples/moe_ep.py)、[moe_tbo.py](../../examples/moe_tbo.py)、[pd_disagg.py](../../examples/pd_disagg.py)、[colocation_and_cluster_v05.py](../../examples/colocation_and_cluster_v05.py)） |
+| **6. 通信与集合通信级** (`comm`) | `comm/` | `topk_router@1`、`barrier@1`、`loopback@1`、`p2p_link@1`、`rdma_path@1`、`rdma_compute_path@1`、`all_reduce@1`、`all_reduce_compute@1`、`hier_collective@1`（ASTRA-sim 2D 分层集合通信 + Chunk 流水 + 协议阶跃/偏斜/热点与跨机缩放）、`kv_transfer@1`（`kv_transfer_report` 双队列拆解）、`batch_transfer_op@1`（步级卸载搬运） | 支持 $\alpha$-$\beta$ 分段总线效率曲线、协议启动时延阶跃、纯链路反向 ACK 开销、单次多卡发射偏斜、机内/机外双链路重叠、可选 `compute` 算力争用、`kv_pool` 预分配与网络传输双队列观测以及步级 `batch@1` H2D/D2H 链路争用；业务拓扑留在用户工作区（见 [moe_ep.py](../../examples/moe_ep.py)、[moe_tbo.py](../../examples/moe_tbo.py)、[pd_disagg.py](../../examples/pd_disagg.py)、[colocation_and_cluster.py](../../examples/colocation_and_cluster.py)） |
 | **7. 网络与集群级** (`cluster`) | `cluster/` | `rate_control@1`（外部指令调容）、`qos_controller@1`（延迟遥测闭环 BE 压制与滞回恢复）、`qos_escalation_controller@1`（持续违约升级迁出）、`fault_profile@1`（时间序列降级/断网/恢复注入器）、`live_kv_migrator@1`（两阶段在线 KV 迁移与超时/满池零泄漏回退）、`pd_router@1`、`pd_prefill_endpoint@1`、`pd_decode_endpoint@1`（`xPyD` PD 分离路由与 D 端前缀共享） | 配合 `ResourcePolicy`（`shared` / `fatpipe` / `nonlinear` 并发折损）、`Workspace.observe()` 延迟快照与 `assume_prefilled=True` 目标批处理，支撑云原生混部、在线热迁移与 `xPyD` 集群容灾推演（`comm/cluster_control.py` 保留向后兼容重导出） |
 | **横切：流量源** (`workload`) | `workloads/` | `open_workload@1`、`closed_loop_source@1`、`request_source@1`（支持可选 `ingress_ns_per_token`）、`operator_source@1`、`cache_driver@1`、`comm_driver@1`、`migration_driver@1` | 多源可同时接入 `serving_batcher@1` / `cached_serving_batcher@1` 的 `fanin` 入口并认领 `fanout` 回执；`migration_driver@1` 驱动独立在线迁移验证 |
 | **纯数据建模、标定与集群研究辅助** | `library/quant.py` + `library/arch.py` + `library/calibration.py` + `library/research.py` | `DType`、`QuantRule`、`QuantPolicy`（含 `from_hf_config`）、`EfficiencySpec`（含 `roofline()`）、`ParallelSpec`、`ModelArch`（含 `from_hf_config`）、`derive_layer_params()`、`MemoryBudget`、`estimate_memory_budget()`、`CalibrationStore`、`BenchPlan`、`build_bench_plan()`、`run_microbench()`、`make_pytorch_runner()`、`derive_ep_straggler_profile()`（`EPStragglerProfile`）、`derive_rank_skew_ns()`、`estimate_static_pd_sizing()`（`StaticPDRatioCandidate` / `StaticPDSizingResult`） | 不创建 `Workspace`、不写死拓扑；支持全栈显存核算与溢出预警、CSV 微基准标定回退，以及冗余专家均衡偏斜/跨机流量缩放推导、多卡极值发射偏斜与静态 `xPyD` 配比对照基线 |

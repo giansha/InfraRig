@@ -6,7 +6,7 @@ import importlib.util
 import json
 from pathlib import Path
 
-from examples import llm_migration_study_v03b, multi_opt_comparison_v03b
+from examples import llm_migration_study, multi_opt_comparison
 
 _HAS_SIMPY = importlib.util.find_spec("simpy") is not None
 
@@ -18,8 +18,8 @@ def _strict_json_load(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"), parse_constant=_reject_const)
 
 
-def test_llm_migration_study_v03b_run_and_exports(tmp_path: Path, capsys) -> None:
-    report = llm_migration_study_v03b.run_study(verify_simpy_sample=2)
+def test_llm_migration_study_run_and_exports(tmp_path: Path, capsys) -> None:
+    report = llm_migration_study.run_study(verify_simpy_sample=2)
     assert report["schema"] == 1
     assert report["study_kind"] == "migration"
     assert report["review_checklist"]
@@ -32,15 +32,15 @@ def test_llm_migration_study_v03b_run_and_exports(tmp_path: Path, capsys) -> Non
         assert report["simpy_parity"]["status"] == "passed"
     json.dumps(report, sort_keys=True, allow_nan=False)
 
-    rc = llm_migration_study_v03b.main(["--out-dir", str(tmp_path)])
+    rc = llm_migration_study.main(["--out-dir", str(tmp_path)])
     assert rc == 0
     stdout = capsys.readouterr().out
     assert "InfraRig v0.3B LLM Migration Study" in stdout
 
-    json_path = tmp_path / "llm_migration_study_v03b.json"
-    md_path = tmp_path / "llm_migration_study_v03b.md"
-    pareto_svg = tmp_path / "llm_migration_study_v03b_pareto.svg"
-    tradeoff_svg = tmp_path / "llm_migration_study_v03b_tradeoff.svg"
+    json_path = tmp_path / "llm_migration_study.json"
+    md_path = tmp_path / "llm_migration_study.md"
+    pareto_svg = tmp_path / "llm_migration_study_pareto.svg"
+    tradeoff_svg = tmp_path / "llm_migration_study_tradeoff.svg"
     for p in (json_path, md_path, pareto_svg, tradeoff_svg):
         assert p.is_file() and p.stat().st_size > 0
 
@@ -54,8 +54,8 @@ def test_llm_migration_study_v03b_run_and_exports(tmp_path: Path, capsys) -> Non
     assert "<svg" in tradeoff_svg.read_text(encoding="utf-8")
 
 
-def test_multi_opt_comparison_v03b_run_and_exports(tmp_path: Path, capsys) -> None:
-    report = multi_opt_comparison_v03b.run_study(verify_simpy_sample=2)
+def test_multi_opt_comparison_run_and_exports(tmp_path: Path, capsys) -> None:
+    report = multi_opt_comparison.run_study(verify_simpy_sample=2)
     assert report["schema"] == 1
     assert report["study_kind"] == "optimization_comparison"
     assert len(report["variants"]) == 4
@@ -73,14 +73,14 @@ def test_multi_opt_comparison_v03b_run_and_exports(tmp_path: Path, capsys) -> No
         assert report["simpy_parity"]["status"] == "passed"
     json.dumps(report, sort_keys=True, allow_nan=False)
 
-    rc = multi_opt_comparison_v03b.main(["--out-dir", str(tmp_path)])
+    rc = multi_opt_comparison.main(["--out-dir", str(tmp_path)])
     assert rc == 0
     stdout = capsys.readouterr().out
     assert "InfraRig v0.3B Multi-Optimization Study" in stdout
 
-    json_path = tmp_path / "multi_opt_comparison_v03b.json"
-    md_path = tmp_path / "multi_opt_comparison_v03b.md"
-    svg_path = tmp_path / "multi_opt_comparison_v03b_tradeoff.svg"
+    json_path = tmp_path / "multi_opt_comparison.json"
+    md_path = tmp_path / "multi_opt_comparison.md"
+    svg_path = tmp_path / "multi_opt_comparison_tradeoff.svg"
     for p in (json_path, md_path, svg_path):
         assert p.is_file() and p.stat().st_size > 0
 

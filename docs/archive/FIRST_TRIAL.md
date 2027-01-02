@@ -1,6 +1,6 @@
 # 首选方案建议辅助接口（历史兼容说明）
 
-> **兼容归档说明**：`infrarig/analysis/first_trial.py` 是为 Strata 专家预取对照与 EvoEngine 单点试验规划保留的 125 行外部回调辅助函数，不调用仿真内核，且其 SHA-256（`9c2a4f4e...`）已由 `experiments/strata/first_trial_frozen.json` 锁定。面向 `Workspace` / Schema v1 `Model` 的仿真器原生约束设计空间探索（`v0.3A`）请直接参阅 [ARCHITECTURE_V03A.md](../zh/ARCHITECTURE_V03A.md)。
+> **兼容归档说明**：`infrarig/analysis/first_trial.py` 是为 Strata 专家预取对照与 EvoEngine 单点试验规划保留的 125 行外部回调辅助函数，不调用仿真内核，且其 SHA-256（`9c2a4f4e...`）已由 `experiments/strata/first_trial_frozen.json` 锁定。面向 `Workspace` / Schema v1 `Model` 的仿真器原生约束设计空间探索（`v0.3A`）请直接参阅 [CONSTRAINED_DSE.md](../zh/CONSTRAINED_DSE.md)。
 
 用户要在有限实测预算内决定先试哪个方案。首版在 Python 工作区显式比较 2～4 个候选。候选模型由工作区组装，沿用公开组件、DES 与原有重放入口。
 

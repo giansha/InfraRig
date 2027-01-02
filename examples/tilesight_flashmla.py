@@ -4,7 +4,7 @@ Mathematical Model:
     One sequential main launch plus combine when splits > 1. The warm
     scenario overrides only combine reads of O_partial and LSE at DDR.
 Reference(s):
-    TileSight 75428c41 examples/flashmla_decode.py, ARCHITECTURE_V02A.md T2/T2w.
+    TileSight 75428c41 examples/flashmla_decode.py, ANALYTICAL_MODEL.md T2/T2w.
 Applicability:
     Reproduction with the upstream H200 microbenchmark preset on CPU.
 Simplifications & Omissions:

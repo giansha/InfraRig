@@ -10,7 +10,7 @@
 
 ## 先确定要验证的行为
 
-写下要回答的工程问题、输入条件和可观察结果。修复缺陷时，先用能触发问题的最小用例记录原有行为。重构时，保留可比较的基线，核对公共入口、事件顺序和决策结果。修改执行语义前，先给出当前原语无法维持的不变量及反例，对照[核心契约](ARCHITECTURE_V01.md)说明变化。
+写下要回答的工程问题、输入条件和可观察结果。修复缺陷时，先用能触发问题的最小用例记录原有行为。重构时，保留可比较的基线，核对公共入口、事件顺序和决策结果。修改执行语义前，先给出当前原语无法维持的不变量及反例，对照[核心契约](CORE_CONTRACT.md)说明变化。
 
 ## 先复用，再局部细化
 
@@ -51,7 +51,7 @@
 
 1. **模型实现文件写全四要素**（覆盖 [core](../../infrarig/core)、[components](../../infrarig/components)、[analysis/intervals.py](../../infrarig/analysis/intervals.py)、[library/{arch,quant,calibration,hardware}](../../infrarig/library) 及 [experiments](../../experiments) 中的建模原型），结构固定为：
    - **Mathematical Model**：给出与代码逐项一致的精确公式、量纲单位、状态转移或仲裁规则。
-   - **Reference(s)**：注明理论论文、硬件白皮书、开源引擎实现或[原理文档](INFERENCE_SIMULATION_PRINCIPLES.md)/[核心契约](ARCHITECTURE_V01.md)出处。
+   - **Reference(s)**：注明理论论文、硬件白皮书、开源引擎实现或[原理文档](INFERENCE_SIMULATION_PRINCIPLES.md)/[核心契约](CORE_CONTRACT.md)出处。
    - **Applicability**：说明适用架构、负载/参数前提、成立边界及何时需改用更细模型或微基准标定。
    - **Simplifications & Omissions**：明确列出模型主动省略或合并进经验效率系数的物理机制、非线性耦合或框架开销，避免用户误用。
 2. **工作区构图包装保持单点真相**：[infrarig/library/blocks](../../infrarig/library/blocks) 下的便捷 Builder 函数提供面向工作区用户的简洁英文 docstring（参数含义、单位与关键摘要），具体公式与完整假设交叉引用底层实现与[模型库文档](MODEL_LIBRARY.md)，避免同套公式双份漂移。

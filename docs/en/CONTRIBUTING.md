@@ -10,7 +10,7 @@ Engineers and AI agents follow the same engineering and evidence standards. See 
 
 ## Define the Behavior to Verify First
 
-Write down the engineering question, input conditions, and observable outputs before editing code. When fixing bugs, start with a minimal reproducing test capturing the prior behavior. When refactoring, preserve a comparable baseline and verify public entrypoints, event ordering, and decision outcomes. Before altering execution semantics, provide the invariant that existing primitives cannot preserve together with a minimal counterexample, and document the change against the [Core Contract](ARCHITECTURE_V01.md).
+Write down the engineering question, input conditions, and observable outputs before editing code. When fixing bugs, start with a minimal reproducing test capturing the prior behavior. When refactoring, preserve a comparable baseline and verify public entrypoints, event ordering, and decision outcomes. Before altering execution semantics, provide the invariant that existing primitives cannot preserve together with a minimal counterexample, and document the change against the [Core Contract](CORE_CONTRACT.md).
 
 ## Reuse First, Refine Locally
 
@@ -50,7 +50,7 @@ Every module, class, or builder participating in performance, capacity, rate, sc
 
 1. **Full four-section model specification in implementations** (covering [core](../../infrarig/core), [components](../../infrarig/components), [analysis/intervals.py](../../infrarig/analysis/intervals.py), [library/{arch,quant,calibration,hardware}](../../infrarig/library), and model prototypes in [experiments](../../experiments)):
    - **Mathematical Model**: Exact equations, units, state transitions, or arbitration rules matching the implemented code line by line.
-   - **Reference(s)**: Supporting academic papers, hardware datasheets/whitepapers, open-source engine implementations, or [Principles](INFERENCE_SIMULATION_PRINCIPLES.md) / [Core Contract](ARCHITECTURE_V01.md).
+   - **Reference(s)**: Supporting academic papers, hardware datasheets/whitepapers, open-source engine implementations, or [Principles](INFERENCE_SIMULATION_PRINCIPLES.md) / [Core Contract](CORE_CONTRACT.md).
    - **Applicability**: Valid architecture families, regime/parameter bounds, and when a finer model or microbenchmark calibration is needed.
    - **Simplifications & Omissions**: Explicitly stated physical effects, non-linear couplings, or runtime overheads omitted or folded into efficiency factors.
 2. **Single source of truth for block builders**: Workspace builders under [infrarig/library/blocks](../../infrarig/library/blocks) carry concise user-facing English docstrings summarizing usage and units while cross-referencing the underlying implementation docstring and [Model Library](MODEL_LIBRARY.md) to prevent formula drift.

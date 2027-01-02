@@ -32,7 +32,7 @@ Profiler 标注的五次 `scheduler.get_next_batch_to_run` 为 3.210、1.858、1
 
 ## 2026-12-20 · Nsight 关联与同步对照
 
-采用同一脏工作树和隔离服务配置，使用 Nsight Systems 2026.1.3 Linux 版。向隔离进程注入[轻量 NVTX 适配](../../../review/nvtx_shim/nvtx.py)，启用 SGLang 已有 scheduler 标记。两次 10240 Token 请求均为冷前缀，分别产生五个 2048 Token Prefill 块。开启 CPU 采样的复测另外包含两次冷请求。只统计第一批五个 Prefill，Decode 单列。
+采用同一脏工作树和隔离服务配置，使用 Nsight Systems 2026.1.3 Linux 版。向隔离进程注入轻量 NVTX 适配（`dev` 分支 `review/nvtx_shim/nvtx.py`），启用 SGLang 已有 scheduler 标记。两次 10240 Token 请求均为冷前缀，分别产生五个 2048 Token Prefill 块。开启 CPU 采样的复测另外包含两次冷请求。只统计第一批五个 Prefill，Decode 单列。
 
 三个 SQLite 中，按 CUDA correlation ID **和进程身份**匹配分别得到 33118、34480、33214 个 Kernel。它们均未早于对应 API 的进入时间。少数 Kernel 开始早于 API 退出，这是异步调用允许的情况。另在独立合成程序中用 NVTX 标记 CUDA 操作并显式同步，15/15 个 Kernel 均位于对应的 CPU 标记内。此控制支持本次 Nsight 口径，不能证明所有轨迹或事件都准确。
 
@@ -44,9 +44,9 @@ Profiler 标注的五次 `scheduler.get_next_batch_to_run` 为 3.210、1.858、1
 
 CPU 采样中两个约 75 ms 的长同步，调度线程分别约 75.0、74.0 ms 处于 on-CPU，采样主要落在 WSL `libcuda.so` 的未解析地址。采样和调度记录有自身覆盖限制，不能由此判定内部等待机制。同期无已记录 Kernel、memcpy 或 memset 的区间接近 75 ms，不代表 GPU 物理空闲。其他长同步期间 GPU Kernel 仍有活动，例如 131.8 ms 的同步几乎全程有已记录设备活动，不能把整段同步计为额外主机成本。
 
-在旧 PyTorch CPU 栈中，[提取脚本](../../../review/torch_qsa_trace.py)找到 QSA `_forward_extend` 内 50 次 `torch.tensor`，各自包含一次 `cudaStreamSynchronize`。其中四次为 67.46～73.60 ms。实际工作树中该函数用 CPU `sequence_lens` 创建 `torch.tensor(..., device=q.device)`。源码表明存在构造和依赖，具体是否阻塞及阻塞多少取决于运行时。
+在旧 PyTorch CPU 栈中，提取脚本（`dev` 分支 `review/torch_qsa_trace.py`）找到 QSA `_forward_extend` 内 50 次 `torch.tensor`，各自包含一次 `cudaStreamSynchronize`。其中四次为 67.46～73.60 ms。实际工作树中该函数用 CPU `sequence_lens` 创建 `torch.tensor(..., device=q.device)`。源码表明存在构造和依赖，具体是否阻塞及阻塞多少取决于运行时。
 
-为区分机制，在独立工作树重放原有四个未提交修改，仅将上述构造改为 `forward_batch.seq_lens.to(device=q.device, dtype=torch.int32)`。准备方式见[脚本](../../../review/qsa_ab_prepare.sh)，原工作树没有改动。候选路径的长 StreamSynchronize 消失，但两个 `cudaLaunchKernelExC` 仍分别耗 66.05、38.55 ms，另有两个 `cudaMemcpyAsync` 超过 20 ms。等待位置发生变化，不能声称所有等待已消失，也不能把原同步时间全部归因于长度 Tensor 的复制。
+为区分机制，在独立工作树重放原有四个未提交修改，仅将上述构造改为 `forward_batch.seq_lens.to(device=q.device, dtype=torch.int32)`。准备方式见`dev` 分支 `review/qsa_ab_prepare.sh`，原工作树没有改动。候选路径的长 StreamSynchronize 消失，但两个 `cudaLaunchKernelExC` 仍分别耗 66.05、38.55 ms，另有两个 `cudaMemcpyAsync` 超过 20 ms。等待位置发生变化，不能声称所有等待已消失，也不能把原同步时间全部归因于长度 Tensor 的复制。
 
 在两组各 5 个 Prefill 块中，原始路径的每块 `cudaStreamSynchronize` 次数为 15/13/13/13/13，候选均为 5/3/3/3/3。两组都减少 10 次每块，与该模型的 10 个 QSA 层和前述逐层 Tensor 构造相符。原始路径各块总同步时长为 279.68/0.12/75.16/0.15/0.14 ms 与 0.18/0.16/74.18/0.17/0.14 ms，候选为 1.25/0.05/0.04/0.04/0.04 ms 与 0.09/0.04/0.02/0.07/0.03 ms。原始路径记录了 CPU 采样，候选追踪虽请求 CPU 采样，但导出的 SQLite 不含采样或调度表，只能比较其 NVTX 和 CUDA 事件。这是本次采集下的函数调用数量和时长，不是长时间收益的统计分布。
 

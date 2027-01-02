@@ -14,11 +14,11 @@ InfraRig 让工程师和 AI Agent 在采购硬件、实现优化或部署服务�
 
 InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户工作区编译流水线：
 
-- **确定性内核与双后端验证**：基于 [v0.1 核心契约](ARCHITECTURE_V01.md) 实现 `HeapScheduler` 与 `SimPyScheduler` 双后端等价调度、精确有理数速率求解（含 `Flow.max_rate` 单流封顶及 SimGrid 风格的 `ResourcePolicy`：`shared` / `fatpipe` / `nonlinear` 动态并发折损）、容量租约仲裁与延迟视图，通过 [C1–C9 最小反例](../../tests/integration/test_minimal_counterexamples.py) 与 [C10–C11 共享策略反例](../../tests/core/test_rate_policies.py) 验证。
+- **确定性内核与双后端验证**：基于 [v0.1 核心契约](CORE_CONTRACT.md) 实现 `HeapScheduler` 与 `SimPyScheduler` 双后端等价调度、精确有理数速率求解（含 `Flow.max_rate` 单流封顶及 SimGrid 风格的 `ResourcePolicy`：`shared` / `fatpipe` / `nonlinear` 动态并发折损）、容量租约仲裁与延迟视图，通过 [C1–C9 最小反例](../../tests/integration/test_minimal_counterexamples.py) 与 [C10–C11 共享策略反例](../../tests/core/test_rate_policies.py) 验证。
 - **7 层标准化模型目录**：[infrarig/library](../../infrarig/library) 提供 **62** 个版本化标准积木（含 `command_ring_buffer@1`、`hier_collective@1`、`qos_controller@1`、`qos_escalation_controller@1`、`fault_profile@1`、`live_kv_migrator@1`、`pd_router@1`、`pd_prefill_endpoint@1`、`pd_decode_endpoint@1`、`migration_driver@1`、`expert_cache_op@1`、`batch_fork@1`、`spec_batcher@1`、`radix_prefix_cache@1`）与 **7** 个构图/硬件模板（覆盖 `operator`、`execution`、`device`、`comm`、`cluster`、`workload` 六大动态结构层级与 3 尺度静态资源/硬件模板），另提供 `v0.2A` 原生有理数子核屏障提供者（[subcore.py](../../infrarig/library/subcore.py)），全部支持 `python -m infrarig.library` 机器可读查询与 `--layer` 检索。
 - **第一性原理算子、异构硬件与微基准标定**：支持去厂商化的异构硬件抽象（`DeviceSpec`：`GPU` / `NPU` / `TPU` 及混部 `NodeSpec`）、可扩展量化策略（`DType` / `QuantPolicy.from_hf_config()`）、架构推导（`ModelArch` 含解耦 `moe_layers` / `dense_ffn_layers`、`moe_latent_size` 隐空间 MoE 与 `effective_kv_page_size()`、`derive_layer_params()`、`EfficiencySpec.roofline()`、全栈显存与主机锁页内存审计 `estimate_memory_budget()`）以及可复用的单层算子微基准标定工具（`CalibrationStore` / `build_bench_plan` / `run_microbench`）。
 - **独立工作区与零代码导出**：工程师和 Agent 可在独立 Python 文件中使用 `Workspace`、`@subsystem` 与 `refine` / `expand` 混配粗细粒度拓扑并保留 `metadata.hierarchy`；编译产物可通过 `python -m infrarig <model.json>` 脱离原代码重放，并导出 Perfetto Trace JSON、可折叠分层 Mermaid / DOT 拓扑图与纯 SVG 泳道图（L1 可视化基础）。
-- **解析性能预测、混合轨迹回放、原生约束 DSE、确定性研究工具箱与 What-If 沙盘**：`v0.2A` 提供子核屏障解析提供者（[subcore.py](../../infrarig/library/subcore.py)）与静态 SASS Scoreboard 摘要；`v0.2B` 提供 Chakra 风格的混合轨迹回放与最早分歧定位（[hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py)）；`v0.3A` 提供脱离 Agent 可独立运行的双层原生约束 DSE（[ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)），支持约束 Pareto 前沿、一致排除、Minimax-Regret 短名单、1D/2D 反转边界二分扫描与多阶段瓶颈转移归因；`v0.3B` 提供面向外部 Coding Agent 与工程师的双层确定性研究工具箱、参数化概率分布无先验敏感性报告（[uncertainty.py](../../infrarig/analysis/uncertainty.py)）、第一性原理草稿显存预算（`DraftMemorySpec`）与 `python -m infrarig.research` CLI（[ARCHITECTURE_V03B.md](ARCHITECTURE_V03B.md)）；`v0.5c` 提供双层 What-If 反事实迭代沙盘（[ARCHITECTURE_V05C.md](ARCHITECTURE_V05C.md)），覆盖重叠感知关键路径净空、父子重叠吸收与瓶颈转移、`CalibrationEnvelope` 外推漂移护栏与 `WhatIfLedger` 台账。
+- **解析性能预测、混合轨迹回放、原生约束 DSE、确定性研究工具箱与 What-If 沙盘**：`v0.2A` 提供子核屏障解析提供者（[subcore.py](../../infrarig/library/subcore.py)）与静态 SASS Scoreboard 摘要；`v0.2B` 提供 Chakra 风格的混合轨迹回放与最早分歧定位（[hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py)）；`v0.3A` 提供脱离 Agent 可独立运行的双层原生约束 DSE（[CONSTRAINED_DSE.md](CONSTRAINED_DSE.md)），支持约束 Pareto 前沿、一致排除、Minimax-Regret 短名单、1D/2D 反转边界二分扫描与多阶段瓶颈转移归因；`v0.3B` 提供面向外部 Coding Agent 与工程师的双层确定性研究工具箱、参数化概率分布无先验敏感性报告（[uncertainty.py](../../infrarig/analysis/uncertainty.py)）、第一性原理草稿显存预算（`DraftMemorySpec`）与 `python -m infrarig.research` CLI（[MIGRATION_AND_REVIEW.md](MIGRATION_AND_REVIEW.md)）；`v0.5c` 提供双层 What-If 反事实迭代沙盘（[WHATIF_SANDBOX.md](WHATIF_SANDBOX.md)），覆盖重叠感知关键路径净空、父子重叠吸收与瓶颈转移、`CalibrationEnvelope` 外推漂移护栏与 `WhatIfLedger` 台账。
 
 **当前已验证范围与显式遗留边界。** 阶段 3 的算子未见形状、WDDM 显存溢页根因隔离、混合冷前缀服务与活体混部 QoS 盲测均已揭晓（见 [SUFFICIENCY.md#phase3-gates](../research/zh/SUFFICIENCY.md#phase3-gates)）；阶段 4 的 `v0.3A`（`5/5` 全过）与 `v0.3B`（多优化方案 6 变体 `5/6` 通过；同引擎 `llama.cpp` 跨模型迁移 `Qwen3.8-27B → DeepSeek-R1-32B` **`4/4` 出口闸门全过**，显存 MAPE `1.47%`、单探针后 makespan/TPOT MAPE `4.61% / 3.47%`、`K=2` Regret `0.263% / 0.000%`）均已收口。阶段 5 `v0.4` / `v0.4.1` 已完成四轮实机验证与两轮底座升级：(1) 两轮 RTX 5090 D Windows Strata 跨引擎混合 MoE + 零提示盲测外部 Agent 双轨前瞻揭晓（[首轮报告](../../experiments/strata/V04_STRATA_MIGRATION_RESULTS.md) · [第二轮报告](../../experiments/strata/V04_R2_STRATA_UNSEEN_RESULTS.md)），主机锁页审计 `15/15` 命中使留出包络覆盖从 `0/6` 跃升至 **`6/6`**、第二轮盲测 Agent 零提示原生复用新积木并达 `0.008%` makespan Regret；(2) **8K–502K 真实 Coding Agent 长上下文实机审计**（[V04_LONGCTX_AGENT_RESULTS.md](../../experiments/qwen/V04_LONGCTX_AGENT_RESULTS.md)，16 次运行 0 OOM，冷启动 Prefill APE `6.5%–14.0%`、500K/8K 扩展斜率误差 `2.57%`）；(3) 落地 `v0.4.1` 去厂商化长上下文与驱逐底座（`radix_prefix_cache@1` 含页级尾部驱逐 `evict_granularity="page"` 与混合循环状态延迟分叉检查点 `lazy_branch_checkpoint`、异步/阈值 `tiered_cache@1`、稀疏索引 `topk_select_budget`、`effective_kv_page_size`、`Q8_0` 与跨 `K` `spec_accept_level_factor`）并完成 **A/B/C 多会话 KV/SSM/Radix 驱逐前瞻盲测**（[V041_LONGCTX_EVICTION_RESULTS.md](../../experiments/qwen/V041_LONGCTX_EVICTION_RESULTS.md)）。经[外部标杆差距审计](../research/zh/SIMULATOR_SURVEY.md#gap-audit)，`v0.4.2` 已补齐单机/长上下文/卸载的 4 项半吸收结构机制，阶段 6 `v0.5b`（多机集群外推、在线迁移与容灾治理）底座、Tier-A 公开基准/真实 H800 Trace 三档精度对账（Prefill/Decode 标定外推 Wall 误差 `-1.16% / +2.15%`、8 阶段 MAPE `0.71% / 2.80%`）及 Tier-B 零提示盲测外部 Agent（`100.0 / 100.0`，`0.000%` Regret）亦已全部收口（同时保留多机物理集群实测、RTX 4070 Laptop 锁频微基准与长上下文 L1 NVTX 补测边界）。
 
@@ -34,7 +34,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 | **3 · 多尺度建模与预测验证** | 对给定决策，最简单的可用模型是什么，何时失效？ | [算子复杂度对照、系统敏感性与独立留出](#sufficiency)，分别评价收益、选型损失和成本 | **已完成（带显式遗留边界）** |
 | **4 · 设计空间探索与 Agent 自主建模** | 什么条件下值得开发某项优化？哪些局部需要细化？ | 原生约束搜索、方案排序与反转边界（`v0.3A`）；面向外部 Coding Agent 与工程师的确定性研究工具箱、迁移审计与区分探针规划（`v0.3B`） | **已完成（`v0.3A` + `v0.3B`）** |
 | **5 · 跨架构迁移与长上下文/卸载底座** | 历史机制、反例与实测签名能否跨模型、跨引擎、跨上下文尺度降低适配成本？ | 同引擎跨模型迁移（`4/4` PASS）、两轮跨引擎 Strata + 盲测 Agent 揭晓、`v0.4.1` 分级 Radix 驱逐底座、500K 审计及 `v0.4.2` 单机 4 项残差机制收口均已完成 | **已完成（`v0.4`–`v0.4.2`，带显式实机复测边界）** |
-| **6 · 集群外推、在线迁移与容灾验证** | 对多卡/多节点部署、在线扩缩容与故障容灾决策，单机已标定先验与分布式结构机制能支持哪些结论？ | 吸收 Llumnix 两阶段在线 KV 迁移、小包协议/发射偏斜与 EP 热点拖尾、混部压制→迁出二级闭环与 `xPyD` PD 路由，已完成 Tier-A 公开基准交叉核对与 Tier-B 零提示盲测外部 Agent 评估（[ARCHITECTURE_V05B.md](ARCHITECTURE_V05B.md) · [报告](../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)） | **底座与 Tier-A/B 验证已完成（多机实机留待后续硬件补测）** |
+| **6 · 集群外推、在线迁移与容灾验证** | 对多卡/多节点部署、在线扩缩容与故障容灾决策，单机已标定先验与分布式结构机制能支持哪些结论？ | 吸收 Llumnix 两阶段在线 KV 迁移、小包协议/发射偏斜与 EP 热点拖尾、混部压制→迁出二级闭环与 `xPyD` PD 路由，已完成 Tier-A 公开基准交叉核对与 Tier-B 零提示盲测外部 Agent 评估（[CLUSTER_AND_MIGRATION.md](CLUSTER_AND_MIGRATION.md) · [报告](../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)） | **底座与 Tier-A/B 验证已完成（多机实机留待后续硬件补测）** |
 | **7 · 交互审阅台与在线自举优化** | 标准积木稳定后如何降低人机审阅成本，并让 Agent 利用仿真闭环安全优化承载自身推理的基础设施？ | L2/L3 交互审阅工作台（`v0.6`）；带独立验收与安全回退闸门的在线自举优化 | 中长期研究 |
 
 ## 三、版本能力规划
@@ -42,15 +42,15 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 | 版本 | 面向使用者的核心能力 | 对应研究阶段与状态 |
 |---|---|---|
 | **v0.1** | 在独立 Python 工作区用 7 层标准积木与 `@subsystem` 拼装单卡与多卡拓扑，支持微基准 CSV 标定回退、JSON 独立重放及 L1 观测导出（Perfetto / Mermaid / DOT / SVG） | 阶段 2–3 · **已完成** |
-| **v0.2A · 解析性能预测** | 从算法工作量、实现路径和硬件资源预测未见形状及优化的成本变化（原生有理数 [subcore.py](../../infrarig/library/subcore.py) 与静态 SASS Scoreboard）。见[架构草案](ARCHITECTURE_V02A.md) | 阶段 3 · **已完成**（保留 4070 锁频复测边界） |
+| **v0.2A · 解析性能预测** | 从算法工作量、实现路径和硬件资源预测未见形状及优化的成本变化（原生有理数 [subcore.py](../../infrarig/library/subcore.py) 与静态 SASS Scoreboard）。见[架构草案](ANALYTICAL_MODEL.md) | 阶段 3 · **已完成**（保留 4070 锁频复测边界） |
 | **v0.2B · 实机对照与混合轨迹回放** | 提供 Chakra 风格的混合轨迹回放（非关注段锁实测、候选段换解析模型）与按作用域定位最早分歧能力（[hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py)） | 阶段 3–4 · **已完成** |
-| **v0.3A · 仿真器原生约束 DSE** | 脱离 Agent 可独立运行的双层原生 DSE（[ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md)）：约束 Pareto、一致排除、Minimax-Regret 短名单、1D/2D 反转边界二分与瓶颈转移归因 | 阶段 4 · **已完成**（5090 D 3D 盲测 `5/5` 全过，Regret `0.000%`） |
-| **v0.3B · Agent 自主研究工具箱** | 双层确定性研究工具箱、参数化不确定性分布包络（[uncertainty.py](../../infrarig/analysis/uncertainty.py)）与 `python -m infrarig.research` CLI（[ARCHITECTURE_V03B.md](ARCHITECTURE_V03B.md)） | 阶段 4 · **已完成**（多优化 `5/6`、跨模型迁移 `4/4` 全过） |
+| **v0.3A · 仿真器原生约束 DSE** | 脱离 Agent 可独立运行的双层原生 DSE（[CONSTRAINED_DSE.md](CONSTRAINED_DSE.md)）：约束 Pareto、一致排除、Minimax-Regret 短名单、1D/2D 反转边界二分与瓶颈转移归因 | 阶段 4 · **已完成**（5090 D 3D 盲测 `5/5` 全过，Regret `0.000%`） |
+| **v0.3B · Agent 自主研究工具箱** | 双层确定性研究工具箱、参数化不确定性分布包络（[uncertainty.py](../../infrarig/analysis/uncertainty.py)）与 `python -m infrarig.research` CLI（[MIGRATION_AND_REVIEW.md](MIGRATION_AND_REVIEW.md)） | 阶段 4 · **已完成**（多优化 `5/6`、跨模型迁移 `4/4` 全过） |
 | **v0.4 / v0.4.1 · 跨引擎卸载与分级 Radix 驱逐** | CPU/GPU 混合 MoE 专家缓存（`expert_cache_op@1`）、主机锁页内存审计、分级 Radix 前缀树（`radix_prefix_cache@1` 含页级尾裁剪与混合 SSM 分叉懒检查点）、异步/阈值分层回写与稀疏索引选页建模 | 阶段 5 · **已完成**（两轮 Strata + 盲测 Agent、500K 审计与 A/B/C 驱逐盲测已揭晓） |
 | **v0.4.2 · 单机与长上下文残差闭合** | 补齐外部调研识别的 4 项单机半吸收机制：多请求混合 Batch 注意力精确二次聚合（7 元组 `prefill_slices` / `balanced`）、准入 `watermark_pages` 与 `swap/recompute` 双抢占模式、`expert_cache_op` 跨步预热与需求/预取隔离、Sector 事务对齐放大/在途带宽封顶与 `GraphCaptureMemorySpec` 解析显存预算 | 阶段 5 收官 · **已完成** |
 | **v0.5a · 单机混部与故障注入** | `ResourcePolicy`（`shared` / `fatpipe` / `nonlinear`）、`qos_controller@1` 延迟遥测闭环压制与 `fault_profile@1` 定时降级/断流/恢复 | 阶段 3–4 · **单机底座已完成**（活体 SGLang 验证通过） |
-| **v0.5b · 多机集群外推、在线迁移与容灾** | [ARCHITECTURE_V05B.md](ARCHITECTURE_V05B.md)：Llumnix 两阶段 KV 在线迁移（`live_kv_migrator@1` + `migration_driver@1`）、小包协议跳变/发射偏斜/反向 ACK 与 EP 热点木桶效应、二级压制→迁出治理（`qos_escalation_controller@1`）及 `xPyD` PD 路由家族（`pd_router@1` / `pd_prefill_endpoint@1` / `pd_decode_endpoint@1`） | 阶段 6 · **底座与 Tier-A/B 离线及盲测验证已完成**（[报告](../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)；严格区分单卡外推与多机实测） |
-| **v0.5c · What-If 反事实沙盘与迭代优化推演** | [ARCHITECTURE_V05C.md](ARCHITECTURE_V05C.md)：双层纯标准库 `WhatIfSandbox` / `WhatIfLedger`（重叠感知关键路径净空、父子重叠吸收与流翻转崖、$k$ 路超加性协同、`CalibrationEnvelope` 外推漂移护栏与 `headroom` / `whatif-report` CLI） | 阶段 6 延伸 · **已完成**（[报告](../../experiments/whatif/V05C_WHATIF_SANDBOX_RESULTS.md)：H800 Prefill/Decode 推演、5090 D 零重拟合回测 `13/13` & `0.000%` Regret、零提示外部 Agent `100.0/100.0`） |
+| **v0.5b · 多机集群外推、在线迁移与容灾** | [CLUSTER_AND_MIGRATION.md](CLUSTER_AND_MIGRATION.md)：Llumnix 两阶段 KV 在线迁移（`live_kv_migrator@1` + `migration_driver@1`）、小包协议跳变/发射偏斜/反向 ACK 与 EP 热点木桶效应、二级压制→迁出治理（`qos_escalation_controller@1`）及 `xPyD` PD 路由家族（`pd_router@1` / `pd_prefill_endpoint@1` / `pd_decode_endpoint@1`） | 阶段 6 · **底座与 Tier-A/B 离线及盲测验证已完成**（[报告](../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)；严格区分单卡外推与多机实测） |
+| **v0.5c · What-If 反事实沙盘与迭代优化推演** | [WHATIF_SANDBOX.md](WHATIF_SANDBOX.md)：双层纯标准库 `WhatIfSandbox` / `WhatIfLedger`（重叠感知关键路径净空、父子重叠吸收与流翻转崖、$k$ 路超加性协同、`CalibrationEnvelope` 外推漂移护栏与 `headroom` / `whatif-report` CLI） | 阶段 6 延伸 · **已完成**（[报告](../../experiments/whatif/V05C_WHATIF_SANDBOX_RESULTS.md)：H800 Prefill/Decode 推演、5090 D 零重拟合回测 `13/13` & `0.000%` Regret、零提示外部 Agent `100.0/100.0`） |
 | **v0.6+ · 交互工作台与自举优化** | L2 真仿对齐审阅台与 L3 拓扑参数联动调优；阶段 7 在线推理基础设施自举调优与安全回退 | 阶段 7 · 中长期演进 |
 
 <a id="next-milestones"></a>
@@ -100,7 +100,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 
 ### 历史对照案例与归档
 
-早期“单次实测预算首选”对照使用外部回调辅助接口 [first_trial.py](../archive/FIRST_TRIAL.md)（不耦合仿真内核，为保持历史冻结哈希不变而保留）；面向工作区与 Model JSON 的完整约束 DSE 能力已由 [ARCHITECTURE_V03A.md](ARCHITECTURE_V03A.md) 交付。
+早期“单次实测预算首选”对照使用外部回调辅助接口 [first_trial.py](../archive/FIRST_TRIAL.md)（不耦合仿真内核，为保持历史冻结哈希不变而保留）；面向工作区与 Model JSON 的完整约束 DSE 能力已由 [CONSTRAINED_DSE.md](CONSTRAINED_DSE.md) 交付。
 
 - **Strata 专家预取与 Grouped GEMM V3**：首轮 Strata 对照中两种模型均弃权，两个实测状态均无唯一赢家；Grouped GEMM 向量化 V3 两负载触发波动上限。[Strata 协议](../../experiments/strata/FIRST_TRIAL_PROTOCOL.md) · [Strata 结果](../../experiments/strata/FIRST_TRIAL_RESULTS.md) · [V3 协议](../../experiments/grouped/V3_PROTOCOL.md) · [V3 结果](../../experiments/grouped/V3_RESULTS.md)
 
@@ -117,7 +117,7 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 1. **算子未见形状盲测（`V2-new-shapes`，RTX 4070 Laptop）**：稳定性（rel MAD `0.357%`）、方向（`4/4 = 100%`）、3% 筛选集损失（`0.00%`）与求解时间均达标；中心 6 点 MAPE 为 **`27.79%`**（高于 `20%` 门限，事后诊断发现 mid-run SM `1980→2475 MHz` 升频）且跨情景共识弃权，归入 `M4.2-3` 锁频复测项。[协议](../../experiments/grouped/V2_SHAPES_PROTOCOL.md) · [报告](../../experiments/grouped/V2_SHAPES_RESULTS.md)
 2. **`8192` 单步根因隔离与 `v0.2B` 混合轨迹回放（RTX 5090 D，PASS）**：4 份 `nsys 2026.1.3` 轨迹实现 `0` 跨时钟域违例，`2×2` 因果干预证实 `+532.8 ms` 根因为 **Windows WDDM/WSL2 隐性显存溢页/驻留驱逐**（释放 `2.28 GiB` 使 `8192` 快 `-920.4 ms`；零拟合溢出项解释 **`111.1%`** 残差）；最小 `v0.2B` 工具 [hybrid_replay.py](../../infrarig/analysis/hybrid_replay.py) 通过 `Heap/SimPy` 双后端与误差守恒验证。[诊断](../research/zh/PREFILL_8192_DIAGNOSIS.md)
 3. **服务与混部事前留出盲测（RTX 5090 D，双案例已揭晓）**：`service-mixed-cold`（`strict_0.89` `3/3` 排序、`0.0%` Regret；`central_0.90` MAPE `16.65%`；跨情景一致排除 `8192`，[报告](../../experiments/qwen/SERVICE_MIXED_COLD_RESULTS.md)）与 `coloc-qos-unseen`（`central`/`pessimistic` 联合 SLO **`100% (6/6)`** 且 `0.0%` Regret 命中 `h9.5_s6500`，`h9.5` vs `h11.0` 锁低悬崖 `3/3` 复现，[报告](../../experiments/colocation/COLOC_QOS_HOLDOUT_RESULTS.md)）。
-4. **原生 DSE、跨模型/跨引擎迁移、500K 长上下文驱逐与多机集群外推**：阶段 4 `v0.3A`（[协议](../../experiments/qwen/D3_MULTI_DIM_DSE_PROTOCOL.md) · [报告](../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md)）与 `v0.3B`（[架构契约](ARCHITECTURE_V03B.md) · [多优化报告](../../experiments/qwen/V03B_MULTI_OPT_RESULTS.md) · [同引擎跨模型迁移报告](../../experiments/qwen/V03B_MIGRATION_RESULTS.md)），阶段 5 两轮 Strata + 盲测 Agent 揭晓（[首轮](../../experiments/strata/V04_STRATA_MIGRATION_RESULTS.md) · [第二轮](../../experiments/strata/V04_R2_STRATA_UNSEEN_RESULTS.md)）、8K–502K 长上下文审计（[报告](../../experiments/qwen/V04_LONGCTX_AGENT_RESULTS.md)）与多会话驱逐前瞻盲测（[报告](../../experiments/qwen/V041_LONGCTX_EVICTION_RESULTS.md)），以及阶段 6 `v0.5b` 多机集群/迁移/PD 路由底座（[ARCHITECTURE_V05B.md](ARCHITECTURE_V05B.md) · [验证报告](../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)，含 DeepSeek H800 Trace 三档精度对账与零提示盲测外部 Agent `100.0/100.0`）均已收口，标准目录共 **62** 个版本化积木。
+4. **原生 DSE、跨模型/跨引擎迁移、500K 长上下文驱逐与多机集群外推**：阶段 4 `v0.3A`（[协议](../../experiments/qwen/D3_MULTI_DIM_DSE_PROTOCOL.md) · [报告](../../experiments/qwen/D3_MULTI_DIM_DSE_RESULTS.md)）与 `v0.3B`（[架构契约](MIGRATION_AND_REVIEW.md) · [多优化报告](../../experiments/qwen/V03B_MULTI_OPT_RESULTS.md) · [同引擎跨模型迁移报告](../../experiments/qwen/V03B_MIGRATION_RESULTS.md)），阶段 5 两轮 Strata + 盲测 Agent 揭晓（[首轮](../../experiments/strata/V04_STRATA_MIGRATION_RESULTS.md) · [第二轮](../../experiments/strata/V04_R2_STRATA_UNSEEN_RESULTS.md)）、8K–502K 长上下文审计（[报告](../../experiments/qwen/V04_LONGCTX_AGENT_RESULTS.md)）与多会话驱逐前瞻盲测（[报告](../../experiments/qwen/V041_LONGCTX_EVICTION_RESULTS.md)），以及阶段 6 `v0.5b` 多机集群/迁移/PD 路由底座（[CLUSTER_AND_MIGRATION.md](CLUSTER_AND_MIGRATION.md) · [验证报告](../../experiments/cluster/V05B_CLUSTER_VALIDATION_RESULTS.md)，含 DeepSeek H800 Trace 三档精度对账与零提示盲测外部 Agent `100.0/100.0`）均已收口，标准目录共 **62** 个版本化积木。
 
 <a id="predictive-track"></a>
 
@@ -134,16 +134,16 @@ InfraRig 当前已具备完整的参考内核、7 层可组合标准库与用户
 
 ### v0.2A 首轮记录与原定验收目标
 
-[T0–T3](ARCHITECTURE_V02A.md#reference) 之后已接入分组计划，完成 T5 回溯和 T6 首轮 V2 揭晓。[实测与复核入口](../research/zh/T4_T6_RESULTS.md)和[事后诊断](../research/zh/T6_DIAGNOSIS.md)区分执行、测量与模型误差（含早期可选 TileSight 后端的复用边界评估）。下表记录原定顺序，后续任务以[近期执行规划](#next-milestones)为准。
+[T0–T3](ANALYTICAL_MODEL.md#reference) 之后已接入分组计划，完成 T5 回溯和 T6 首轮 V2 揭晓。[实测与复核入口](../research/zh/T4_T6_RESULTS.md)和[事后诊断](../research/zh/T6_DIAGNOSIS.md)区分执行、测量与模型误差（含早期可选 TileSight 后端的复用边界评估）。下表记录原定顺序，后续任务以[近期执行规划](#next-milestones)为准。
 
 | 阶段 | 研发内容 | 完成依据 |
 |---|---|---|
 | T4 启动 | 核对历史测量，划出 T6 未见候选 | 记录已知集、留出边界与禁止用于开发的结果。此时只划分数据，在揭晓前另行冻结预测 |
-| T4A · dev2 | [G1–G5 可表达性验证](ARCHITECTURE_V02A.md#t4-t5) | 逐项给出原生或可选后端复用、适配或未支持的证据。先验证权重身份和访问顺序，再决定是否补充缓存模型 |
+| T4A · dev2 | [G1–G5 可表达性验证](ANALYTICAL_MODEL.md#t4-t5) | 逐项给出原生或可选后端复用、适配或未支持的证据。先验证权重身份和访问顺序，再决定是否补充缓存模型 |
 | T4B/C · dev3 | Matmul 与 GroupedMatmul 跨后端替换，接入已有 EP 工作区，增加合成 NPU 对照 | 有限形状先物化重放，检查拓扑、精度、有效工作、分组释放和唯一计费。按需生成新形状另验重放。合成设备只检验可移植性 |
 | T5A/B · dev4 | 从源码还原 Exact-V 与 FP4 PV 的融合、量化和流水 | 分开列出节省的工作和新增的重排、Scale、量化、多分量 MMA 及驻留代价 |
 | T5C · dev5 | 已知负优化回溯 | B0–B3 消融分别报告算子和服务误差、收益方向、反转条件与未决解释。已知结果仅作回归 |
-| T6 · dev6 | [冻结、独立实测与评分](ARCHITECTURE_V02A.md#blind-test) | 优先未见 Grouped GEMM 映射与路由，再验证 Qwen4 分块 × 并发，Strata 调序作迁移对照。与固定效率基线比较误差、排序、选型损失、覆盖率和仿真开销。无独立实测则待验证 |
+| T6 · dev6 | [冻结、独立实测与评分](ANALYTICAL_MODEL.md#blind-test) | 优先未见 Grouped GEMM 映射与路由，再验证 Qwen4 分块 × 并发，Strata 调序作迁移对照。与固定效率基线比较误差、排序、选型损失、覆盖率和仿真开销。无独立实测则待验证 |
 
 按[模型库证据规范](MODEL_LIBRARY.md#prediction-evidence)分别报告纯解析、目标零标定和已标定路径。实际留出对象决定验证等级：
 
