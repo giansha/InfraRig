@@ -1,7 +1,7 @@
 """Fluid work sharing with exact, activity-rate weighted max-min fairness."""
 
 from collections.abc import Iterator, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from types import MappingProxyType
 from typing import Protocol
@@ -143,11 +143,14 @@ class Flow:
         object.__setattr__(self, "max_rate", cap)
 
 
+_EMPTY_POLICIES: Mapping[str, ResourcePolicy] = MappingProxyType({})
+
+
 @dataclass(frozen=True, slots=True)
 class RateProblem:
     capacities: Mapping[str, Fraction]
     flows: Mapping[str, Flow]
-    policies: Mapping[str, ResourcePolicy] = MappingProxyType({})
+    policies: Mapping[str, ResourcePolicy] = field(default_factory=lambda: _EMPTY_POLICIES)
 
 
 class RateSolver(Protocol):
